@@ -218,7 +218,15 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       } else if (k === 'shift') {
         inputRef.current.nitro = true;
       } else if (k === 'v') {
-        setCameraMode((prev) => (prev === 'chase' ? 'drift' : prev === 'drift' ? 'hood' : 'chase'));
+        setCameraMode((prev) =>
+          prev === 'chase'
+            ? 'cockpit'
+            : prev === 'cockpit'
+              ? 'drift'
+              : prev === 'drift'
+                ? 'hood'
+                : 'chase'
+        );
       } else if (k === 'r' && phase === 'running') {
         setRunNonce((n) => n + 1);
       } else if (k === 'escape' && phase === 'running') {
@@ -302,8 +310,25 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   );
 
   const cycleCamera = () => {
-    setCameraMode((prev) => (prev === 'chase' ? 'drift' : prev === 'drift' ? 'hood' : 'chase'));
+    setCameraMode((prev) =>
+      prev === 'chase'
+        ? 'cockpit'
+        : prev === 'cockpit'
+          ? 'drift'
+          : prev === 'drift'
+            ? 'hood'
+            : 'chase'
+    );
   };
+
+  const cameraLabel =
+    cameraMode === 'cockpit'
+      ? '1st Person'
+      : cameraMode === 'chase'
+        ? 'Chase'
+        : cameraMode === 'drift'
+          ? 'Drift'
+          : 'Hood';
 
   // Multi-touch safe Analog Steering Pad handlers
   const updateAnalogSteer = (el: HTMLDivElement, clientX: number) => {
@@ -447,7 +472,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-2 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
             >
               <Camera className="w-3.5 h-3.5" />
-              <span className="capitalize">{cameraMode} Cam (V)</span>
+              <span>{cameraLabel} (V)</span>
             </button>
 
             <button
@@ -760,6 +785,14 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      onClick={cycleCamera}
+                      className="h-11 px-3 rounded-xl border border-white/20 bg-stone-950/88 text-[11px] font-bold text-emerald-300 flex items-center gap-1.5 touch-none select-none active:bg-stone-800"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>{cameraLabel}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setAutoGas((a) => !a)}
                       className={`h-11 px-3 rounded-xl border text-[11px] font-bold touch-none select-none ${
                         autoGas
@@ -837,20 +870,20 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
         {/* Ready / Circuit Garage Overlay */}
         {phase === 'ready' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/80 p-4 overflow-y-auto">
-            <div className="w-full max-w-2xl rounded-2xl border border-stone-700 bg-stone-900 p-5 sm:p-6 text-white space-y-5 shadow-2xl">
+          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/82 p-3 sm:p-4 overflow-y-auto">
+            <div className="w-full max-w-4xl max-h-full overflow-y-auto rounded-2xl border border-stone-700 bg-stone-900 p-4 sm:p-5 text-white space-y-4 shadow-2xl">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
                     <Gauge className="w-4 h-4" />
-                    <span>4-Car Pack Race · Apex x2 Drift Zones · Nitro Pickups</span>
+                    <span>{DRIFT_TRACKS.length} Circuits · Tactical AI Rivals · 1st-Person Cockpit</span>
                   </div>
-                  <h2 className="font-display text-2xl font-bold mt-1">
-                    Select Circuit &amp; GT Supercar
+                  <h2 className="font-display text-xl sm:text-2xl font-bold mt-0.5">
+                    Select Circuit &amp; GT3 Supercar
                   </h2>
                 </div>
                 {trackRecord && trackRecord.bestRaceMs > 0 && (
-                  <div className="rounded-lg border border-stone-700 bg-stone-800 px-3 py-1.5 text-right text-xs">
+                  <div className="rounded-lg border border-stone-700 bg-stone-800 px-3 py-1.5 text-right text-xs shrink-0">
                     <div className="text-[10px] text-stone-400">Track Record</div>
                     <div className="font-mono font-bold text-emerald-400 tabular-nums">
                       {formatRaceMs(trackRecord.bestRaceMs)}
@@ -859,8 +892,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 )}
               </div>
 
-              {/* Track Selection Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {/* 8 Realistic Track Selection Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 {DRIFT_TRACKS.map((tr) => {
                   const active = tr.id === trackId;
                   const rec = progress.records[tr.id];
@@ -872,24 +905,30 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                         setTrackId(tr.id);
                         setProgress(saveDriftSelection({ selectedTrackId: tr.id }));
                       }}
-                      className={`flex flex-col items-start justify-between rounded-xl border p-3 text-left transition-colors ${
+                      className={`flex flex-col items-start justify-between rounded-xl border p-2.5 text-left transition-colors ${
                         active
-                          ? 'border-emerald-500 bg-emerald-950/50'
-                          : 'border-stone-700 bg-stone-800/60 hover:bg-stone-800'
+                          ? 'border-emerald-500 bg-emerald-950/55'
+                          : 'border-stone-700 bg-stone-800/65 hover:bg-stone-800'
                       }`}
                     >
                       <div className="w-full">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-white">{tr.name}</span>
-                          <span className="font-mono text-[10px] text-amber-400">
+                          <span className="text-xs font-bold text-white truncate">{tr.name}</span>
+                          <span className="font-mono text-[10px] text-amber-400 shrink-0">
                             {tr.difficulty}
                           </span>
                         </div>
-                        <p className="mt-1 text-[11px] text-stone-400 leading-snug">
+                        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-sky-300/90 font-medium">
+                          <span>{tr.location}</span>
+                          {tr.wetRoad && (
+                            <span className="rounded bg-sky-500/20 px-1 text-[9px] text-sky-300">WET</span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-[10px] text-stone-400 leading-snug line-clamp-2">
                           {tr.tagline}
                         </p>
                       </div>
-                      <div className="mt-2.5 pt-2 border-t border-stone-700/70 w-full flex items-center justify-between text-[10px] font-mono text-stone-300 tabular-nums">
+                      <div className="mt-2 pt-1.5 border-t border-stone-700/70 w-full flex items-center justify-between text-[10px] font-mono text-stone-300 tabular-nums">
                         <span>Best Lap</span>
                         <span>{formatRaceMs(rec?.bestLapMs ?? 0)}</span>
                       </div>
@@ -898,34 +937,62 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 })}
               </div>
 
-              {/* Car Livery Swatches */}
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-stone-300">GT Supercar Livery</div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {DRIFT_LIVERIES.map((liv) => {
-                    const active = liv.id === liveryId;
-                    return (
+              {/* Car Livery Swatches + Camera Mode Quick Toggle */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex-1 space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">GT3 Supercar Livery</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {DRIFT_LIVERIES.map((liv) => {
+                      const active = liv.id === liveryId;
+                      return (
+                        <button
+                          key={liv.id}
+                          type="button"
+                          onClick={() => {
+                            setLiveryId(liv.id);
+                            setProgress(saveDriftSelection({ selectedLiveryId: liv.id }));
+                          }}
+                          className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-emerald-500 bg-emerald-950/40 text-white'
+                              : 'border-stone-700 bg-stone-800/60 text-stone-300 hover:bg-stone-800'
+                          }`}
+                        >
+                          <span
+                            className="h-3.5 w-3.5 rounded-full border border-white/25 shrink-0"
+                            style={{ backgroundColor: liv.bodyHex }}
+                          />
+                          <span className="truncate">{liv.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 shrink-0">
+                  <div className="text-xs font-semibold text-stone-300">Start Camera</div>
+                  <div className="flex items-center gap-1.5">
+                    {(['chase', 'cockpit', 'drift', 'hood'] as const).map((mode) => (
                       <button
-                        key={liv.id}
+                        key={mode}
                         type="button"
-                        onClick={() => {
-                          setLiveryId(liv.id);
-                          setProgress(saveDriftSelection({ selectedLiveryId: liv.id }));
-                        }}
-                        className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-                          active
-                            ? 'border-emerald-500 bg-emerald-950/40 text-white'
+                        onClick={() => setCameraMode(mode)}
+                        className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                          cameraMode === mode
+                            ? 'border-emerald-500 bg-emerald-950/50 text-emerald-300'
                             : 'border-stone-700 bg-stone-800/60 text-stone-300 hover:bg-stone-800'
                         }`}
                       >
-                        <span
-                          className="h-3.5 w-3.5 rounded-full border border-white/25 shrink-0"
-                          style={{ backgroundColor: liv.bodyHex }}
-                        />
-                        <span className="truncate">{liv.name}</span>
+                        {mode === 'cockpit'
+                          ? '1st Person'
+                          : mode === 'chase'
+                            ? 'Chase'
+                            : mode === 'drift'
+                              ? 'Drift'
+                              : 'Hood'}
                       </button>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -935,7 +1002,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-sm font-bold text-white hover:bg-emerald-500 transition-colors"
               >
                 <Play className="w-4 h-4" />
-                <span>Start 3-Lap Race ({activeTrack.name})</span>
+                <span>Start {activeTrack.laps}-Lap Race ({activeTrack.name})</span>
               </button>
             </div>
           </div>

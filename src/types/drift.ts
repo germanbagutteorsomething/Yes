@@ -1,8 +1,28 @@
-export type DriftTrackId = 'coastal-twilight' | 'neon-canyon' | 'alpine-switchbacks';
+export type DriftTrackId =
+  | 'coastal-twilight'
+  | 'neon-canyon'
+  | 'alpine-switchbacks'
+  | 'monaco-harbor'
+  | 'suzuka-crest'
+  | 'silverstone-wet'
+  | 'nordic-fjords'
+  | 'tokyo-expressway';
 
 export type DriftLiveryId = 'emerald-gt' | 'solar-flare' | 'cobalt-carbon' | 'crimson-spec';
 
-export type DriftCameraMode = 'chase' | 'hood' | 'drift';
+export type DriftCameraMode = 'chase' | 'cockpit' | 'drift' | 'hood';
+
+export type DriftBiome =
+  | 'coastal'
+  | 'desert'
+  | 'alpine'
+  | 'harbor'
+  | 'sakura'
+  | 'circuit'
+  | 'arctic'
+  | 'city';
+
+export type DriftCurbStyle = 'red-white' | 'green-white' | 'blue-white' | 'yellow-black';
 
 export type DriftPhase = 'ready' | 'running' | 'paused' | 'finished';
 
@@ -58,8 +78,13 @@ export interface DriftTrackPoint {
 export interface DriftTrackDef {
   id: DriftTrackId;
   name: string;
+  location: string;
   tagline: string;
-  difficulty: 'Flow' | 'Technical' | 'Pro';
+  difficulty: 'Flow' | 'Technical' | 'Pro' | 'Master';
+  biome: DriftBiome;
+  curbStyle: DriftCurbStyle;
+  wetRoad?: boolean;
+  hasWater?: boolean;
   laps: number;
   roadHalfWidth: number;
   skyTop: string;
@@ -67,6 +92,8 @@ export interface DriftTrackDef {
   fogColor: string;
   groundColor: string;
   accentHex: string;
+  sunColor: string;
+  sunPos: [number, number, number];
   controlPoints: [number, number][];
   boostPads: number[];
   apexZones: number[];
