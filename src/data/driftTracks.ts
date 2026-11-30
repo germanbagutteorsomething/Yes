@@ -26,6 +26,13 @@ export const DRIFT_TRACKS: DriftTrackDef[] = [
       [-85, -98],
     ],
     boostPads: [0.05, 0.36, 0.72],
+    apexZones: [0.18, 0.48, 0.84],
+    nitroCells: [
+      { t: 0.14, offset: -4.5 },
+      { t: 0.3, offset: 4.5 },
+      { t: 0.56, offset: -4.2 },
+      { t: 0.78, offset: 4.2 },
+    ],
   },
   {
     id: 'neon-canyon',
@@ -52,6 +59,13 @@ export const DRIFT_TRACKS: DriftTrackDef[] = [
       [-105, -60],
     ],
     boostPads: [0.04, 0.44, 0.8],
+    apexZones: [0.22, 0.37, 0.68, 0.9],
+    nitroCells: [
+      { t: 0.16, offset: 4.0 },
+      { t: 0.33, offset: -4.0 },
+      { t: 0.58, offset: 4.2 },
+      { t: 0.85, offset: -4.2 },
+    ],
   },
   {
     id: 'alpine-switchbacks',
@@ -79,6 +93,13 @@ export const DRIFT_TRACKS: DriftTrackDef[] = [
       [-145, -90],
     ],
     boostPads: [0.06, 0.5, 0.86],
+    apexZones: [0.2, 0.34, 0.58, 0.75, 0.92],
+    nitroCells: [
+      { t: 0.15, offset: -3.6 },
+      { t: 0.39, offset: 3.8 },
+      { t: 0.64, offset: -3.8 },
+      { t: 0.81, offset: 3.6 },
+    ],
   },
 ];
 

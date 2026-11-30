@@ -14,6 +14,7 @@ import {
   Sparkles,
   Timer,
   Trophy,
+  Wind,
   Zap,
 } from 'lucide-react';
 import {
@@ -54,12 +55,16 @@ const INITIAL_HUD: DriftHudSnapshot = {
   gear: 1,
   nitroPct: 100,
   isDrifting: false,
+  isDrafting: false,
+  inApexZone: false,
   activeDriftPts: 0,
   driftMultiplier: 1,
   bankedDriftScore: 0,
   lap: 1,
   totalLaps: 3,
   lapProgress: 0,
+  position: 4,
+  totalCars: 4,
   currentLapMs: 0,
   bestLapMs: 0,
   totalRaceMs: 0,
@@ -68,7 +73,11 @@ const INITIAL_HUD: DriftHudSnapshot = {
   playerZ: -110,
   ghostX: null,
   ghostZ: null,
+  rivals: [],
   offTrack: false,
+  calloutText: '',
+  calloutTone: 'apex',
+  calloutNonce: 0,
 };
 
 function formatRaceMs(ms: number): string {
@@ -78,6 +87,19 @@ function formatRaceMs(ms: number): string {
   const s = Math.floor(totalSec % 60);
   const tenths = Math.floor((ms % 1000) / 10);
   return `${m}:${String(s).padStart(2, '0')}.${String(tenths).padStart(2, '0')}`;
+}
+
+function formatOrdinalPlace(pos: number): string {
+  if (pos === 1) return '1st';
+  if (pos === 2) return '2nd';
+  if (pos === 3) return '3rd';
+  return `${pos}th`;
+}
+
+function triggerHaptic(ms = 10) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    navigator.vibrate(ms);
+  }
 }
 
 export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
@@ -96,6 +118,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const [touchMode, setTouchMode] = useState<boolean>(() =>
     typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
   );
+  const [autoGas, setAutoGas] = useState<boolean>(true);
+  const [steerKnobVisual, setSteerKnobVisual] = useState<number>(0);
 
   const {
     containerRef: driftFullscreenRef,
@@ -108,9 +132,13 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     brake: false,
     left: false,
     right: false,
+    steerAxis: 0,
     handbrake: false,
     nitro: false,
   });
+
+  const steerPointerIdRef = useRef<number | null>(null);
+  const manualGasActiveRef = useRef<boolean>(false);
 
   const activeTrack = useMemo(() => getDriftTrackById(trackId), [trackId]);
   const trackRecord = progress.records[trackId];
@@ -139,6 +167,31 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     return { d, mapX, mapZ };
   }, [activeTrack]);
 
+  // Sync Auto-Gas for Touch Mode
+  useEffect(() => {
+    if (touchMode && autoGas && phase === 'running') {
+      inputRef.current.throttle = !inputRef.current.brake;
+    } else if (!manualGasActiveRef.current) {
+      inputRef.current.throttle = false;
+    }
+  }, [touchMode, autoGas, phase]);
+
+  // Reset transient inputs when leaving running phase
+  useEffect(() => {
+    if (phase !== 'running') {
+      inputRef.current.steerAxis = 0;
+      inputRef.current.left = false;
+      inputRef.current.right = false;
+      inputRef.current.brake = false;
+      inputRef.current.handbrake = false;
+      inputRef.current.nitro = false;
+      inputRef.current.throttle = false;
+      manualGasActiveRef.current = false;
+      steerPointerIdRef.current = null;
+      setSteerKnobVisual(0);
+    }
+  }, [phase]);
+
   // Keyboard Driving Controls
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -150,9 +203,11 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       }
       const k = e.key.toLowerCase();
       if (k === 'w' || e.key === 'ArrowUp') {
+        manualGasActiveRef.current = true;
         inputRef.current.throttle = true;
       } else if (k === 's' || e.key === 'ArrowDown') {
         inputRef.current.brake = true;
+        if (touchMode && autoGas) inputRef.current.throttle = false;
       } else if (k === 'a' || e.key === 'ArrowLeft') {
         inputRef.current.left = true;
       } else if (k === 'd' || e.key === 'ArrowRight') {
@@ -172,12 +227,21 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     };
     const up = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase();
-      if (k === 'w' || e.key === 'ArrowUp') inputRef.current.throttle = false;
-      else if (k === 's' || e.key === 'ArrowDown') inputRef.current.brake = false;
-      else if (k === 'a' || e.key === 'ArrowLeft') inputRef.current.left = false;
-      else if (k === 'd' || e.key === 'ArrowRight') inputRef.current.right = false;
-      else if (k === ' ') inputRef.current.handbrake = false;
-      else if (k === 'shift') inputRef.current.nitro = false;
+      if (k === 'w' || e.key === 'ArrowUp') {
+        manualGasActiveRef.current = false;
+        inputRef.current.throttle = touchMode && autoGas && phase === 'running' && !inputRef.current.brake;
+      } else if (k === 's' || e.key === 'ArrowDown') {
+        inputRef.current.brake = false;
+        if (touchMode && autoGas && phase === 'running') inputRef.current.throttle = true;
+      } else if (k === 'a' || e.key === 'ArrowLeft') {
+        inputRef.current.left = false;
+      } else if (k === 'd' || e.key === 'ArrowRight') {
+        inputRef.current.right = false;
+      } else if (k === ' ') {
+        inputRef.current.handbrake = false;
+      } else if (k === 'shift') {
+        inputRef.current.nitro = false;
+      }
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -185,11 +249,13 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [phase]);
+  }, [autoGas, phase, touchMode]);
 
   const startRace = useCallback(() => {
     setSummary(null);
     setHud({ ...INITIAL_HUD, bestLapMs: trackRecord?.bestLapMs ?? 0 });
+    inputRef.current.steerAxis = 0;
+    setSteerKnobVisual(0);
     setRunNonce((n) => n + 1);
     setPhase('running');
   }, [trackRecord?.bestLapMs]);
@@ -199,6 +265,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       totalRaceMs: number;
       bestLapMs: number;
       driftScore: number;
+      position: number;
+      totalCars: number;
       ghostSamples: DriftGhostSample[];
     }) => {
       const saved = recordDriftRunResult({
@@ -209,7 +277,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         ghostSamples: result.ghostSamples,
       });
       setProgress(saved.progress);
-      const xpEarned = 30 + Math.min(45, Math.floor(result.driftScore / 250));
+      const podiumBonus = result.position === 1 ? 30 : result.position === 2 ? 20 : result.position === 3 ? 10 : 0;
+      const xpEarned = 30 + podiumBonus + Math.min(45, Math.floor(result.driftScore / 250));
       recordDailyProgress({
         addDriftRaces: 1,
         driftScore: result.driftScore,
@@ -221,6 +290,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         totalRaceMs: result.totalRaceMs,
         bestLapMs: result.bestLapMs,
         driftScore: result.driftScore,
+        position: result.position,
+        totalCars: result.totalCars,
         isNewBestRace: saved.isNewBestRace,
         isNewBestLap: saved.isNewBestLap,
         xpEarned,
@@ -234,12 +305,112 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     setCameraMode((prev) => (prev === 'chase' ? 'drift' : prev === 'drift' ? 'hood' : 'chase'));
   };
 
-  const setTouchFlag = (key: keyof DriftInputState, val: boolean) => {
-    inputRef.current[key] = val;
+  // Multi-touch safe Analog Steering Pad handlers
+  const updateAnalogSteer = (el: HTMLDivElement, clientX: number) => {
+    const rect = el.getBoundingClientRect();
+    const halfW = Math.max(24, rect.width * 0.42);
+    const dx = clientX - (rect.left + rect.width * 0.5);
+    // Dragging left (dx < 0) => steerAxis > 0 (+1 = left); dragging right (dx > 0) => steerAxis < 0 (-1 = right)
+    const axis = Math.max(-1, Math.min(1, -dx / halfW));
+    inputRef.current.steerAxis = axis;
+    setSteerKnobVisual(-axis);
   };
 
+  const handleSteerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (steerPointerIdRef.current !== null) return;
+    steerPointerIdRef.current = e.pointerId;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    triggerHaptic(8);
+    updateAnalogSteer(e.currentTarget, e.clientX);
+  };
+
+  const handleSteerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (steerPointerIdRef.current !== e.pointerId) return;
+    updateAnalogSteer(e.currentTarget, e.clientX);
+  };
+
+  const handleSteerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (steerPointerIdRef.current !== e.pointerId) return;
+    steerPointerIdRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer already released
+    }
+    inputRef.current.steerAxis = 0;
+    setSteerKnobVisual(0);
+  };
+
+  const handleTouchButtonDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    action: 'handbrake' | 'nitro' | 'brake' | 'throttle'
+  ) => {
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    triggerHaptic(10);
+    if (action === 'throttle') {
+      manualGasActiveRef.current = true;
+      inputRef.current.throttle = true;
+    } else if (action === 'brake') {
+      inputRef.current.brake = true;
+      if (autoGas) inputRef.current.throttle = false;
+    } else {
+      inputRef.current[action] = true;
+    }
+  };
+
+  const handleTouchButtonUp = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    action: 'handbrake' | 'nitro' | 'brake' | 'throttle'
+  ) => {
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    if (action === 'throttle') {
+      manualGasActiveRef.current = false;
+      inputRef.current.throttle = touchMode && autoGas && phase === 'running' && !inputRef.current.brake;
+    } else if (action === 'brake') {
+      inputRef.current.brake = false;
+      if (touchMode && autoGas && phase === 'running') {
+        inputRef.current.throttle = true;
+      }
+    } else {
+      inputRef.current[action] = false;
+    }
+  };
+
+  const positionColorClass =
+    hud.position === 1
+      ? 'bg-amber-400 text-stone-950'
+      : hud.position === 2
+        ? 'bg-emerald-500 text-stone-950'
+        : hud.position === 3
+          ? 'bg-sky-400 text-stone-950'
+          : 'bg-stone-700 text-white';
+
+  const calloutStyle =
+    hud.calloutTone === 'apex'
+      ? 'border-amber-400/70 text-amber-300'
+      : hud.calloutTone === 'nitro'
+        ? 'border-sky-400/70 text-sky-300'
+        : hud.calloutTone === 'draft'
+          ? 'border-cyan-400/70 text-cyan-300'
+          : hud.calloutTone === 'pass'
+            ? 'border-emerald-400/70 text-emerald-300'
+            : 'border-white/40 text-white';
+
   return (
-    <div ref={driftFullscreenRef} className={`space-y-4 ${isFullscreen ? 'bg-stone-950 p-3 sm:p-5 h-[100dvh] flex flex-col justify-between overflow-y-auto' : ''}`}>
+    <div
+      ref={driftFullscreenRef}
+      className={`space-y-4 ${
+        isFullscreen
+          ? 'bg-stone-950 p-3 sm:p-5 h-[100dvh] flex flex-col justify-between overflow-y-auto'
+          : ''
+      }`}
+    >
       {/* Header Telemetry Bar */}
       <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-4 py-3 sm:px-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -258,7 +429,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   <span aria-hidden="true">·</span>
                 </>
               )}
-              <span>3D Arcade Time Attack</span>
+              <span>3D Pack Race &amp; Drift</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
                 {activeTrack.name} · Best Lap {formatRaceMs(trackRecord?.bestLapMs ?? 0)}
@@ -289,8 +460,22 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               }`}
             >
               <Gamepad2 className="w-3.5 h-3.5" />
-              <span>Touch Pad</span>
+              <span>Touch Controls</span>
             </button>
+
+            {touchMode && (
+              <button
+                type="button"
+                onClick={() => setAutoGas((a) => !a)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                  autoGas
+                    ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300'
+                    : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
+                }`}
+              >
+                <span>Auto-Gas {autoGas ? 'ON' : 'OFF'}</span>
+              </button>
+            )}
 
             {phase === 'running' && (
               <>
@@ -328,7 +513,11 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       {/* Main 3D Stage */}
       <div
         className={`relative w-full overflow-hidden rounded-2xl border border-stone-300 dark:border-stone-800 bg-stone-950 shadow-sm ${
-          isFullscreen ? 'flex-1 min-h-[420px]' : 'aspect-[16/10] sm:aspect-[16/9]'
+          isFullscreen
+            ? 'flex-1 min-h-[420px]'
+            : touchMode
+              ? 'h-[62dvh] min-h-[380px] sm:h-auto sm:aspect-[16/9]'
+              : 'aspect-[16/10] sm:aspect-[16/9]'
         }`}
       >
         {/* Dedicated Empty WebGL Mount */}
@@ -349,10 +538,15 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         {/* Live Telemetry Overlay (only when running) */}
         {phase === 'running' && (
           <>
-            {/* Top-Left: Lap & Timers */}
-            <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1.5 rounded-xl bg-stone-950/85 border border-white/10 px-3.5 py-2.5 text-white">
-              <div className="flex items-center gap-3">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+            {/* Top-Left: Position Badge, Lap & Timers */}
+            <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1 rounded-xl bg-stone-950/88 border border-white/15 px-3 py-2 text-white">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`rounded-md px-2 py-0.5 font-mono text-xs font-black tabular-nums ${positionColorClass}`}
+                >
+                  P{hud.position}/{hud.totalCars}
+                </span>
+                <div className="flex items-center gap-1 text-xs font-bold text-emerald-400">
                   <Flag className="w-3.5 h-3.5" />
                   <span>
                     LAP {hud.lap}/{hud.totalLaps}
@@ -371,9 +565,9 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Top-Right: Circuit Minimap SVG */}
-            <div className="pointer-events-none absolute top-3 right-3 rounded-xl bg-stone-950/85 border border-white/10 p-2">
-              <svg viewBox="0 0 100 100" className="h-20 w-20 sm:h-24 sm:w-24">
+            {/* Top-Right: Circuit Minimap SVG with AI Rivals & Ghost */}
+            <div className="pointer-events-none absolute top-3 right-3 rounded-xl bg-stone-950/88 border border-white/15 p-2">
+              <svg viewBox="0 0 100 100" className="h-16 w-16 sm:h-24 sm:w-24">
                 <path
                   d={minimapPath.d}
                   fill="none"
@@ -388,6 +582,17 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   strokeWidth="2"
                   strokeLinejoin="round"
                 />
+                {hud.rivals.map((rv, idx) => (
+                  <circle
+                    key={idx}
+                    cx={minimapPath.mapX(rv.x)}
+                    cy={minimapPath.mapZ(rv.z)}
+                    r="3.1"
+                    fill={rv.color}
+                    stroke="#0F172A"
+                    strokeWidth="0.9"
+                  />
+                ))}
                 {hud.ghostX !== null && hud.ghostZ !== null && (
                   <circle
                     cx={minimapPath.mapX(hud.ghostX)}
@@ -399,18 +604,18 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 <circle
                   cx={minimapPath.mapX(hud.playerX)}
                   cy={minimapPath.mapZ(hud.playerZ)}
-                  r="4"
+                  r="4.2"
                   fill="#10B981"
                   stroke="#FFFFFF"
-                  strokeWidth="1.2"
+                  strokeWidth="1.3"
                 />
               </svg>
             </div>
 
-            {/* Countdown or Active Drift Combo Banner */}
+            {/* Top-Center: Countdown, Action Callouts & Drift Combo */}
             {hud.countdownSec > 0 ? (
               <div className="pointer-events-none absolute inset-x-0 top-1/4 flex justify-center">
-                <div className="rounded-2xl bg-stone-950/90 border border-emerald-500/50 px-8 py-4 text-center">
+                <div className="rounded-2xl bg-stone-950/92 border border-emerald-500/50 px-8 py-4 text-center">
                   <div className="text-[11px] font-semibold uppercase tracking-widest text-emerald-400">
                     Lights Out
                   </div>
@@ -419,22 +624,49 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   </div>
                 </div>
               </div>
-            ) : (hud.isDrifting || hud.activeDriftPts > 0) && (
-              <div className="pointer-events-none absolute inset-x-0 top-5 flex justify-center">
-                <div className="rounded-xl bg-stone-950/85 border border-amber-400/60 px-4 py-2 text-center">
-                  <div className="flex items-center justify-center gap-1.5 text-amber-400 font-mono text-sm font-black tabular-nums">
-                    <Flame className="w-4 h-4" />
-                    <span>DRIFT +{hud.activeDriftPts.toLocaleString()}</span>
-                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs">
-                      ×{hud.driftMultiplier}
-                    </span>
+            ) : (
+              <div className="pointer-events-none absolute inset-x-0 top-3 flex flex-col items-center gap-1.5">
+                {hud.calloutText && (
+                  <div
+                    key={hud.calloutNonce}
+                    className={`rounded-lg bg-stone-950/90 border px-3.5 py-1 text-xs font-black tracking-wide uppercase ${calloutStyle}`}
+                  >
+                    {hud.calloutText}
                   </div>
-                </div>
+                )}
+
+                {(hud.isDrifting || hud.activeDriftPts > 0) && (
+                  <div className="rounded-xl bg-stone-950/88 border border-amber-400/60 px-4 py-1.5 text-center">
+                    <div className="flex items-center justify-center gap-1.5 text-amber-400 font-mono text-sm font-black tabular-nums">
+                      <Flame className="w-4 h-4" />
+                      <span>DRIFT +{hud.activeDriftPts.toLocaleString()}</span>
+                      <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs">
+                        ×{hud.driftMultiplier}
+                      </span>
+                      {hud.inApexZone && (
+                        <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] text-stone-950 font-black">
+                          APEX ×2
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {hud.isDrafting && (
+                  <div className="inline-flex items-center gap-1 rounded-md bg-stone-950/88 border border-cyan-400/50 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300">
+                    <Wind className="w-3.5 h-3.5" />
+                    <span>SLIPSTREAM +14%</span>
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Bottom-Left: Digital Speedometer & Nitro */}
-            <div className="pointer-events-none absolute bottom-3 left-3 rounded-xl bg-stone-950/85 border border-white/10 px-4 py-2.5 text-white min-w-[175px] space-y-1.5">
+            {/* Digital Speedometer & Nitro (raised neatly above Touch Pad when touchMode is active) */}
+            <div
+              className={`pointer-events-none absolute left-3 rounded-xl bg-stone-950/88 border border-white/15 px-3.5 py-2 text-white min-w-[164px] space-y-1.5 ${
+                touchMode ? 'bottom-[136px] sm:bottom-[142px]' : 'bottom-3'
+              }`}
+            >
               <div className="flex items-baseline justify-between gap-3">
                 <div>
                   <span className="font-mono text-2xl font-black tabular-nums">
@@ -469,70 +701,134 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
             {/* Bottom-Right Key Hints (Desktop) */}
             {!touchMode && (
-              <div className="pointer-events-none hidden sm:flex absolute bottom-3 right-3 items-center gap-3 rounded-xl bg-stone-950/80 border border-white/10 px-3 py-2 text-[11px] font-mono text-stone-300">
+              <div className="pointer-events-none hidden sm:flex absolute bottom-3 right-3 items-center gap-3 rounded-xl bg-stone-950/85 border border-white/15 px-3 py-2 text-[11px] font-mono text-stone-300">
                 <span>WASD / Arrows: Drive</span>
                 <span>Space: Drift</span>
                 <span>Shift: Nitro</span>
+                <span>R: Reset</span>
               </div>
             )}
 
-            {/* Touch Controls Overlay */}
+            {/* Upgraded Multi-Touch Mobile Controls Overlay */}
             {touchMode && (
-              <div className="absolute inset-x-3 bottom-3 flex items-end justify-between pointer-events-none">
-                <div className="flex gap-2 pointer-events-auto">
-                  <button
-                    type="button"
-                    onPointerDown={() => setTouchFlag('left', true)}
-                    onPointerUp={() => setTouchFlag('left', false)}
-                    onPointerCancel={() => setTouchFlag('left', false)}
-                    onPointerLeave={() => setTouchFlag('left', false)}
-                    className="h-14 w-14 rounded-xl bg-stone-900/90 border border-white/20 text-white font-bold text-lg active:bg-emerald-700 touch-none select-none"
+              <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 pointer-events-none">
+                {/* Left Thumb Zone: Continuous Analog Steering Drag Pad */}
+                <div className="pointer-events-auto flex flex-col gap-1.5">
+                  <div
+                    onPointerDown={handleSteerDown}
+                    onPointerMove={handleSteerMove}
+                    onPointerUp={handleSteerEnd}
+                    onPointerCancel={handleSteerEnd}
+                    className="relative h-24 w-48 sm:w-56 rounded-2xl bg-stone-950/88 border-2 border-white/25 touch-none select-none flex items-center justify-between px-4 overflow-hidden"
+                    aria-label="Analog steering wheel slider"
                   >
-                    ◀
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={() => setTouchFlag('right', true)}
-                    onPointerUp={() => setTouchFlag('right', false)}
-                    onPointerCancel={() => setTouchFlag('right', false)}
-                    onPointerLeave={() => setTouchFlag('right', false)}
-                    className="h-14 w-14 rounded-xl bg-stone-900/90 border border-white/20 text-white font-bold text-lg active:bg-emerald-700 touch-none select-none"
-                  >
-                    ▶
-                  </button>
+                    {/* Center tick & track */}
+                    <div className="absolute inset-x-5 top-1/2 -translate-y-1/2 h-2 rounded-full bg-stone-800 border border-white/10" />
+                    <div className="absolute left-1/2 top-4 bottom-4 w-0.5 -translate-x-1/2 bg-white/20" />
+
+                    {/* Directional Left/Right indicators */}
+                    <span
+                      className={`relative z-10 font-black text-base transition-colors ${
+                        steerKnobVisual < -0.15 ? 'text-emerald-400' : 'text-stone-400'
+                      }`}
+                    >
+                      ◀
+                    </span>
+                    <span
+                      className={`relative z-10 font-black text-base transition-colors ${
+                        steerKnobVisual > 0.15 ? 'text-emerald-400' : 'text-stone-400'
+                      }`}
+                    >
+                      ▶
+                    </span>
+
+                    {/* Analog Steering Thumb Puck */}
+                    <div
+                      className="pointer-events-none absolute top-1/2 left-1/2 h-14 w-14 -mt-7 -ml-7 rounded-full bg-emerald-500/95 border-2 border-white shadow-lg flex items-center justify-center text-stone-950 font-black text-[10px] tracking-wider"
+                      style={{
+                        transform: `translateX(${steerKnobVisual * 58}px)`,
+                      }}
+                    >
+                      STEER
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex gap-2 pointer-events-auto">
-                  <button
-                    type="button"
-                    onPointerDown={() => setTouchFlag('handbrake', true)}
-                    onPointerUp={() => setTouchFlag('handbrake', false)}
-                    onPointerCancel={() => setTouchFlag('handbrake', false)}
-                    onPointerLeave={() => setTouchFlag('handbrake', false)}
-                    className="h-14 px-3.5 rounded-xl bg-amber-600/90 border border-white/20 text-white font-bold text-xs touch-none select-none"
-                  >
-                    DRIFT
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={() => setTouchFlag('nitro', true)}
-                    onPointerUp={() => setTouchFlag('nitro', false)}
-                    onPointerCancel={() => setTouchFlag('nitro', false)}
-                    onPointerLeave={() => setTouchFlag('nitro', false)}
-                    className="h-14 px-3.5 rounded-xl bg-sky-600/90 border border-white/20 text-white font-bold text-xs touch-none select-none"
-                  >
-                    NITRO
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={() => setTouchFlag('throttle', true)}
-                    onPointerUp={() => setTouchFlag('throttle', false)}
-                    onPointerCancel={() => setTouchFlag('throttle', false)}
-                    onPointerLeave={() => setTouchFlag('throttle', false)}
-                    className="h-14 px-4 rounded-xl bg-emerald-600/90 border border-white/20 text-white font-bold text-xs touch-none select-none"
-                  >
-                    GAS
-                  </button>
+                {/* Right Thumb Zone: Ergonomic Drift / Nitro / Brake / Gas Cluster */}
+                <div className="pointer-events-auto flex flex-col items-end gap-2">
+                  {/* Quick Utility Row */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAutoGas((a) => !a)}
+                      className={`h-11 px-3 rounded-xl border text-[11px] font-bold touch-none select-none ${
+                        autoGas
+                          ? 'bg-sky-950/90 border-sky-400/60 text-sky-300'
+                          : 'bg-stone-950/88 border-white/20 text-stone-300'
+                      }`}
+                    >
+                      {autoGas ? 'AUTO-GAS' : 'MANUAL'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={startRace}
+                      aria-label="Restart race"
+                      className="h-11 w-11 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Primary Action Pedals (all >= 56px tall) */}
+                  <div className="flex items-end gap-2">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleTouchButtonDown(e, 'brake')}
+                      onPointerUp={(e) => handleTouchButtonUp(e, 'brake')}
+                      onPointerCancel={(e) => handleTouchButtonUp(e, 'brake')}
+                      className="h-14 min-w-[64px] px-3 rounded-xl bg-rose-700/90 border-2 border-white/25 text-white font-black text-xs active:scale-95 touch-none select-none"
+                    >
+                      BRAKE
+                    </button>
+
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleTouchButtonDown(e, 'handbrake')}
+                      onPointerUp={(e) => handleTouchButtonUp(e, 'handbrake')}
+                      onPointerCancel={(e) => handleTouchButtonUp(e, 'handbrake')}
+                      className="h-16 min-w-[74px] px-3.5 rounded-xl bg-amber-600/95 border-2 border-white/30 text-white font-black text-xs active:scale-95 touch-none select-none flex flex-col items-center justify-center gap-0.5"
+                    >
+                      <Flame className="w-4 h-4" />
+                      <span>DRIFT</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleTouchButtonDown(e, 'nitro')}
+                      onPointerUp={(e) => handleTouchButtonUp(e, 'nitro')}
+                      onPointerCancel={(e) => handleTouchButtonUp(e, 'nitro')}
+                      className="relative overflow-hidden h-16 min-w-[74px] px-3.5 rounded-xl bg-sky-700/95 border-2 border-white/30 text-white font-black text-xs active:scale-95 touch-none select-none flex flex-col items-center justify-center gap-0.5"
+                    >
+                      <span
+                        className="absolute inset-x-0 bottom-0 bg-sky-400/35 pointer-events-none"
+                        style={{ height: `${hud.nitroPct}%` }}
+                      />
+                      <Zap className="relative z-10 w-4 h-4" />
+                      <span className="relative z-10">NITRO</span>
+                    </button>
+
+                    {!autoGas && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTouchButtonDown(e, 'throttle')}
+                        onPointerUp={(e) => handleTouchButtonUp(e, 'throttle')}
+                        onPointerCancel={(e) => handleTouchButtonUp(e, 'throttle')}
+                        className="h-20 min-w-[72px] px-4 rounded-xl bg-emerald-600/95 border-2 border-white/35 text-white font-black text-xs active:scale-95 touch-none select-none"
+                      >
+                        GAS
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -541,16 +837,16 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
         {/* Ready / Circuit Garage Overlay */}
         {phase === 'ready' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/75 p-4 overflow-y-auto">
+          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/80 p-4 overflow-y-auto">
             <div className="w-full max-w-2xl rounded-2xl border border-stone-700 bg-stone-900 p-5 sm:p-6 text-white space-y-5 shadow-2xl">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
                     <Gauge className="w-4 h-4" />
-                    <span>3-Lap Time Attack & Drift Combo</span>
+                    <span>4-Car Pack Race · Apex x2 Drift Zones · Nitro Pickups</span>
                   </div>
                   <h2 className="font-display text-2xl font-bold mt-1">
-                    Select Circuit & Coupe
+                    Select Circuit &amp; GT Supercar
                   </h2>
                 </div>
                 {trackRecord && trackRecord.bestRaceMs > 0 && (
@@ -604,7 +900,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
               {/* Car Livery Swatches */}
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-stone-300">Coupe Livery</div>
+                <div className="text-xs font-semibold text-stone-300">GT Supercar Livery</div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {DRIFT_LIVERIES.map((liv) => {
                     const active = liv.id === liveryId;
@@ -647,7 +943,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
         {/* Pause Modal */}
         {phase === 'paused' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/80 p-4">
+          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/85 p-4">
             <div className="w-full max-w-xs rounded-2xl border border-stone-700 bg-stone-900 p-5 text-center text-white space-y-3">
               <h2 className="font-display text-xl font-bold">Race Paused</h2>
               <button
@@ -677,12 +973,24 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
         {/* Finish Podium Summary Modal */}
         {phase === 'finished' && summary && (
-          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/80 p-4">
+          <div className="absolute inset-0 flex items-center justify-center bg-stone-950/85 p-4">
             <div className="w-full max-w-md rounded-2xl border border-emerald-500/40 bg-stone-900 p-6 text-white space-y-4 shadow-2xl">
               <div className="text-center space-y-1">
-                <Trophy className="w-9 h-9 mx-auto text-amber-400" />
-                <h2 className="font-display text-2xl font-bold">Checkered Flag!</h2>
-                <p className="text-xs text-stone-400">{activeTrack.name} · 3 Laps Complete</p>
+                <Trophy
+                  className={`w-9 h-9 mx-auto ${
+                    summary.position === 1
+                      ? 'text-amber-400'
+                      : summary.position === 2
+                        ? 'text-stone-300'
+                        : 'text-amber-600'
+                  }`}
+                />
+                <h2 className="font-display text-2xl font-bold">
+                  {formatOrdinalPlace(summary.position)} Place · Checkered Flag!
+                </h2>
+                <p className="text-xs text-stone-400">
+                  {activeTrack.name} · Finished {summary.position} of {summary.totalCars} Cars
+                </p>
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-center">
@@ -735,7 +1043,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   onClick={startRace}
                   className="rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
                 >
-                  Race Ghost Again
+                  Race Again
                 </button>
               </div>
             </div>

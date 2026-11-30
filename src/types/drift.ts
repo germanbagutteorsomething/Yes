@@ -69,6 +69,8 @@ export interface DriftTrackDef {
   accentHex: string;
   controlPoints: [number, number][];
   boostPads: number[];
+  apexZones: number[];
+  nitroCells: { t: number; offset: number }[];
 }
 
 export interface DriftGhostSample {
@@ -97,8 +99,17 @@ export interface DriftInputState {
   brake: boolean;
   left: boolean;
   right: boolean;
+  /** Continuous analog steer in [-1, 1] (+1 = left, -1 = right); overrides digital left/right when non-zero. */
+  steerAxis: number;
   handbrake: boolean;
   nitro: boolean;
+}
+
+export interface DriftRacerBlip {
+  x: number;
+  z: number;
+  isPlayer?: boolean;
+  color: string;
 }
 
 export interface DriftHudSnapshot {
@@ -107,12 +118,16 @@ export interface DriftHudSnapshot {
   gear: number;
   nitroPct: number;
   isDrifting: boolean;
+  isDrafting: boolean;
+  inApexZone: boolean;
   activeDriftPts: number;
   driftMultiplier: number;
   bankedDriftScore: number;
   lap: number;
   totalLaps: number;
   lapProgress: number;
+  position: number;
+  totalCars: number;
   currentLapMs: number;
   bestLapMs: number;
   totalRaceMs: number;
@@ -121,7 +136,11 @@ export interface DriftHudSnapshot {
   playerZ: number;
   ghostX: number | null;
   ghostZ: number | null;
+  rivals: DriftRacerBlip[];
   offTrack: boolean;
+  calloutText: string;
+  calloutTone: 'apex' | 'nitro' | 'draft' | 'pass' | 'lap';
+  calloutNonce: number;
 }
 
 export interface DriftRunSummary {
@@ -129,6 +148,8 @@ export interface DriftRunSummary {
   totalRaceMs: number;
   bestLapMs: number;
   driftScore: number;
+  position: number;
+  totalCars: number;
   isNewBestRace: boolean;
   isNewBestLap: boolean;
   xpEarned: number;
