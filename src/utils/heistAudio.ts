@@ -281,6 +281,39 @@ class HeistAudioEngine {
     noise.start(now);
     noise.stop(now + 0.24);
   }
+
+  public playTireBlowout(enabled: boolean) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(1400, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.2, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+    noise.stop(now + 0.34);
+
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.2);
+    oGain.gain.setValueAtTime(0.18, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(oGain);
+    oGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.22);
+  }
 }
 
 export const heistAudio = new HeistAudioEngine();

@@ -20,9 +20,16 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
+import {
+  Wrench,
+} from 'lucide-react';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { HeistViewport } from '../heist/HeistViewport';
 import {
+  HEIST_CAR_UNLOCK_COSTS,
+  HEIST_UPGRADE_COSTS,
+  HEIST_UPGRADE_MAX_LEVEL,
+  HEIST_VEHICLE_SPECS,
   HEIST_WEAPON_ORDER,
   HEIST_WEAPONS,
   type HeistCameraMode,
@@ -30,11 +37,17 @@ import {
   type HeistInputState,
   type HeistPhase,
   type HeistRunSummary,
+  type HeistVehicleId,
   type HeistWeaponId,
   type StoredHeistProgress,
 } from '../types/heist';
 import { recordDailyProgress } from '../utils/arcadeProgress';
-import { loadHeistProgress, recordHeistRunResult } from '../utils/storage';
+import {
+  loadHeistProgress,
+  purchaseHeistUpgrade,
+  recordHeistRunResult,
+  unlockOrSelectHeistStarterCar,
+} from '../utils/storage';
 
 interface HeistGameWorkspaceProps {
   soundEnabled: boolean;
@@ -57,6 +70,7 @@ const INITIAL_HUD: HeistHudSnapshot = {
   dashReadyPct: 100,
   nitroPct: 100,
   vehicleBoostActive: false,
+  tireDamageSec: 0,
   pitCount: 0,
   inVehicle: false,
   vehicleName: '',
@@ -85,6 +99,7 @@ const INITIAL_HUD: HeistHudSnapshot = {
   minimapCops: [],
   minimapCars: [],
   minimapPickups: [],
+  minimapRoadblocks: [],
 };
 
 function formatClock(sec: number): string {
@@ -110,6 +125,8 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   const [touchMode, setTouchMode] = useState<boolean>(() =>
     typeof window !== 'undefined' && navigator.maxTouchPoints > 0
   );
+  const [garageOpen, setGarageOpen] = useState<boolean>(false);
+  const [garageNotice, setGarageNotice] = useState<string | null>(null);
   const [visibleCallout, setVisibleCallout] = useState<string>('');
   const calloutTimerRef = useRef<number | null>(null);
   const [damageFlash, setDamageFlash] = useState(false);
@@ -504,6 +521,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
           cameraMode={cameraMode}
           runNonce={runNonce}
           soundEnabled={soundEnabled}
+          upgrades={progress.upgrades}
           inputRef={inputRef}
           onHudUpdate={setHud}
           onRunEnded={handleRunEnded}
@@ -578,7 +596,14 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
 
                 {/* Active Heist Objective Banner */}
                 {hud.activeHeist && (
-                  <div className="rounded-lg border border-amber-500/40 bg-stone-950/90 px-3 py-2 text-white max-w-[250px]">
+                  <div className="rounded-lg border border-amber-500/40 bg-stone-950/90 px-3 py-2 text-white max-w-[260px]">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-sky-400">
+                      {hud.activeHeist.contractKind === 'armored-convoy'
+                        ? 'Moving Convoy Contract'
+                        : hud.activeHeist.contractKind === 'rooftop-drop'
+                        ? 'Express Extraction'
+                        : 'Vault Drill Contract'}
+                    </div>
                     <div className="flex items-center justify-between gap-2 text-xs font-semibold">
                       <span className="truncate text-amber-300">{hud.activeHeist.name}</span>
                       <span className="font-mono text-emerald-400 shrink-0 tabular-nums">
@@ -592,7 +617,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                       </span>
                       <span>
                         {hud.activeHeist.progressPct > 0
-                          ? `Robbing ${hud.activeHeist.progressPct}%`
+                          ? `Capturing ${hud.activeHeist.progressPct}%`
                           : `${hud.heistsCompleted} heists`}
                       </span>
                     </div>
@@ -662,6 +687,22 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                           cy={pt.y}
                           r={cop.isVehicle ? '3' : '2'}
                           fill={cop.isVehicle ? '#3b82f6' : '#ef4444'}
+                        />
+                      );
+                    })}
+
+                    {/* Street Roadblocks */}
+                    {hud.minimapRoadblocks.map((rb, idx) => {
+                      const pt = toRadar(rb.x, rb.z);
+                      if (pt.clamped) return null;
+                      return (
+                        <rect
+                          key={`rb-${idx}`}
+                          x={pt.x - 2.6}
+                          y={pt.y - 1.3}
+                          width="5.2"
+                          height="2.6"
+                          fill="#f97316"
                         />
                       );
                     })}
@@ -794,20 +835,27 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                   </div>
                   {/* Vehicle Hull when driving */}
                   {hud.inVehicle && (
-                    <div className="flex items-center gap-2 pt-1 border-t border-stone-800">
-                      <Car className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
-                      <div className="h-2 flex-1 rounded-xs bg-stone-800 overflow-hidden">
-                        <div
-                          className="h-full bg-amber-400 transition-all duration-100"
-                          style={{
-                            width: `${Math.round((hud.vehicleHp / Math.max(1, hud.vehicleMaxHp)) * 100)}%`,
-                          }}
-                        />
+                    <div className="space-y-1 pt-1 border-t border-stone-800">
+                      <div className="flex items-center gap-2">
+                        <Car className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-hidden="true" />
+                        <div className="h-2 flex-1 rounded-xs bg-stone-800 overflow-hidden">
+                          <div
+                            className="h-full bg-amber-400 transition-all duration-100"
+                            style={{
+                              width: `${Math.round((hud.vehicleHp / Math.max(1, hud.vehicleMaxHp)) * 100)}%`,
+                            }}
+                          />
+                        </div>
+                        <span className="font-mono text-[10px] text-amber-300 w-16 text-right tabular-nums">
+                          {hud.isDrifting ? 'DRIFT ' : ''}
+                          {hud.vehicleSpeedKmh}km/h
+                        </span>
                       </div>
-                      <span className="font-mono text-[10px] text-amber-300 w-16 text-right tabular-nums">
-                        {hud.isDrifting ? 'DRIFT ' : ''}
-                        {hud.vehicleSpeedKmh}km/h
-                      </span>
+                      {hud.tireDamageSec > 0 && (
+                        <div className="font-mono text-[10px] font-bold text-rose-400 text-right tabular-nums">
+                          BLOWN TIRES ({hud.tireDamageSec.toFixed(1)}s)
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1025,14 +1073,27 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 <div><span className="text-white font-bold">E</span> Enter/Exit Car · <span className="text-white font-bold">1–4</span> Guns · <span className="text-white font-bold">R</span> Reload · Side-swipe rear cop quarters for <span className="text-sky-300 font-bold">PIT Spinouts</span></div>
               </div>
 
-              <button
-                type="button"
-                onClick={handleStartRun}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 py-3 px-4 text-sm font-bold text-white hover:bg-rose-700 transition-colors"
-              >
-                <Play className="w-4 h-4" aria-hidden="true" />
-                <span>Drop In &amp; Start Heist</span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={handleStartRun}
+                  className="sm:col-span-2 inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 py-3 px-4 text-sm font-bold text-white hover:bg-rose-700 transition-colors"
+                >
+                  <Play className="w-4 h-4" aria-hidden="true" />
+                  <span>Drop In &amp; Start Heist</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGarageNotice(null);
+                    setGarageOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/60 bg-stone-800 py-3 px-3 text-xs font-bold text-amber-300 hover:bg-stone-700 transition-colors"
+                >
+                  <Wrench className="w-4 h-4" aria-hidden="true" />
+                  <span>Garage (${progress.walletCash.toLocaleString()})</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1142,7 +1203,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={handleStartRun}
@@ -1150,6 +1211,17 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 >
                   <RotateCcw className="w-4 h-4" aria-hidden="true" />
                   <span>Run It Back</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGarageNotice(null);
+                    setGarageOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-500/60 bg-stone-800 py-2.5 px-3 text-xs font-bold text-amber-300 hover:bg-stone-700 transition-colors"
+                >
+                  <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Garage (${progress.walletCash.toLocaleString()})</span>
                 </button>
                 {onBackToHub && (
                   <button
@@ -1161,6 +1233,145 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                     <span>All Games</span>
                   </button>
                 )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Garage & Upgrades Shop Modal */}
+        {garageOpen && phase !== 'playing' && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-stone-950/90 p-4">
+            <div className="w-full max-w-lg rounded-xl border border-stone-700 bg-stone-900 p-5 text-white shadow-2xl space-y-4">
+              <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <Wrench className="w-4 h-4 text-amber-400" />
+                  <h3 className="font-display text-lg font-bold">Crew Garage &amp; Black Market</h3>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-sm font-bold text-emerald-400 tabular-nums">
+                    ${progress.walletCash.toLocaleString()}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setGarageOpen(false)}
+                    className="rounded-md border border-stone-700 bg-stone-800 px-2.5 py-1 text-xs font-semibold text-stone-200 hover:bg-stone-700"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+
+              {garageNotice && (
+                <div className="rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-2 text-xs text-amber-200">
+                  {garageNotice}
+                </div>
+              )}
+
+              {/* Stat Upgrades */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                  Permanent Upgrades
+                </div>
+                {(
+                  [
+                    {
+                      kind: 'engine',
+                      label: 'Twin-Turbo Engine',
+                      desc: '+8% top speed & +10% accel per level',
+                      level: progress.upgrades.engineLevel,
+                    },
+                    {
+                      kind: 'armor',
+                      label: 'Kevlar & Rollcage',
+                      desc: '+15 Max HP, +20 Max Armor & +16% car hull per level',
+                      level: progress.upgrades.armorLevel,
+                    },
+                    {
+                      kind: 'handling',
+                      label: 'Drift Suspension & Nitro',
+                      desc: '+9% cornering & +22% Nitro recharge per level',
+                      level: progress.upgrades.handlingLevel,
+                    },
+                  ] as const
+                ).map((item) => {
+                  const isMax = item.level >= HEIST_UPGRADE_MAX_LEVEL;
+                  const cost = isMax ? 0 : HEIST_UPGRADE_COSTS[item.level];
+                  return (
+                    <div
+                      key={item.kind}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-stone-800 bg-stone-950/80 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-xs font-bold text-white">
+                          <span>{item.label}</span>
+                          <span className="font-mono text-[11px] text-amber-400 tabular-nums">
+                            Lv {item.level}/{HEIST_UPGRADE_MAX_LEVEL}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-stone-400 truncate">{item.desc}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isMax}
+                        onClick={() => {
+                          const res = purchaseHeistUpgrade(item.kind);
+                          setProgress(res.progress);
+                          setGarageNotice(res.ok ? `Upgraded ${item.label}!` : res.error ?? null);
+                        }}
+                        className="shrink-0 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:bg-stone-800 disabled:text-stone-500 px-3 py-1.5 font-mono text-xs font-bold text-white transition-colors"
+                      >
+                        {isMax ? 'MAX' : `$${cost.toLocaleString()}`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Starter Ride Selector */}
+              <div className="space-y-2">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                  Drop-In Getaway Car
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['coupe', 'muscle', 'armored'] as HeistVehicleId[]).map((carId) => {
+                    const spec = HEIST_VEHICLE_SPECS[carId];
+                    const owned = progress.unlockedStarterCars.includes(carId);
+                    const selected = progress.upgrades.starterCar === carId;
+                    const cost = HEIST_CAR_UNLOCK_COSTS[carId];
+                    return (
+                      <button
+                        key={carId}
+                        type="button"
+                        onClick={() => {
+                          const res = unlockOrSelectHeistStarterCar(carId);
+                          setProgress(res.progress);
+                          setGarageNotice(
+                            res.ok ? `${spec.name} parked at drop-in!` : res.error ?? null
+                          );
+                        }}
+                        className={`rounded-lg border p-2.5 text-left transition-colors ${
+                          selected
+                            ? 'border-emerald-500 bg-emerald-950/40'
+                            : 'border-stone-800 bg-stone-950 hover:border-stone-600'
+                        }`}
+                      >
+                        <div className="text-xs font-bold text-white truncate">{spec.name}</div>
+                        <div className="font-mono text-[10px] text-stone-400 mt-0.5">
+                          SPD {spec.maxSpeed} · HP {spec.maxHp}
+                        </div>
+                        <div className="mt-1.5 font-mono text-[11px] font-bold">
+                          {selected ? (
+                            <span className="text-emerald-400">EQUIPPED</span>
+                          ) : owned ? (
+                            <span className="text-stone-300">SELECT</span>
+                          ) : (
+                            <span className="text-amber-400">${cost.toLocaleString()}</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>

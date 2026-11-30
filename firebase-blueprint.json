@@ -240,6 +240,125 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PoolGame": {
+      "title": "PoolGame",
+      "description": "Real-time multiplayer 8-Ball or 9-Ball billiards match synchronized across players.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "active", "finished", "aborted"]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public", "link"]
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["8-ball", "9-ball"]
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "guestUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guestName": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "hostPlayer": {
+          "type": "integer"
+        },
+        "p1Uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "p2Uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "turn": {
+          "type": "integer"
+        },
+        "shotCount": {
+          "type": "integer"
+        },
+        "p1Group": {
+          "type": "string",
+          "enum": ["solid", "stripe", ""]
+        },
+        "p2Group": {
+          "type": "string",
+          "enum": ["solid", "stripe", ""]
+        },
+        "ballInHand": {
+          "type": "boolean"
+        },
+        "balls": {
+          "type": "array"
+        },
+        "lastStatusText": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "winner": {
+          "type": "string",
+          "enum": ["", "1", "2"]
+        },
+        "endReason": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "visibility",
+        "mode",
+        "hostUid",
+        "hostName",
+        "guestUid",
+        "guestName",
+        "hostPlayer",
+        "p1Uid",
+        "p2Uid",
+        "turn",
+        "shotCount",
+        "p1Group",
+        "p2Group",
+        "ballInHand",
+        "balls",
+        "lastStatusText",
+        "winner",
+        "endReason",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -254,6 +373,12 @@
         "$ref": "#/entities/ChessGame"
       },
       "description": "Online chess challenge rooms, invite-code games, open lobby challenges, and live turn-validated matches."
+    },
+    "/poolGames/{gameId}": {
+      "schema": {
+        "$ref": "#/entities/PoolGame"
+      },
+      "description": "Online multiplayer 8-Ball and 9-Ball billiards rooms and shot-synchronized matches."
     }
   }
 }

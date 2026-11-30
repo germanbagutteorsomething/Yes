@@ -41,6 +41,7 @@ interface MatchAnalysisPanelProps {
   onStartAnalysis: () => void;
   onCancelAnalysis: () => void;
   onSelectPly: (plyIndex: number | null) => void;
+  onRetryFromPly?: (plyIndex: number) => void;
 }
 
 export interface ClassificationMeta {
@@ -193,6 +194,7 @@ export const MatchAnalysisPanel: React.FC<MatchAnalysisPanelProps> = ({
   onStartAnalysis,
   onCancelAnalysis,
   onSelectPly,
+  onRetryFromPly,
 }) => {
   const [activeFilter, setActiveFilter] = useState<FilterTab>('all');
 
@@ -761,7 +763,7 @@ export const MatchAnalysisPanel: React.FC<MatchAnalysisPanelProps> = ({
                       )}
 
                       {/* Interactive Board Position Toggles */}
-                      <div className="pt-1.5 pl-5.5 flex items-center gap-2">
+                      <div className="pt-1.5 pl-5.5 flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -771,7 +773,7 @@ export const MatchAnalysisPanel: React.FC<MatchAnalysisPanelProps> = ({
                           title="Shows the board right before this move, displaying the engine best move arrow"
                         >
                           <Eye className="w-3 h-3" />
-                          <span>Show Position Before Move</span>
+                          <span>Before Move</span>
                         </button>
 
                         <button
@@ -780,10 +782,36 @@ export const MatchAnalysisPanel: React.FC<MatchAnalysisPanelProps> = ({
                           className="inline-flex items-center gap-1 rounded border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-2 py-1 text-[11px] font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
                           title="Shows the board after the move was made"
                         >
-                          <span>Show Played Move</span>
+                          <span>Played Move</span>
                         </button>
+
+                        {onRetryFromPly && (
+                          <button
+                            type="button"
+                            onClick={() => onRetryFromPly(activeMoveIdx)}
+                            className="inline-flex items-center gap-1 rounded bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors"
+                            title="Load the position right before this move and play live against Stockfish"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Retry vs Stockfish</span>
+                          </button>
+                        )}
                       </div>
                     </div>
+                  )}
+
+                {isError &&
+                  (!inspectedMove.bestSan ||
+                    inspectedMove.playedLan === inspectedMove.bestLan) &&
+                  onRetryFromPly && (
+                    <button
+                      type="button"
+                      onClick={() => onRetryFromPly(activeMoveIdx)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 py-1.5 px-3 text-xs font-semibold text-white transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Retry This Move vs Stockfish</span>
+                    </button>
                   )}
 
                 {/* 3. Praise Card for Brilliant, Great, or Top choices */}

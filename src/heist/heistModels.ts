@@ -1189,3 +1189,147 @@ export function buildFirstPersonCockpitRig(): FirstPersonCockpitRig {
 
   return { group, steeringWheel };
 }
+
+export interface RoadblockRig {
+  group: THREE.Group;
+  stripMesh: THREE.Mesh;
+}
+
+export function buildRoadblockMesh(): RoadblockRig {
+  const group = new THREE.Group();
+
+  const barMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.1, 0.35, 0.15) });
+  const legMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.65 });
+  const coneMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xea580c,
+    emissiveIntensity: 0.55,
+    roughness: 0.4,
+  });
+
+  // Flanking police sawhorse barricades
+  for (const sx of [-2.4, 2.4]) {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.36, 0.16), barMat);
+    board.position.set(sx, 0.92, 0);
+    group.add(board);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.14, 0.18), stripeMat);
+    stripe.position.set(sx, 0.92, 0);
+    group.add(stripe);
+
+    for (const lx of [-0.7, 0.7]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.96, 0.45), legMat);
+      leg.position.set(sx + lx, 0.48, 0);
+      group.add(leg);
+    }
+  }
+
+  // Warning cones
+  for (const cx of [-3.6, -1.3, 1.3, 3.6]) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.68, 8), coneMat);
+    cone.position.set(cx, 0.34, 0.55);
+    group.add(cone);
+  }
+
+  // Central metallic Spike Strip
+  const stripMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    metalness: 0.85,
+    roughness: 0.25,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.45,
+  });
+  const stripMesh = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.09, 0.44), stripMat);
+  stripMesh.position.set(0, 0.045, 0);
+  group.add(stripMesh);
+
+  const spikeMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    metalness: 0.92,
+    roughness: 0.15,
+  });
+  for (let i = -8; i <= 8; i++) {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 4), spikeMat);
+    spike.position.set(i * 0.26, 0.16, 0);
+    group.add(spike);
+  }
+
+  return { group, stripMesh };
+}
+
+export interface ArmoredConvoyRig {
+  group: THREE.Group;
+  beacon: THREE.Mesh;
+  wheelSpinGroups: THREE.Group[];
+}
+
+export function buildArmoredConvoyMesh(): ArmoredConvoyRig {
+  const group = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.35,
+    metalness: 0.68,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    roughness: 0.24,
+    metalness: 0.85,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.4,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.12,
+    metalness: 0.85,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.82 });
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.95, 5.2), hullMat);
+  chassis.position.y = 0.85;
+  chassis.castShadow = true;
+  group.add(chassis);
+
+  const vaultBox = new THREE.Mesh(new THREE.BoxGeometry(2.25, 1.25, 3.25), hullMat);
+  vaultBox.position.set(0, 1.82, -0.55);
+  vaultBox.castShadow = true;
+  group.add(vaultBox);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.22, 4.95), goldMat);
+  stripe.position.set(0, 1.15, 0);
+  group.add(stripe);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.88, 1.35), hullMat);
+  cabin.position.set(0, 1.68, 1.55);
+  group.add(cabin);
+
+  const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.44, 0.1), glassMat);
+  windshield.position.set(0, 1.75, 2.24);
+  group.add(windshield);
+
+  const beacon = new THREE.Mesh(
+    new THREE.BoxGeometry(0.6, 0.18, 0.28),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.6, 0.2) })
+  );
+  beacon.position.set(0, 2.22, 1.55);
+  group.add(beacon);
+
+  const wheelSpinGroups: THREE.Group[] = [];
+  for (const [wx, wz] of [
+    [-1.18, 1.65],
+    [1.18, 1.65],
+    [-1.18, -1.6],
+    [1.18, -1.6],
+  ]) {
+    const wg = new THREE.Group();
+    wg.position.set(wx, 0.45, wz);
+    const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.34, 14), tireMat);
+    tire.rotation.z = Math.PI / 2;
+    wg.add(tire);
+    group.add(wg);
+    wheelSpinGroups.push(wg);
+  }
+
+  return { group, beacon, wheelSpinGroups };
+}
+

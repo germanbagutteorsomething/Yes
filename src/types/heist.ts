@@ -159,6 +159,40 @@ export interface HeistWeaponStateSnapshot {
   reloadPct: number;
 }
 
+export type HeistContractKind = 'vault-drill' | 'armored-convoy' | 'rooftop-drop';
+
+export interface HeistUpgrades {
+  engineLevel: number; // 0..4
+  armorLevel: number; // 0..4
+  handlingLevel: number; // 0..4
+  starterCar: HeistVehicleId;
+}
+
+export const HEIST_UPGRADE_MAX_LEVEL = 4;
+export const HEIST_UPGRADE_COSTS = [1200, 2600, 4800, 8200] as const;
+
+export const HEIST_CAR_UNLOCK_COSTS: Record<HeistVehicleId, number> = {
+  coupe: 0,
+  muscle: 2400,
+  armored: 4800,
+};
+
+export function getHeistUpgradeStats(upgrades: HeistUpgrades) {
+  const eng = Math.max(0, Math.min(HEIST_UPGRADE_MAX_LEVEL, upgrades.engineLevel));
+  const arm = Math.max(0, Math.min(HEIST_UPGRADE_MAX_LEVEL, upgrades.armorLevel));
+  const hnd = Math.max(0, Math.min(HEIST_UPGRADE_MAX_LEVEL, upgrades.handlingLevel));
+  return {
+    speedMul: 1 + eng * 0.08,
+    accelMul: 1 + eng * 0.1,
+    carHpMul: 1 + arm * 0.16,
+    maxPlayerHp: 100 + arm * 15,
+    maxPlayerArmor: 100 + arm * 20,
+    startArmor: 25 + arm * 18,
+    turnMul: 1 + hnd * 0.09,
+    nitroRegenMul: 1 + hnd * 0.22,
+  };
+}
+
 export interface HeistHudSnapshot {
   score: number;
   cash: number;
@@ -174,6 +208,7 @@ export interface HeistHudSnapshot {
   dashReadyPct: number;
   nitroPct: number;
   vehicleBoostActive: boolean;
+  tireDamageSec: number;
   pitCount: number;
   inVehicle: boolean;
   vehicleName: string;
@@ -188,6 +223,7 @@ export interface HeistHudSnapshot {
   weapons: Record<HeistWeaponId, HeistWeaponStateSnapshot>;
   activeHeist: {
     name: string;
+    contractKind: HeistContractKind;
     reward: number;
     progressPct: number;
     distanceMeters: number;
@@ -204,6 +240,7 @@ export interface HeistHudSnapshot {
   minimapCops: Array<{ x: number; z: number; isVehicle: boolean }>;
   minimapCars: Array<{ x: number; z: number }>;
   minimapPickups: Array<{ x: number; z: number; kind: 'medkit' | 'armor' | 'weapon' | 'cash' }>;
+  minimapRoadblocks: Array<{ x: number; z: number }>;
 }
 
 export interface HeistRunSummary {
@@ -239,4 +276,7 @@ export interface StoredHeistProgress {
   bestHeists: number;
   bestCopsDown: number;
   runsPlayed: number;
+  walletCash: number;
+  unlockedStarterCars: HeistVehicleId[];
+  upgrades: HeistUpgrades;
 }

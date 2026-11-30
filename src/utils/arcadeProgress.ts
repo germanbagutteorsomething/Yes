@@ -133,17 +133,46 @@ const HEIST_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
   },
 ];
 
+const DRIFT_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'drift',
+    title: 'Sideways Rhythm',
+    description: 'Finish 2 races in Apex Drift 3D',
+    metric: 'driftRaces',
+    target: 2,
+    rewardXp: 75,
+  },
+  {
+    game: 'drift',
+    title: 'Smoke & Apex',
+    description: 'Score 4,000+ drift points in one Apex Drift race',
+    metric: 'driftBestScore',
+    target: 4000,
+    rewardXp: 95,
+  },
+  {
+    game: 'drift',
+    title: 'Circuit Legend',
+    description: 'Score 7,500+ drift points in one Apex Drift race',
+    metric: 'driftBestScore',
+    target: 7500,
+    rewardXp: 130,
+  },
+];
+
 export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeDefinition[] {
   const seed = hashSeed(`sq8-daily-${dateKey}`);
   const c = CHESS_CHALLENGE_POOL[seed % CHESS_CHALLENGE_POOL.length];
   const s = SKI_CHALLENGE_POOL[(seed >>> 4) % SKI_CHALLENGE_POOL.length];
   const p = POOL_CHALLENGE_POOL[(seed >>> 8) % POOL_CHALLENGE_POOL.length];
   const h = HEIST_CHALLENGE_POOL[(seed >>> 12) % HEIST_CHALLENGE_POOL.length];
+  const d = DRIFT_CHALLENGE_POOL[(seed >>> 16) % DRIFT_CHALLENGE_POOL.length];
   return [
     { ...c, id: `${dateKey}-chess` },
     { ...s, id: `${dateKey}-ski` },
     { ...p, id: `${dateKey}-pool` },
     { ...h, id: `${dateKey}-heist` },
+    { ...d, id: `${dateKey}-drift` },
   ];
 }
 
@@ -156,6 +185,8 @@ const EMPTY_COUNTERS: DailyProgressCounters = {
   poolBallsPotted: 0,
   heistRuns: 0,
   heistBestScore: 0,
+  driftRaces: 0,
+  driftBestScore: 0,
 };
 
 export function loadArcadeState(): StoredArcadeState {
@@ -252,6 +283,8 @@ export function recordDailyProgress(updates: {
   addPoolBallsPotted?: number;
   addHeistRuns?: number;
   heistScore?: number;
+  addDriftRaces?: number;
+  driftScore?: number;
   bonusXp?: number;
 }): StoredArcadeState {
   const cur = loadArcadeState();
@@ -265,6 +298,8 @@ export function recordDailyProgress(updates: {
     poolBallsPotted: c.poolBallsPotted + (updates.addPoolBallsPotted ?? 0),
     heistRuns: (c.heistRuns ?? 0) + (updates.addHeistRuns ?? 0),
     heistBestScore: Math.max(c.heistBestScore ?? 0, updates.heistScore ?? 0),
+    driftRaces: (c.driftRaces ?? 0) + (updates.addDriftRaces ?? 0),
+    driftBestScore: Math.max(c.driftBestScore ?? 0, updates.driftScore ?? 0),
   };
 
   const withBonus: StoredArcadeState = {
@@ -365,6 +400,7 @@ export function getChallengeMetricValue(
 export function getGameLabel(game: ArcadeGameId): string {
   if (game === 'chess') return 'Chess';
   if (game === 'ski') return 'Cork7 Ski';
-  if (game === 'pool') return '8-Ball Pool';
+  if (game === 'pool') return 'Pool 2.0';
+  if (game === 'drift') return 'Apex Drift';
   return 'Metro Heist';
 }

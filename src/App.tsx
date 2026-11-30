@@ -9,11 +9,13 @@ import {
   Bot,
   CheckCircle2,
   CircleDot,
+  Compass,
   Cpu,
   Crosshair,
   Crown,
   Flag,
   Gamepad2,
+  Gauge,
   Globe,
   Handshake,
   Lightbulb,
@@ -37,6 +39,7 @@ import {
 import { ArchiveWorkspace } from './components/ArchiveWorkspace';
 import { ChessBoard } from './components/ChessBoard';
 import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
+import { DriftGameWorkspace } from './components/DriftGameWorkspace';
 import { EndgamesWorkspace } from './components/EndgamesWorkspace';
 import { EvalBar } from './components/EvalBar';
 import { GamesHub } from './components/GamesHub';
@@ -45,11 +48,13 @@ import { MatchAnalysisPanel } from './components/MatchAnalysisPanel';
 import { MoveHistoryPanel } from './components/MoveHistoryPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnlineChessPanel } from './components/OnlineChessPanel';
+import { OpeningCoachPanel } from './components/OpeningCoachPanel';
 import { PlayerBar } from './components/PlayerBar';
 import { PoolGameWorkspace } from './components/PoolGameWorkspace';
 import { PuzzlesWorkspace } from './components/PuzzlesWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SkiGameWorkspace } from './components/SkiGameWorkspace';
+import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
 import { detectOpening } from './data/openings';
 import { useFullscreen } from './hooks/useFullscreen';
 import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from './firebase';
@@ -151,7 +156,7 @@ import {
 const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const MAX_ENGINE_HINTS = 3;
 
-type SidebarTab = 'moves' | 'setup' | 'analysis';
+type SidebarTab = 'moves' | 'coach' | 'setup' | 'analysis';
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -298,11 +303,12 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
   const [requestedSkiMapId, setRequestedSkiMapId] = useState<SkiMapId | null>(null);
   const [requestedSkiNonce, setRequestedSkiNonce] = useState<number>(0);
+  const [requestedPoolRoomCode, setRequestedPoolRoomCode] = useState<string | null>(null);
   const [arcadeState, setArcadeState] = useState(() => loadArcadeState());
   const [boardUnlockNotice, setBoardUnlockNotice] = useState<string | null>(null);
 
@@ -375,6 +381,12 @@ export default function App() {
   }>({ completed: 0, total: 0 });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
+  // Opening Coach Explorer
+  const [activeCoachLineId, setActiveCoachLineId] = useState<string | null>(null);
+  const [coachAutoReply, setCoachAutoReply] = useState<boolean>(true);
+  const [coachShowArrow, setCoachShowArrow] = useState<boolean>(true);
+  const [coachDeviatedAtPly, setCoachDeviatedAtPly] = useState<number | null>(null);
+
   // Online Multiplayer State
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
@@ -423,6 +435,14 @@ export default function App() {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const roomParam = params.get('room');
+    const poolRoomParam = params.get('poolRoom');
+    if (poolRoomParam) {
+      const cleanPool = sanitizeRoomCode(poolRoomParam);
+      if (cleanPool.length >= 4) {
+        setRequestedPoolRoomCode(cleanPool);
+        setActiveGame('pool');
+      }
+    }
     if (roomParam) {
       const clean = sanitizeRoomCode(roomParam);
       if (clean.length >= 4) {
@@ -733,6 +753,43 @@ export default function App() {
     if (startFen !== INITIAL_FEN) return null;
     return detectOpening(moves);
   }, [moves, startFen]);
+
+  const activeCoachLine = useMemo(
+    () => (activeCoachLineId ? OPENING_COACH_LINES.find((l) => l.id === activeCoachLineId) ?? null : null),
+    [activeCoachLineId]
+  );
+
+  const coachMatchedCount = useMemo(() => {
+    if (!activeCoachLine) return 0;
+    let count = 0;
+    for (let i = 0; i < Math.min(moves.length, activeCoachLine.steps.length); i++) {
+      const step = activeCoachLine.steps[i];
+      if (moves[i].lan === step.lan || moves[i].san === step.san) {
+        count++;
+      } else {
+        break;
+      }
+    }
+    return count;
+  }, [activeCoachLine, moves]);
+
+  const isCoachDeviated = Boolean(
+    activeCoachLine &&
+      moves.length > coachMatchedCount &&
+      coachMatchedCount < activeCoachLine.steps.length
+  );
+
+  useEffect(() => {
+    if (!activeCoachLine) {
+      setCoachDeviatedAtPly(null);
+      return;
+    }
+    if (isCoachDeviated) {
+      setCoachDeviatedAtPly(coachMatchedCount);
+    } else {
+      setCoachDeviatedAtPly(null);
+    }
+  }, [activeCoachLine, coachMatchedCount, isCoachDeviated]);
 
   // Save finished game & update defeated checklist + Chess Elo once per finished match
   useEffect(() => {
@@ -1328,6 +1385,32 @@ export default function App() {
     const lanHistory = moves.map((m) => m.lan);
     const startTime = performance.now();
 
+    // Opening Coach scripted opponent reply while still in book
+    const coachStep =
+      activeCoachLine &&
+      coachAutoReply &&
+      variant === 'standard' &&
+      !isCoachDeviated &&
+      moves.length < activeCoachLine.steps.length
+        ? activeCoachLine.steps[moves.length]
+        : null;
+
+    if (coachStep && coachStep.lan.length >= 4) {
+      const timer = window.setTimeout(() => {
+        if (controller.signal.aborted) return;
+        setIsEngineThinking(false);
+        executeMoveRef.current(
+          coachStep.lan.slice(0, 2) as Square,
+          coachStep.lan.slice(2, 4) as Square
+        );
+      }, 280);
+      return () => {
+        window.clearTimeout(timer);
+        controller.abort();
+        setIsEngineThinking(false);
+      };
+    }
+
     const movePromise =
       opponentKind === 'bot'
         ? getBotMove(
@@ -1381,13 +1464,16 @@ export default function App() {
       setIsEngineThinking(false);
     };
   }, [
+    activeCoachLine,
     activeGame,
     activeView,
+    coachAutoReply,
     crazyhouseSetup,
     gameMode,
     opponentKind,
     gameResult,
     isAnalyzing,
+    isCoachDeviated,
     turn,
     humanColor,
     moves,
@@ -1673,6 +1759,81 @@ export default function App() {
       }
     },
     [moves, soundEnabled]
+  );
+
+  const handleSelectCoachLine = useCallback(
+    (line: OpeningCoachLine) => {
+      setActiveCoachLineId(line.id);
+      setCoachDeviatedAtPly(null);
+      startNewGame({
+        mode: 'stockfish',
+        opponentKind: 'stockfish',
+        side: line.side,
+        variant: 'standard',
+        timeControl: 'none',
+      });
+      setSidebarTab('coach');
+    },
+    [startNewGame]
+  );
+
+  const handleRetryFromAnalysisPly = useCallback(
+    (plyIndex: number) => {
+      if (variant === 'crazyhouse') return;
+      engineAbortRef.current?.abort();
+      analysisAbortRef.current?.abort();
+      hintAbortRef.current?.abort();
+      stockfishService.cancelPending();
+
+      const safePly = Math.max(0, Math.min(plyIndex, moves.length - 1));
+      const truncatedMoves = moves.slice(0, safePly);
+      const replay = new Chess(startFen || INITIAL_FEN);
+      for (const m of truncatedMoves) {
+        try {
+          replay.move(m.lan);
+        } catch {
+          try {
+            replay.move(m.san);
+          } catch {
+            break;
+          }
+        }
+      }
+
+      const retryColor: PlayerColor = moves[safePly]?.color ?? replay.turn();
+      currentMatchIdRef.current = null;
+      isLoadedArchiveRef.current = false;
+
+      chessRef.current = replay;
+      setGameMode('stockfish');
+      setOpponentKind('stockfish');
+      setHumanColor(retryColor);
+      setSideChoice(retryColor);
+      setFlipped(retryColor === 'b');
+      setFen(replay.fen());
+      setMoves(truncatedMoves);
+      setTurn(replay.turn());
+      setIsCheck(replay.isCheck());
+      setGameResult(null);
+      setLastMatchEloDelta(null);
+      setPendingPromotion(null);
+      setSelectedDropPiece(null);
+      setViewIndex(null);
+      setIsEngineThinking(false);
+      setEngineError(null);
+      setPremove(null);
+      setArrows([]);
+      setHighlights([]);
+      setHintArrow(null);
+      setHintDrop(null);
+      setAnalysisResult(null);
+      setIsAnalyzing(false);
+      setAnalysisError(null);
+      setActiveCoachLineId(null);
+      setSidebarTab('moves');
+      playChessSound('select', soundEnabled);
+    },
+    [moves, soundEnabled, startFen, variant]
   );
 
   // Annotation toggles
@@ -2069,6 +2230,26 @@ export default function App() {
     };
   }, [currentDisplayedEval]);
 
+  const coachHintArrow = useMemo(() => {
+    if (
+      !activeCoachLine ||
+      !coachShowArrow ||
+      isCoachDeviated ||
+      viewIndex !== null ||
+      gameResult ||
+      turn !== humanColor ||
+      coachMatchedCount >= activeCoachLine.steps.length
+    ) {
+      return null;
+    }
+    const next = activeCoachLine.steps[coachMatchedCount];
+    if (!next || next.lan.length < 4) return null;
+    return {
+      from: next.lan.slice(0, 2),
+      to: next.lan.slice(2, 4),
+    };
+  }, [activeCoachLine, coachMatchedCount, coachShowArrow, gameResult, humanColor, isCoachDeviated, turn, viewIndex]);
+
   const currentMoveMarker = useMemo(() => {
     if (!analysisResult) return null;
     if (viewIndex === -1) return null;
@@ -2229,6 +2410,15 @@ export default function App() {
     setActiveGame('heist');
   }, []);
 
+  const handleSelectDrift = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('drift');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -2237,7 +2427,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -2262,7 +2452,7 @@ export default function App() {
     },
     {
       id: 'pool',
-      label: '8-Ball Pool',
+      label: 'Pool 2.0',
       icon: <CircleDot className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectPool,
     },
@@ -2271,6 +2461,12 @@ export default function App() {
       label: 'Metro Heist',
       icon: <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectHeist,
+    },
+    {
+      id: 'drift',
+      label: 'Apex Drift',
+      icon: <Gauge className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectDrift,
     },
   ];
 
@@ -2378,7 +2574,7 @@ export default function App() {
                 <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>New Game</span>
               </button>
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -2403,7 +2599,7 @@ export default function App() {
         {/* Mobile Multi-Game Strip */}
         <nav
           aria-label="Mobile games navigation"
-          className="md:hidden border-t border-stone-200/80 dark:border-stone-800/80 grid grid-cols-5 bg-stone-50/70 dark:bg-stone-900"
+          className="md:hidden border-t border-stone-200/80 dark:border-stone-800/80 grid grid-cols-3 sm:grid-cols-6 bg-stone-50/70 dark:bg-stone-900"
         >
           {gameNavItems.map((item) => {
             const active = activeGame === item.id;
@@ -2498,7 +2694,7 @@ export default function App() {
       {/* Active Game / Hub Workspace */}
       <main
         className={`mx-auto w-full max-w-[1200px] flex-1 ${
-          activeGame === 'ski' || activeGame === 'heist'
+          activeGame === 'ski' || activeGame === 'heist' || activeGame === 'drift'
             ? 'px-2 py-2 sm:px-6 sm:py-6'
             : 'px-4 py-4 sm:px-6 sm:py-6'
         }`}
@@ -2509,6 +2705,7 @@ export default function App() {
             onSelectSki={handleSelectSki}
             onSelectPool={handleSelectPool}
             onSelectHeist={handleSelectHeist}
+            onSelectDrift={handleSelectDrift}
           />
         )}
 
@@ -2527,6 +2724,8 @@ export default function App() {
         {activeGame === 'pool' && (
           <PoolGameWorkspace
             soundEnabled={soundEnabled}
+            initialOnlineRoomCode={requestedPoolRoomCode}
+            onClearInitialRoomCode={() => setRequestedPoolRoomCode(null)}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
           />
@@ -2534,6 +2733,14 @@ export default function App() {
 
         {activeGame === 'heist' && (
           <HeistGameWorkspace
+            soundEnabled={soundEnabled}
+            onBackToHub={handleSelectHub}
+            onStatsChange={refreshArchiveData}
+          />
+        )}
+
+        {activeGame === 'drift' && (
+          <DriftGameWorkspace
             soundEnabled={soundEnabled}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
@@ -2673,7 +2880,7 @@ export default function App() {
                       isReviewingHistory={isReviewingHistory}
                       onJumpToLive={() => handleSelectHistoryPly(null)}
                       bestMoveArrow={bestMoveArrow}
-                      hintArrow={hintArrow}
+                      hintArrow={hintArrow ?? coachHintArrow}
                       moveMarker={currentMoveMarker}
                       allowPremove={allowPremove}
                       premove={premove}
@@ -2764,6 +2971,14 @@ export default function App() {
                         <span className="mx-1.5 text-stone-400">·</span>
                         <span>{openingInfo.name}</span>
                       </span>
+                    ) : moves.length > 0 && moves.length <= 10 ? (
+                      <button
+                        type="button"
+                        onClick={() => setSidebarTab('coach')}
+                        className="text-amber-700 dark:text-amber-400 font-medium truncate hover:underline text-left"
+                      >
+                        Off main book theory · Open Coach tab to drill classic lines
+                      </button>
                     ) : (
                       <span className="text-stone-500 dark:text-stone-400 truncate">
                         Standard Opening · Play a move to detect ECO line
@@ -3068,21 +3283,25 @@ export default function App() {
                 )}
               </div>
 
-              {/* 3-Tab Studio Switcher */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-1">
+              {/* 4-Tab Studio Switcher */}
+              <div className="grid grid-cols-4 gap-1 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-1">
                 {(
                   [
                     {
                       id: 'moves',
                       label: moves.length > 0 ? `Moves (${moves.length})` : 'Moves',
                     },
+                    {
+                      id: 'coach',
+                      label: activeCoachLine ? 'Coach •' : 'Coach',
+                    },
                     { id: 'setup', label: 'Setup' },
                     {
                       id: 'analysis',
                       label: isAnalyzing
-                        ? `Analyzing ${analysisProgress.completed}/${analysisProgress.total}`
+                        ? `${analysisProgress.completed}/${analysisProgress.total}`
                         : analysisResult
-                          ? 'Analysis ✓'
+                          ? 'Review ✓'
                           : 'Analysis',
                     },
                   ] as { id: SidebarTab; label: string }[]
@@ -3091,7 +3310,7 @@ export default function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => setSidebarTab(tab.id)}
-                    className={`rounded-lg py-2 px-2 text-xs font-semibold transition-colors whitespace-nowrap truncate ${
+                    className={`rounded-lg py-2 px-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap truncate ${
                       sidebarTab === tab.id
                         ? 'bg-emerald-700 text-white shadow-xs'
                         : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-900 dark:hover:text-stone-200'
@@ -3101,6 +3320,60 @@ export default function App() {
                   </button>
                 ))}
               </div>
+
+              {/* Tab 1b: Opening Explorer & Coach */}
+              {sidebarTab === 'coach' && (
+                <OpeningCoachPanel
+                  activeLineId={activeCoachLineId}
+                  moves={moves}
+                  turn={turn}
+                  humanColor={humanColor}
+                  coachAutoReply={coachAutoReply}
+                  coachShowArrow={coachShowArrow}
+                  coachDeviatedAtPly={coachDeviatedAtPly}
+                  onSelectLine={handleSelectCoachLine}
+                  onExitCoach={() => {
+                    setActiveCoachLineId(null);
+                    setCoachDeviatedAtPly(null);
+                  }}
+                  onResetLine={() => {
+                    if (activeCoachLine) handleSelectCoachLine(activeCoachLine);
+                  }}
+                  onUndoDeviation={() => {
+                    if (gameResult) return;
+                    if (coachDeviatedAtPly !== null && moves.length > coachDeviatedAtPly) {
+                      const trimmed = moves.slice(0, coachDeviatedAtPly);
+                      const replay = new Chess(startFen || INITIAL_FEN);
+                      for (const m of trimmed) {
+                        try {
+                          replay.move(m.lan);
+                        } catch {
+                          break;
+                        }
+                      }
+                      chessRef.current = replay;
+                      setMoves(trimmed);
+                      syncFromChess(undefined, trimmed);
+                      setCoachDeviatedAtPly(null);
+                      playChessSound('move', soundEnabled);
+                    } else {
+                      handleUndo();
+                    }
+                  }}
+                  onToggleAutoReply={() => setCoachAutoReply((v) => !v)}
+                  onToggleShowArrow={() => setCoachShowArrow((v) => !v)}
+                  onPlayNextBookMove={() => {
+                    if (!activeCoachLine || isCoachDeviated || turn !== humanColor || gameResult) return;
+                    const step = activeCoachLine.steps[coachMatchedCount];
+                    if (step && step.lan.length >= 4) {
+                      executeMove(
+                        step.lan.slice(0, 2) as Square,
+                        step.lan.slice(2, 4) as Square
+                      );
+                    }
+                  }}
+                />
+              )}
 
               {/* Tab 1: Moves & SAN Entry */}
               {sidebarTab === 'moves' && (
@@ -3657,6 +3930,7 @@ export default function App() {
                   onStartAnalysis={handleStartAnalysis}
                   onCancelAnalysis={handleCancelAnalysis}
                   onSelectPly={handleSelectHistoryPly}
+                  onRetryFromPly={variant !== 'crazyhouse' ? handleRetryFromAnalysisPly : undefined}
                 />
               )}
             </aside>

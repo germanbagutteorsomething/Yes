@@ -1,22 +1,55 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   Bot,
+  Check,
   ChevronLeft,
   CircleDot,
+  Copy,
+  Globe,
+  Link2,
+  Loader2,
   Lock,
   Maximize2,
   Minimize2,
   RotateCcw,
   Sparkles,
+  Star,
   Target,
+  Trash2,
   Trophy,
   Users,
+  Zap,
 } from 'lucide-react';
+import { auth, signInGuestAnonymously } from '../firebase';
+import {
+  loadUserNickname,
+  sanitizeRoomCode,
+  saveUserNickname,
+  type OnlineVisibility,
+} from '../engine/onlineChessService';
+import {
+  buildPoolInviteUrl,
+  cancelOnlinePoolRoom,
+  createOnlinePoolRoom,
+  decodePoolBallToken,
+  fetchOnlinePoolGameById,
+  forfeitOnlinePoolRoom,
+  joinOnlinePoolRoom,
+  submitPoolShotState,
+  subscribeToOnlinePoolRoom,
+  subscribeToOpenPoolLobby,
+  type OnlinePoolGame,
+  type OnlinePoolMode,
+  type PoolBallState,
+} from '../engine/onlinePoolService';
+import { POOL_TRICK_SHOTS, type TrickObstacle } from '../data/poolTrickShots';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { ARCADE_UNLOCKABLES, POOL_CUE_STYLES, type PoolCueStyle } from '../types/arcade';
 import {
   isItemUnlocked,
   loadArcadeState,
+  recordDailyProgress,
   recordPoolMatchResult,
   selectPoolCue,
   unlockArcadeItem,
@@ -25,21 +58,15 @@ import { playPoolSound } from '../utils/poolAudio';
 
 interface PoolGameWorkspaceProps {
   soundEnabled: boolean;
+  initialOnlineRoomCode?: string | null;
+  onClearInitialRoomCode?: () => void;
   onBackToHub?: () => void;
   onStatsChange?: () => void;
 }
 
-type PoolMode = 'vs-ai' | 'two-player';
+type PoolOpponentMode = 'vs-ai' | 'two-player' | 'online';
+type PoolRulesVariant = '8-ball' | '9-ball' | 'trick-shot';
 type BallGroup = 'solid' | 'stripe' | null;
-
-interface PoolBall {
-  id: number; // 0 = cue, 1..7 = solid, 8 = eight, 9..15 = stripe
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  potted: boolean;
-}
 
 const TABLE_W = 880;
 const TABLE_H = 440;
@@ -78,18 +105,15 @@ const BALL_COLORS: Record<number, string> = {
   15: '#881337',
 };
 
-function createInitialRack(): PoolBall[] {
-  const balls: PoolBall[] = [
+function createEightBallRack(): PoolBallState[] {
+  const balls: PoolBallState[] = [
     { id: 0, x: 228, y: TABLE_H / 2, vx: 0, vy: 0, potted: false },
   ];
-
-  // Classic 8-ball triangle order (8 in center of row 3, one solid & one stripe in corners)
   const order = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
   const apexX = 626;
   const apexY = TABLE_H / 2;
   const dx = BALL_R * 1.76;
   const dy = BALL_R * 2.04;
-
   let idx = 0;
   for (let row = 0; row < 5; row++) {
     for (let col = 0; col <= row; col++) {
@@ -107,14 +131,73 @@ function createInitialRack(): PoolBall[] {
   return balls;
 }
 
+function createNineBallRack(): PoolBallState[] {
+  const balls: PoolBallState[] = [
+    { id: 0, x: 228, y: TABLE_H / 2, vx: 0, vy: 0, potted: false },
+  ];
+  const apexX = 610;
+  const apexY = TABLE_H / 2;
+  const dx = BALL_R * 1.78;
+  const dy = BALL_R * 2.06;
+
+  // Diamond 9-ball formation: 1 at apex, 9 in center
+  const positions: { id: number; rx: number; ry: number }[] = [
+    { id: 1, rx: 0, ry: 0 },
+    { id: 2, rx: 1, ry: -0.5 },
+    { id: 3, rx: 1, ry: 0.5 },
+    { id: 4, rx: 2, ry: -1 },
+    { id: 9, rx: 2, ry: 0 },
+    { id: 5, rx: 2, ry: 1 },
+    { id: 6, rx: 3, ry: -0.5 },
+    { id: 7, rx: 3, ry: 0.5 },
+    { id: 8, rx: 4, ry: 0 },
+  ];
+
+  for (const p of positions) {
+    balls.push({
+      id: p.id,
+      x: apexX + p.rx * dx,
+      y: apexY + p.ry * dy,
+      vx: 0,
+      vy: 0,
+      potted: false,
+    });
+  }
+  return balls;
+}
+
+function clonePresetBalls(presetId: string): { balls: PoolBallState[]; obstacles: TrickObstacle[] } {
+  const preset = POOL_TRICK_SHOTS.find((p) => p.id === presetId) ?? POOL_TRICK_SHOTS[0];
+  return {
+    balls: preset.balls.map((b) => ({ ...b, vx: 0, vy: 0 })),
+    obstacles: preset.obstacles.map((o) => ({ ...o })),
+  };
+}
+
+function getLowestObjectBallId(balls: PoolBallState[]): number | null {
+  let minId: number | null = null;
+  for (const b of balls) {
+    if (b.id === 0 || b.potted) continue;
+    if (minId === null || b.id < minId) minId = b.id;
+  }
+  return minId;
+}
+
 export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   soundEnabled,
+  initialOnlineRoomCode,
+  onClearInitialRoomCode,
   onBackToHub,
   onStatsChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const spinPadRef = useRef<HTMLDivElement>(null);
 
-  const [mode, setMode] = useState<PoolMode>('vs-ai');
+  const [variant, setVariant] = useState<PoolRulesVariant>('8-ball');
+  const [mode, setMode] = useState<PoolOpponentMode>('vs-ai');
+  const [trickPresetId, setTrickPresetId] = useState<string>(POOL_TRICK_SHOTS[0].id);
+  const [trickShotsTaken, setTrickShotsTaken] = useState<number>(0);
+
   const [arcadeState, setArcadeState] = useState(() => loadArcadeState());
   const [cueStyleId, setCueStyleId] = useState<string>(
     () => loadArcadeState().poolStats.selectedCueId
@@ -131,30 +214,58 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   const [isShooting, setIsShooting] = useState<boolean>(false);
   const [ballInHand, setBallInHand] = useState<boolean>(false);
   const [powerPct, setPowerPct] = useState<number>(68);
+  const [spin, setSpin] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [statusBanner, setStatusBanner] = useState<string>(
-    'Drag anywhere on felt to aim · Pull Cue Power or tap Strike'
+    'Drag on felt to aim · Adjust Spin English · Strike!'
   );
   const [winner, setWinner] = useState<{
     player: 1 | 2;
     reason: string;
+    stars?: number;
   } | null>(null);
   const [pottedIds, setPottedIds] = useState<number[]>([]);
   const [player1MatchPots, setPlayer1MatchPots] = useState<number>(0);
 
-  const ballsRef = useRef<PoolBall[]>(createInitialRack());
+  // Online Multiplayer State
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const [onlineNickname, setOnlineNickname] = useState<string>('Player');
+  const [activeOnlineGame, setActiveOnlineGame] = useState<OnlinePoolGame | null>(null);
+  const [openLobbyRooms, setOpenLobbyRooms] = useState<OnlinePoolGame[]>([]);
+  const [onlineVisibility, setOnlineVisibility] = useState<OnlineVisibility>('public');
+  const [joinCodeInput, setJoinCodeInput] = useState<string>('');
+  const [onlineBusy, setOnlineBusy] = useState<boolean>(false);
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [copiedCode, setCopiedCode] = useState<boolean>(false);
+
+  const ballsRef = useRef<PoolBallState[]>(createEightBallRack());
+  const obstaclesRef = useRef<TrickObstacle[]>([]);
   const aimAngleRef = useRef<number>(0);
   const powerRef = useRef<number>(0.68);
+  const spinRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  spinRef.current = spin;
+
   const cuePullUiRef = useRef<number>(0);
   const turnRef = useRef<1 | 2>(1);
   turnRef.current = turn;
   const groupsRef = useRef(groups);
   groupsRef.current = groups;
-  const modeRef = useRef(mode);
+  const modeRef = useRef<PoolOpponentMode>(mode);
   modeRef.current = mode;
+  const variantRef = useRef<PoolRulesVariant>(variant);
+  variantRef.current = variant;
   const winnerRef = useRef(winner);
   winnerRef.current = winner;
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const trickPresetRef = useRef(trickPresetId);
+  trickPresetRef.current = trickPresetId;
+  const trickShotsRef = useRef(trickShotsTaken);
+  trickShotsRef.current = trickShotsTaken;
+  const activeOnlineGameRef = useRef<OnlinePoolGame | null>(activeOnlineGame);
+  activeOnlineGameRef.current = activeOnlineGame;
+  const firebaseUserRef = useRef<User | null>(firebaseUser);
+  firebaseUserRef.current = firebaseUser;
+
   const cueStyleRef = useRef<PoolCueStyle>(
     POOL_CUE_STYLES.find((c) => c.id === cueStyleId) ?? POOL_CUE_STYLES[0]
   );
@@ -166,14 +277,25 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     firstHitId: number | null;
     pottedThisTurn: number[];
     cueScratched: boolean;
+    shotAngle: number;
+    shotSpeed: number;
+    spinX: number;
+    spinY: number;
+    spinAppliedOnHit: boolean;
   }>({
     active: false,
     firstHitId: null,
     pottedThisTurn: [],
     cueScratched: false,
+    shotAngle: 0,
+    shotSpeed: 0,
+    spinX: 0,
+    spinY: 0,
+    spinAppliedOnHit: false,
   });
 
   const dragAimRef = useRef<boolean>(false);
+  const spinDragRef = useRef<boolean>(false);
   const powerSliderDragRef = useRef<{
     active: boolean;
     startX: number;
@@ -183,14 +305,157 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
 
   const p1PotsRef = useRef<number>(0);
   p1PotsRef.current = player1MatchPots;
+  const lastRemoteShotSyncedRef = useRef<number>(-1);
+
+  // Firebase Auth & Nickname bootstrap for Online Pool
+  useEffect(() => {
+    let mounted = true;
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      if (!mounted) return;
+      if (u) {
+        setFirebaseUser(u);
+        const nick = await loadUserNickname(u);
+        if (mounted) setOnlineNickname(nick);
+      } else {
+        setFirebaseUser(null);
+      }
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  // Subscribe to open pool lobby when online tab is active
+  useEffect(() => {
+    if (mode !== 'online' || !firebaseUser) {
+      setOpenLobbyRooms([]);
+      return;
+    }
+    const unsub = subscribeToOpenPoolLobby(
+      (list) => setOpenLobbyRooms(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [firebaseUser, mode]);
+
+  // Handle incoming ?poolRoom= invite link
+  useEffect(() => {
+    if (!initialOnlineRoomCode) return;
+    const clean = sanitizeRoomCode(initialOnlineRoomCode);
+    if (clean.length < 4) return;
+    setMode('online');
+    setJoinCodeInput(clean);
+    fetchOnlinePoolGameById(clean)
+      .then(async (room) => {
+        if (!room) {
+          setOnlineError(`Pool room ${clean} was not found or already closed.`);
+          onClearInitialRoomCode?.();
+          return;
+        }
+        let user = auth.currentUser;
+        if (!user) {
+          user = await signInGuestAnonymously();
+        }
+        const nick = await loadUserNickname(user);
+        setOnlineNickname(nick);
+        if (room.status === 'open' && room.hostUid !== user.uid) {
+          const joined = await joinOnlinePoolRoom(room.id, user, nick);
+          setActiveOnlineGame(joined);
+        } else {
+          setActiveOnlineGame(room);
+        }
+        onClearInitialRoomCode?.();
+      })
+      .catch((err) => {
+        setOnlineError(err instanceof Error ? err.message : 'Unable to open invite room.');
+      });
+  }, [initialOnlineRoomCode, onClearInitialRoomCode]);
+
+  // Subscribe to active online pool room and apply remote updates
+  useEffect(() => {
+    if (!activeOnlineGame?.id) return;
+    const unsub = subscribeToOnlinePoolRoom(
+      activeOnlineGame.id,
+      (updated) => {
+        if (!updated) {
+          setActiveOnlineGame(null);
+          return;
+        }
+        setActiveOnlineGame(updated);
+        if (modeRef.current !== 'online') setMode('online');
+        if (variantRef.current !== updated.mode) setVariant(updated.mode);
+
+        // Apply remote board snapshot whenever a shot finishes remotely
+        if (!shotTrackingRef.current.active && updated.shotCount !== lastRemoteShotSyncedRef.current) {
+          lastRemoteShotSyncedRef.current = updated.shotCount;
+          if (updated.balls.length > 0) {
+            ballsRef.current = updated.balls.map(decodePoolBallToken);
+            obstaclesRef.current = [];
+          }
+          setTurn(updated.turn);
+          setGroups({
+            1: updated.p1Group || null,
+            2: updated.p2Group || null,
+          });
+          setBallInHand(updated.ballInHand);
+          setPottedIds(
+            ballsRef.current.filter((b) => b.id !== 0 && b.potted).map((b) => b.id)
+          );
+          if (updated.lastStatusText) {
+            setStatusBanner(updated.lastStatusText);
+          }
+          if (updated.status === 'finished' && (updated.winner === '1' || updated.winner === '2')) {
+            setWinner({
+              player: updated.winner === '1' ? 1 : 2,
+              reason: updated.endReason || 'Online match finished.',
+            });
+          } else {
+            setWinner(null);
+          }
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [activeOnlineGame?.id]);
+
+  const myOnlineSeat: 1 | 2 | null = useMemo(() => {
+    if (!activeOnlineGame || !firebaseUser) return null;
+    if (activeOnlineGame.p1Uid === firebaseUser.uid) return 1;
+    if (activeOnlineGame.p2Uid === firebaseUser.uid) return 2;
+    return null;
+  }, [activeOnlineGame, firebaseUser]);
 
   const resetRack = useCallback(
-    (nextMode: PoolMode = mode) => {
-      ballsRef.current = createInitialRack();
+    (
+      nextVariant: PoolRulesVariant = variant,
+      nextMode: PoolOpponentMode = mode,
+      nextTrickId: string = trickPresetId
+    ) => {
+      const effectiveMode: PoolOpponentMode =
+        nextVariant === 'trick-shot' ? 'vs-ai' : nextMode;
+
+      if (nextVariant === '8-ball') {
+        ballsRef.current = createEightBallRack();
+        obstaclesRef.current = [];
+      } else if (nextVariant === '9-ball') {
+        ballsRef.current = createNineBallRack();
+        obstaclesRef.current = [];
+      } else {
+        const loaded = clonePresetBalls(nextTrickId);
+        ballsRef.current = loaded.balls;
+        obstaclesRef.current = loaded.obstacles;
+      }
+
       aimAngleRef.current = 0;
       powerRef.current = 0.68;
       setPowerPct(68);
-      setMode(nextMode);
+      setVariant(nextVariant);
+      setMode(effectiveMode);
+      setTrickPresetId(nextTrickId);
+      setTrickShotsTaken(0);
+      trickShotsRef.current = 0;
       setTurn(1);
       setGroups({ 1: null, 2: null });
       setIsShooting(false);
@@ -204,14 +469,33 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         firstHitId: null,
         pottedThisTurn: [],
         cueScratched: false,
+        shotAngle: 0,
+        shotSpeed: 0,
+        spinX: 0,
+        spinY: 0,
+        spinAppliedOnHit: false,
       };
-      setStatusBanner(
-        nextMode === 'vs-ai'
-          ? 'Your break · Drag on felt to aim, then Strike'
-          : 'Player 1 break · Drag on felt to aim, then Strike'
-      );
+
+      if (nextVariant === 'trick-shot') {
+        const preset = POOL_TRICK_SHOTS.find((p) => p.id === nextTrickId) ?? POOL_TRICK_SHOTS[0];
+        setStatusBanner(`${preset.title} · Par ${preset.parShots} · ${preset.subtitle}`);
+      } else if (nextVariant === '9-ball') {
+        setStatusBanner(
+          effectiveMode === 'vs-ai'
+            ? '9-Ball Break · Must strike lowest ball (1) first'
+            : '9-Ball Break · Player 1 shoots lowest ball (1)'
+        );
+      } else {
+        setStatusBanner(
+          effectiveMode === 'vs-ai'
+            ? 'Your break · Drag on felt to aim, dial Spin, then Strike'
+            : effectiveMode === 'two-player'
+              ? 'Player 1 break · Drag on felt to aim, then Strike'
+              : 'Online Room Setup · Create or join a room in the sidebar'
+        );
+      }
     },
-    [mode]
+    [mode, trickPresetId, variant]
   );
 
   const strikeCueBall = useCallback((angle: number, strengthRatio: number) => {
@@ -221,26 +505,38 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     const speed = 4.8 + clamped * 17.5;
     cue.vx = Math.cos(angle) * speed;
     cue.vy = Math.sin(angle) * speed;
+
+    if (variantRef.current === 'trick-shot') {
+      const nextShots = trickShotsRef.current + 1;
+      trickShotsRef.current = nextShots;
+      setTrickShotsTaken(nextShots);
+    }
+
     shotTrackingRef.current = {
       active: true,
       firstHitId: null,
       pottedThisTurn: [],
       cueScratched: false,
+      shotAngle: angle,
+      shotSpeed: speed,
+      spinX: spinRef.current.x,
+      spinY: spinRef.current.y,
+      spinAppliedOnHit: false,
     };
     setBallInHand(false);
     setIsShooting(true);
     playPoolSound('cue', soundRef.current, clamped);
   }, []);
 
-  // Evaluate AI shot cleanly when it is Player 2's turn in vs-ai mode
+  // Pool Bot AI shot execution (handles both 8-Ball and 9-Ball)
   useEffect(() => {
+    if (variant === 'trick-shot') return;
     if (mode !== 'vs-ai' || turn !== 2 || isShooting || winner) return;
 
     const timer = window.setTimeout(() => {
       const balls = ballsRef.current;
-      let cue = balls.find((b) => b.id === 0)!;
+      const cue = balls.find((b) => b.id === 0)!;
 
-      // Place cue ball cleanly if AI has ball-in-hand
       if (ballInHand || cue.potted) {
         cue.potted = false;
         cue.vx = 0;
@@ -264,16 +560,22 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         setBallInHand(false);
       }
 
-      const aiGroup = groupsRef.current[2];
-      const remainingGroupBalls = balls.filter((b) => {
-        if (b.potted || b.id === 0 || b.id === 8) return false;
-        if (!aiGroup) return true;
-        return aiGroup === 'solid' ? b.id <= 7 : b.id >= 9;
-      });
-      const targetList =
-        remainingGroupBalls.length > 0
-          ? remainingGroupBalls
-          : balls.filter((b) => !b.potted && b.id === 8);
+      let targetList: PoolBallState[] = [];
+      if (variant === '9-ball') {
+        const lowest = getLowestObjectBallId(balls);
+        targetList = lowest !== null ? balls.filter((b) => b.id === lowest && !b.potted) : [];
+      } else {
+        const aiGroup = groupsRef.current[2];
+        const remainingGroupBalls = balls.filter((b) => {
+          if (b.potted || b.id === 0 || b.id === 8) return false;
+          if (!aiGroup) return true;
+          return aiGroup === 'solid' ? b.id <= 7 : b.id >= 9;
+        });
+        targetList =
+          remainingGroupBalls.length > 0
+            ? remainingGroupBalls
+            : balls.filter((b) => !b.potted && b.id === 8);
+      }
 
       let bestAngle = 0;
       let bestScore = -9999;
@@ -305,9 +607,8 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           const cuy = toCy / distCueGhost;
 
           const alignment = cux * ux + cuy * uy;
-          if (alignment < 0.28) continue;
+          if (alignment < 0.24) continue;
 
-          // Check obstacle blocking along cue->ghost or obj->pocket
           const blocked = balls.some((other) => {
             if (other.potted || other.id === 0 || other.id === obj.id) return false;
             const proj1 = (other.x - cue.x) * cux + (other.y - cue.y) * cuy;
@@ -340,16 +641,15 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         bestPower = 0.78;
       }
 
-      // Slight human-like bot variance so matches stay competitive
       const jitter = (Math.random() - 0.5) * 0.035;
       aimAngleRef.current = bestAngle + jitter;
       strikeCueBall(aimAngleRef.current, bestPower);
     }, 680);
 
     return () => window.clearTimeout(timer);
-  }, [ballInHand, isShooting, mode, strikeCueBall, turn, winner]);
+  }, [ballInHand, isShooting, mode, strikeCueBall, turn, variant, winner]);
 
-  // Main 60 FPS Canvas Simulation + Rendering Loop
+  // Main 60 FPS Canvas Physics + Rendering Loop
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -359,29 +659,68 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     let rafId = 0;
     let lastTime = performance.now();
 
+    const syncOnlineIfNeeded = (params: {
+      nextTurn: 1 | 2;
+      nextGroups: { 1: BallGroup; 2: BallGroup };
+      nextBallInHand: boolean;
+      statusText: string;
+      winPlayer: '' | '1' | '2';
+      endReason: string;
+    }) => {
+      const online = activeOnlineGameRef.current;
+      const user = firebaseUserRef.current;
+      if (modeRef.current !== 'online' || !online || online.status !== 'active' || !user) return;
+      const mySeat = online.p1Uid === user.uid ? 1 : online.p2Uid === user.uid ? 2 : null;
+      if (mySeat !== turnRef.current) return;
+      lastRemoteShotSyncedRef.current = online.shotCount + 1;
+      void submitPoolShotState({
+        game: online,
+        turn: params.nextTurn,
+        p1Group: params.nextGroups[1] ?? '',
+        p2Group: params.nextGroups[2] ?? '',
+        ballInHand: params.nextBallInHand,
+        balls: ballsRef.current,
+        statusText: params.statusText,
+        winner: params.winPlayer,
+        endReason: params.endReason,
+      });
+    };
+
     const finishTurnRules = () => {
       const balls = ballsRef.current;
       const track = shotTrackingRef.current;
       track.active = false;
       setIsShooting(false);
 
+      const curVariant = variantRef.current;
       const shooter = turnRef.current;
       const opp: 1 | 2 = shooter === 1 ? 2 : 1;
       const curGroups = groupsRef.current;
-      const shooterName =
-        modeRef.current === 'vs-ai'
-          ? shooter === 1
+      const online = activeOnlineGameRef.current;
+
+      const p1Label =
+        modeRef.current === 'online' && online
+          ? online.p1Uid === online.hostUid
+            ? online.hostName
+            : online.guestName || 'Player 1'
+          : modeRef.current === 'vs-ai'
             ? 'You'
-            : 'Pool Bot'
-          : `Player ${shooter}`;
-      const oppName =
-        modeRef.current === 'vs-ai' ? (opp === 1 ? 'You' : 'Pool Bot') : `Player ${opp}`;
+            : 'Player 1';
+      const p2Label =
+        modeRef.current === 'online' && online
+          ? online.p2Uid === online.hostUid
+            ? online.hostName
+            : online.guestName || 'Player 2'
+          : modeRef.current === 'vs-ai'
+            ? 'Pool Bot'
+            : 'Player 2';
+
+      const shooterName = shooter === 1 ? p1Label : p2Label;
+      const oppName = opp === 1 ? p1Label : p2Label;
 
       const pottedNonCue = track.pottedThisTurn.filter((id) => id !== 0);
-      const pottedEight = pottedNonCue.includes(8);
       const cue = balls.find((b) => b.id === 0)!;
 
-      // Update UI potted rack & Player 1 pot counter
       setPottedIds(balls.filter((b) => b.id !== 0 && b.potted).map((b) => b.id));
       if (shooter === 1 && pottedNonCue.length > 0) {
         const nextP1 = p1PotsRef.current + pottedNonCue.length;
@@ -389,7 +728,157 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         setPlayer1MatchPots(nextP1);
       }
 
-      // Check 8-ball potted
+      // === TRICK SHOT RULES ===
+      if (curVariant === 'trick-shot') {
+        if (track.cueScratched) {
+          cue.potted = false;
+          cue.x = 228;
+          cue.y = TABLE_H / 2;
+          cue.vx = 0;
+          cue.vy = 0;
+          playPoolSound('foul', soundRef.current);
+          setStatusBanner('Cue scratched! Placed back in kitchen — keep trying.');
+          return;
+        }
+        const remaining = balls.filter((b) => b.id !== 0 && !b.potted);
+        if (remaining.length === 0) {
+          const preset =
+            POOL_TRICK_SHOTS.find((p) => p.id === trickPresetRef.current) ?? POOL_TRICK_SHOTS[0];
+          const shotsUsed = trickShotsRef.current;
+          const stars = shotsUsed <= preset.parShots ? 3 : shotsUsed <= preset.parShots + 1 ? 2 : 1;
+          const reason = `Cleared "${preset.title}" in ${shotsUsed} shot${shotsUsed === 1 ? '' : 's'} (Par ${preset.parShots})!`;
+          setWinner({ player: 1, reason, stars });
+          setStatusBanner(reason);
+          playPoolSound('win', soundRef.current);
+          const nextArcade = recordDailyProgress({
+            addPoolBallsPotted: pottedNonCue.length,
+            bonusXp: stars * 10,
+          });
+          setArcadeState(nextArcade);
+          onStatsChange?.();
+        } else {
+          setStatusBanner(
+            `${remaining.length} target ball${remaining.length === 1 ? '' : 's'} left · Aim & adjust English spin`
+          );
+        }
+        return;
+      }
+
+      // === 9-BALL RULES ===
+      if (curVariant === '9-ball') {
+        // Compute what the lowest ball on the table WAS at the start of the shot:
+        // Any ball potted this turn OR still unpotted was on the table at shot start
+        let lowestAtShotStart: number | null = null;
+        for (const b of balls) {
+          if (b.id === 0) continue;
+          const wasOnTable = !b.potted || pottedNonCue.includes(b.id);
+          if (wasOnTable && (lowestAtShotStart === null || b.id < lowestAtShotStart)) {
+            lowestAtShotStart = b.id;
+          }
+        }
+
+        const pottedNine = pottedNonCue.includes(9);
+        let foulReason: string | null = null;
+        if (track.cueScratched) {
+          foulReason = `${shooterName} scratched! ${oppName} gets Ball-in-Hand.`;
+        } else if (track.firstHitId === null) {
+          foulReason = `Foul: Cue ball missed all balls. ${oppName} gets Ball-in-Hand.`;
+        } else if (lowestAtShotStart !== null && track.firstHitId !== lowestAtShotStart) {
+          foulReason = `Foul: Must strike #${lowestAtShotStart} first! ${oppName} gets Ball-in-Hand.`;
+        }
+
+        if (foulReason) {
+          // If 9-ball was pocketed on a foul shot, spot the 9-ball back on foot spot
+          if (pottedNine) {
+            const nineBall = balls.find((b) => b.id === 9);
+            if (nineBall) {
+              nineBall.potted = false;
+              nineBall.x = 626;
+              nineBall.y = TABLE_H / 2;
+              nineBall.vx = 0;
+              nineBall.vy = 0;
+            }
+          }
+          if (cue.potted) {
+            cue.potted = false;
+            cue.x = 228;
+            cue.y = TABLE_H / 2;
+            cue.vx = 0;
+            cue.vy = 0;
+          }
+          setPottedIds(balls.filter((b) => b.id !== 0 && b.potted).map((b) => b.id));
+          playPoolSound('foul', soundRef.current);
+          setTurn(opp);
+          setBallInHand(true);
+          setStatusBanner(foulReason);
+          syncOnlineIfNeeded({
+            nextTurn: opp,
+            nextGroups: curGroups,
+            nextBallInHand: true,
+            statusText: foulReason,
+            winPlayer: '',
+            endReason: '',
+          });
+          return;
+        }
+
+        if (pottedNine) {
+          const winReason = `${shooterName} pocketed the 9-ball legally to win!`;
+          setWinner({ player: shooter, reason: winReason });
+          setStatusBanner(winReason);
+          playPoolSound('win', soundRef.current);
+          const nextArcade = recordPoolMatchResult({
+            wonVsAi: (modeRef.current === 'vs-ai' && shooter === 1) || (modeRef.current === 'online' && online?.p1Uid === firebaseUserRef.current?.uid && shooter === 1),
+            ballsPotted: p1PotsRef.current,
+          });
+          setArcadeState(nextArcade);
+          onStatsChange?.();
+          syncOnlineIfNeeded({
+            nextTurn: shooter,
+            nextGroups: curGroups,
+            nextBallInHand: false,
+            statusText: winReason,
+            winPlayer: shooter === 1 ? '1' : '2',
+            endReason: winReason,
+          });
+          return;
+        }
+
+        const nextLowest = getLowestObjectBallId(balls);
+        if (pottedNonCue.length > 0) {
+          const banner = `${shooterName} sunk a ball — keep shooting (#${nextLowest ?? 9} next)`;
+          setStatusBanner(banner);
+          syncOnlineIfNeeded({
+            nextTurn: shooter,
+            nextGroups: curGroups,
+            nextBallInHand: false,
+            statusText: banner,
+            winPlayer: '',
+            endReason: '',
+          });
+        } else {
+          const banner =
+            modeRef.current === 'vs-ai'
+              ? opp === 1
+                ? `Your turn · Hit #${nextLowest ?? 9} first`
+                : 'Pool Bot lining up 9-Ball shot…'
+              : `${oppName}'s turn · Target #${nextLowest ?? 9}`;
+          setTurn(opp);
+          setStatusBanner(banner);
+          syncOnlineIfNeeded({
+            nextTurn: opp,
+            nextGroups: curGroups,
+            nextBallInHand: false,
+            statusText: banner,
+            winPlayer: '',
+            endReason: '',
+          });
+        }
+        return;
+      }
+
+      // === 8-BALL RULES ===
+      const pottedEight = pottedNonCue.includes(8);
       if (pottedEight) {
         const myGroup = curGroups[shooter];
         const remainingMine = myGroup
@@ -403,12 +892,12 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           : true;
 
         const matchWinner = track.cueScratched || remainingMine ? opp : shooter;
-        const winReason =
-          track.cueScratched
-            ? `${shooterName} scratched on the 8-ball!`
-            : remainingMine
-              ? `${shooterName} sunk the 8-ball early!`
-              : `${matchWinner === 1 ? (modeRef.current === 'vs-ai' ? 'You' : 'Player 1') : oppName} sunk the 8-ball cleanly!`;
+        const winPlayerName = matchWinner === 1 ? p1Label : p2Label;
+        const winReason = track.cueScratched
+          ? `${shooterName} scratched on the 8-ball!`
+          : remainingMine
+            ? `${shooterName} sunk the 8-ball early!`
+            : `${winPlayerName} sunk the 8-ball cleanly!`;
         setWinner({ player: matchWinner, reason: winReason });
         setStatusBanner(winReason);
         playPoolSound('win', soundRef.current);
@@ -419,10 +908,17 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         });
         setArcadeState(nextArcade);
         onStatsChange?.();
+        syncOnlineIfNeeded({
+          nextTurn: matchWinner,
+          nextGroups: curGroups,
+          nextBallInHand: false,
+          statusText: winReason,
+          winPlayer: matchWinner === 1 ? '1' : '2',
+          endReason: winReason,
+        });
         return;
       }
 
-      // Assign solids/stripes on first legal non-8 pot
       let activeGroups = { ...curGroups };
       if (!activeGroups[1] && !track.cueScratched) {
         const firstAssigned = pottedNonCue.find((id) => id !== 8);
@@ -436,7 +932,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         }
       }
 
-      // Check fouls (scratch or no ball contacted)
       let foulReason: string | null = null;
       if (track.cueScratched) {
         foulReason = `${shooterName} scratched! ${oppName} gets Ball-in-Hand.`;
@@ -475,36 +970,74 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         setTurn(opp);
         setBallInHand(true);
         setStatusBanner(foulReason);
+        syncOnlineIfNeeded({
+          nextTurn: opp,
+          nextGroups: activeGroups,
+          nextBallInHand: true,
+          statusText: foulReason,
+          winPlayer: '',
+          endReason: '',
+        });
         return;
       }
 
-      // Legal shot: check if shooter pocketed any of their own balls
       const shooterGroup = activeGroups[shooter];
       const pocketedOwn = pottedNonCue.some((id) =>
         shooterGroup ? (shooterGroup === 'solid' ? id <= 7 : id >= 9) : id !== 8
       );
 
       if (pocketedOwn) {
-        setStatusBanner(`${shooterName} sunk a ball — keep shooting!`);
+        const banner = `${shooterName} sunk a ball — keep shooting!`;
+        setStatusBanner(banner);
+        syncOnlineIfNeeded({
+          nextTurn: shooter,
+          nextGroups: activeGroups,
+          nextBallInHand: false,
+          statusText: banner,
+          winPlayer: '',
+          endReason: '',
+        });
       } else {
-        setTurn(opp);
-        setStatusBanner(
+        const banner =
           modeRef.current === 'vs-ai'
             ? opp === 1
               ? 'Your turn · Drag felt to aim'
               : 'Pool Bot lining up shot…'
-            : `Player ${opp}'s turn`
-        );
+            : `${oppName}'s turn`;
+        setTurn(opp);
+        setStatusBanner(banner);
+        syncOnlineIfNeeded({
+          nextTurn: opp,
+          nextGroups: activeGroups,
+          nextBallInHand: false,
+          statusText: banner,
+          winPlayer: '',
+          endReason: '',
+        });
       }
     };
 
     const stepPhysics = (subDt: number) => {
       const balls = ballsRef.current;
+      const obstacles = obstaclesRef.current;
       const scale = subDt * 60;
       const friction = Math.pow(0.985, scale);
+      const track = shotTrackingRef.current;
 
       for (const b of balls) {
         if (b.potted) continue;
+
+        // Cue ball side English subtle curve while rolling fast
+        if (b.id === 0 && Math.abs(track.spinX) > 0.08) {
+          const spd = Math.hypot(b.vx, b.vy);
+          if (spd > 2.2 && !track.spinAppliedOnHit) {
+            const nx = -b.vy / spd;
+            const ny = b.vx / spd;
+            b.vx += nx * track.spinX * 0.019 * scale;
+            b.vy += ny * track.spinX * 0.019 * scale;
+          }
+        }
+
         b.x += b.vx * scale;
         b.y += b.vy * scale;
         b.vx *= friction;
@@ -523,10 +1056,10 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
             b.vy = 0;
             sunk = true;
             if (b.id === 0) {
-              shotTrackingRef.current.cueScratched = true;
+              track.cueScratched = true;
               playPoolSound('foul', soundRef.current);
             } else {
-              shotTrackingRef.current.pottedThisTurn.push(b.id);
+              track.pottedThisTurn.push(b.id);
               playPoolSound('pocket', soundRef.current);
             }
             break;
@@ -534,33 +1067,81 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         }
         if (sunk) continue;
 
-        // Cushion bounces (skip pocket mouth openings cleanly)
+        // Trick-shot obstacle bumper collisions
+        for (const obs of obstacles) {
+          if (obs.kind === 'circle') {
+            const r = obs.r ?? 20;
+            const dx = b.x - obs.x;
+            const dy = b.y - obs.y;
+            const dist = Math.hypot(dx, dy);
+            const minD = BALL_R + r;
+            if (dist > 0 && dist < minD) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              b.x = obs.x + nx * minD;
+              b.y = obs.y + ny * minD;
+              const vn = b.vx * nx + b.vy * ny;
+              if (vn < 0) {
+                b.vx -= 1.84 * vn * nx;
+                b.vy -= 1.84 * vn * ny;
+                playPoolSound('cushion', soundRef.current, Math.min(1, Math.abs(vn) / 12));
+              }
+            }
+          } else {
+            const halfW = (obs.w ?? 40) * 0.5;
+            const halfH = (obs.h ?? 40) * 0.5;
+            const cx = Math.max(obs.x - halfW, Math.min(obs.x + halfW, b.x));
+            const cy = Math.max(obs.y - halfH, Math.min(obs.y + halfH, b.y));
+            const dx = b.x - cx;
+            const dy = b.y - cy;
+            const dist = Math.hypot(dx, dy);
+            if (dist < BALL_R) {
+              const nx = dist > 0.001 ? dx / dist : Math.abs(b.x - obs.x) > Math.abs(b.y - obs.y) ? Math.sign(b.x - obs.x) || 1 : 0;
+              const ny = dist > 0.001 ? dy / dist : nx === 0 ? Math.sign(b.y - obs.y) || 1 : 0;
+              b.x = cx + nx * BALL_R;
+              b.y = cy + ny * BALL_R;
+              const vn = b.vx * nx + b.vy * ny;
+              if (vn < 0) {
+                b.vx -= 1.84 * vn * nx;
+                b.vy -= 1.84 * vn * ny;
+                playPoolSound('cushion', soundRef.current, Math.min(1, Math.abs(vn) / 12));
+              }
+            }
+          }
+        }
+
+        // Cushion bounces + English side-spin rebound kick
         const nearMidX = Math.abs(b.x - TABLE_W / 2) < 22;
         const nearCornerY = b.y < FELT_Y0 + 20 || b.y > FELT_Y1 - 20;
         const nearCornerX = b.x < FELT_X0 + 20 || b.x > FELT_X1 - 20;
+        const englishKick = b.id === 0 ? track.spinX * 2.4 : 0;
 
         if (b.x - BALL_R < FELT_X0 && !nearCornerY) {
           b.x = FELT_X0 + BALL_R;
           b.vx = Math.abs(b.vx) * 0.84;
+          b.vy -= englishKick;
           if (Math.abs(b.vx) > 0.7) playPoolSound('cushion', soundRef.current, Math.abs(b.vx) / 14);
         } else if (b.x + BALL_R > FELT_X1 && !nearCornerY) {
           b.x = FELT_X1 - BALL_R;
           b.vx = -Math.abs(b.vx) * 0.84;
+          b.vy += englishKick;
           if (Math.abs(b.vx) > 0.7) playPoolSound('cushion', soundRef.current, Math.abs(b.vx) / 14);
         }
 
         if (b.y - BALL_R < FELT_Y0 && !nearMidX && !nearCornerX) {
           b.y = FELT_Y0 + BALL_R;
           b.vy = Math.abs(b.vy) * 0.84;
+          b.vx += englishKick;
           if (Math.abs(b.vy) > 0.7) playPoolSound('cushion', soundRef.current, Math.abs(b.vy) / 14);
         } else if (b.y + BALL_R > FELT_Y1 && !nearMidX && !nearCornerX) {
           b.y = FELT_Y1 - BALL_R;
           b.vy = -Math.abs(b.vy) * 0.84;
+          b.vx -= englishKick;
           if (Math.abs(b.vy) > 0.7) playPoolSound('cushion', soundRef.current, Math.abs(b.vy) / 14);
         }
       }
 
-      // Elastic Ball-to-Ball Collisions
+      // Elastic Ball-to-Ball Collisions + Topspin/Backspin Follow/Draw
       for (let i = 0; i < balls.length; i++) {
         const a = balls[i];
         if (a.potted) continue;
@@ -591,10 +1172,24 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
               b.vx += impulse * nx;
               b.vy += impulse * ny;
 
-              if (shotTrackingRef.current.firstHitId === null) {
-                if (a.id === 0) shotTrackingRef.current.firstHitId = b.id;
-                else if (b.id === 0) shotTrackingRef.current.firstHitId = a.id;
+              if (track.firstHitId === null) {
+                if (a.id === 0) track.firstHitId = b.id;
+                else if (b.id === 0) track.firstHitId = a.id;
               }
+
+              // Apply Follow (Topspin) or Draw (Backspin) once upon cue's first object impact
+              if (!track.spinAppliedOnHit && (a.id === 0 || b.id === 0)) {
+                track.spinAppliedOnHit = true;
+                const cueBall = a.id === 0 ? a : b;
+                if (Math.abs(track.spinY) > 0.08) {
+                  const dirX = Math.cos(track.shotAngle);
+                  const dirY = Math.sin(track.shotAngle);
+                  const spinImpulse = track.spinY * Math.min(8.5, track.shotSpeed * 0.45);
+                  cueBall.vx += dirX * spinImpulse;
+                  cueBall.vy += dirY * spinImpulse;
+                }
+              }
+
               if (impact > 0.45) {
                 playPoolSound('clack', soundRef.current, Math.min(1, impact / 13));
               }
@@ -614,20 +1209,19 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Outer Walnut Wooden Frame
+      // Outer Walnut Frame
       ctx.fillStyle = '#3B2314';
       ctx.beginPath();
       ctx.roundRect(0, 0, TABLE_W, TABLE_H, 22);
       ctx.fill();
 
-      // Subtle bevel trim around wood frame
       ctx.strokeStyle = '#6B4226';
       ctx.lineWidth = 3;
       ctx.beginPath();
       ctx.roundRect(2, 2, TABLE_W - 4, TABLE_H - 4, 20);
       ctx.stroke();
 
-      // Brass Corner Brackets
+      // Brass Corners
       ctx.fillStyle = '#C99A3B';
       const cornerPads = [
         [8, 8],
@@ -645,7 +1239,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       ctx.fillStyle = '#0D4A34';
       ctx.fillRect(FELT_X0 - 6, FELT_Y0 - 6, FELT_X1 - FELT_X0 + 12, FELT_Y1 - FELT_Y0 + 12);
 
-      // Tournament Emerald Baize Felt with Overhead Studio Radial Lighting
+      // Felt Surface
       const feltGrad = ctx.createRadialGradient(
         TABLE_W * 0.5,
         TABLE_H * 0.5,
@@ -660,7 +1254,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       ctx.fillStyle = feltGrad;
       ctx.fillRect(FELT_X0, FELT_Y0, FELT_X1 - FELT_X0, FELT_Y1 - FELT_Y0);
 
-      // Head String Line & Foot Spot
+      // Head String & Foot Spot
       ctx.strokeStyle = 'rgba(255,255,255,0.12)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -673,7 +1267,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       ctx.arc(626, TABLE_H / 2, 3.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rail Diamond Sights
+      // Diamond Sights
       ctx.fillStyle = '#E5C07B';
       for (let i = 1; i <= 7; i++) {
         if (i === 4) continue;
@@ -702,22 +1296,84 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         ctx.stroke();
       }
 
+      // Trick Shot Steel/Brass Obstacle Bumpers
+      for (const obs of obstaclesRef.current) {
+        ctx.save();
+        if (obs.kind === 'circle') {
+          const r = obs.r ?? 20;
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.beginPath();
+          ctx.arc(obs.x + 2, obs.y + 3, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          const g = ctx.createRadialGradient(obs.x - r * 0.3, obs.y - r * 0.3, 2, obs.x, obs.y, r);
+          g.addColorStop(0, '#94A3B8');
+          g.addColorStop(0.65, '#334155');
+          g.addColorStop(1, '#0F172A');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(obs.x, obs.y, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#EAB308';
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        } else {
+          const w = obs.w ?? 40;
+          const h = obs.h ?? 40;
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.beginPath();
+          ctx.roundRect(obs.x - w / 2 + 2, obs.y - h / 2 + 3, w, h, 6);
+          ctx.fill();
+
+          ctx.fillStyle = '#1E293B';
+          ctx.beginPath();
+          ctx.roundRect(obs.x - w / 2, obs.y - h / 2, w, h, 6);
+          ctx.fill();
+          ctx.strokeStyle = '#EAB308';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       const balls = ballsRef.current;
       const cue = balls[0];
+      const online = activeOnlineGameRef.current;
+      const uid = firebaseUserRef.current?.uid;
+      const onlineSeat =
+        online && uid ? (online.p1Uid === uid ? 1 : online.p2Uid === uid ? 2 : null) : null;
 
-      // Aim Ray & Ghost Contact Indicator (when idle on human turn)
       const humanCanAim =
         !shotTrackingRef.current.active &&
         !winnerRef.current &&
-        (modeRef.current === 'two-player' || turnRef.current === 1);
+        (modeRef.current === 'two-player' ||
+          (modeRef.current === 'vs-ai' && turnRef.current === 1) ||
+          (modeRef.current === 'online' &&
+            online?.status === 'active' &&
+            onlineSeat === turnRef.current));
 
-      if (humanCanAim && !cue.potted) {
+      // Highlight lowest target ball in 9-Ball mode
+      if (variantRef.current === '9-ball' && !winnerRef.current) {
+        const lowestId = getLowestObjectBallId(balls);
+        const lowestBall = lowestId !== null ? balls.find((b) => b.id === lowestId) : null;
+        if (lowestBall && !lowestBall.potted) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(lowestBall.x, lowestBall.y, BALL_R + 5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      if (humanCanAim && cue && !cue.potted) {
         const dx = Math.cos(aimAngleRef.current);
         const dy = Math.sin(aimAngleRef.current);
 
-        // Raycast closest ball or rail hit for ghost contact preview
         let bestT = 950;
-        let hitBall: PoolBall | null = null;
+        let hitBall: PoolBallState | null = null;
 
         for (const b of balls) {
           if (b.id === 0 || b.potted) continue;
@@ -736,7 +1392,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           }
         }
 
-        // Clamp against felt rails if no ball hit first
         if (dx > 0.001) bestT = Math.min(bestT, (FELT_X1 - BALL_R - cue.x) / dx);
         if (dx < -0.001) bestT = Math.min(bestT, (FELT_X0 + BALL_R - cue.x) / dx);
         if (dy > 0.001) bestT = Math.min(bestT, (FELT_Y1 - BALL_R - cue.y) / dy);
@@ -761,7 +1416,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         ctx.arc(gx, gy, BALL_R, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Object ball post-impact direction line
         if (hitBall) {
           const ndx = hitBall.x - gx;
           const ndy = hitBall.y - gy;
@@ -776,11 +1430,10 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         ctx.restore();
       }
 
-      // Draw Balls with Drop Shadow, Stripe Band, Number Circle, & Specular Sheen
+      // Draw Balls
       for (const b of balls) {
         if (b.potted) continue;
 
-        // Soft ambient shadow offset under overhead lamp
         ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
         ctx.beginPath();
         ctx.ellipse(b.x + 2.5, b.y + 3.2, BALL_R, BALL_R * 0.92, 0, 0, Math.PI * 2);
@@ -804,7 +1457,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           ctx.fillRect(b.x - BALL_R, b.y - BALL_R, BALL_R * 2, BALL_R * 2);
         }
 
-        // Number disc on non-cue balls
         if (b.id !== 0) {
           ctx.fillStyle = '#F8FAFC';
           ctx.beginPath();
@@ -816,9 +1468,20 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillText(String(b.id), b.x, b.y + 0.5);
+        } else if (Math.abs(spinRef.current.x) > 0.05 || Math.abs(spinRef.current.y) > 0.05) {
+          // Live English spin contact point indicator on cue ball
+          ctx.fillStyle = '#DC2626';
+          ctx.beginPath();
+          ctx.arc(
+            b.x + spinRef.current.x * BALL_R * 0.48,
+            b.y - spinRef.current.y * BALL_R * 0.48,
+            2.3,
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
         }
 
-        // Glossy specular highlight
         const spec = ctx.createRadialGradient(
           b.x - BALL_R * 0.35,
           b.y - BALL_R * 0.38,
@@ -835,10 +1498,11 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         ctx.restore();
       }
 
-      // Draw Active Cue Stick behind Cue Ball
-      if (!shotTrackingRef.current.active && !winnerRef.current && !cue.potted) {
+      // Active Cue Stick
+      if (humanCanAim && cue && !cue.potted) {
         const cueStyle = cueStyleRef.current;
-        const pullback = 18 + (cuePullUiRef.current > 0 ? cuePullUiRef.current : powerRef.current * 24);
+        const pullback =
+          18 + (cuePullUiRef.current > 0 ? cuePullUiRef.current : powerRef.current * 24);
         const angle = aimAngleRef.current;
         const cosA = Math.cos(angle);
         const sinA = Math.sin(angle);
@@ -852,7 +1516,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
 
         ctx.save();
         ctx.lineCap = 'round';
-        // Shaft
         ctx.strokeStyle = cueStyle.shaftColor;
         ctx.lineWidth = 4.5;
         ctx.beginPath();
@@ -860,7 +1523,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         ctx.lineTo(midX, midY);
         ctx.stroke();
 
-        // Butt
         ctx.strokeStyle = cueStyle.buttColor;
         ctx.lineWidth = 7.2;
         ctx.beginPath();
@@ -868,7 +1530,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         ctx.lineTo(buttX, buttY);
         ctx.stroke();
 
-        // Inlay Accent Band
         ctx.strokeStyle = cueStyle.inlayColor;
         ctx.lineWidth = 7.4;
         ctx.beginPath();
@@ -876,7 +1537,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         ctx.lineTo(midX - cosA * 26, midY - sinA * 26);
         ctx.stroke();
 
-        // Ferrule & Tip
         ctx.strokeStyle = cueStyle.ferruleColor;
         ctx.lineWidth = 4.6;
         ctx.beginPath();
@@ -913,7 +1573,6 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [onStatsChange]);
 
-  // Pointer Interaction on Table Canvas (Aim OR Place Cue Ball if Ball-in-Hand)
   const canvasToTable = useCallback((clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: TABLE_W / 2, y: TABLE_H / 2 };
@@ -925,7 +1584,11 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   }, []);
 
   const canHumanAct =
-    !isShooting && !winner && (mode === 'two-player' || turn === 1);
+    !isShooting &&
+    !winner &&
+    (mode === 'two-player' ||
+      (mode === 'vs-ai' && turn === 1) ||
+      (mode === 'online' && activeOnlineGame?.status === 'active' && myOnlineSeat === turn));
 
   const handleTablePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canHumanAct) return;
@@ -974,7 +1637,23 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     }
   };
 
-  // Interactive Pull-Back Cue Strip (Natural on Touch & Mouse!)
+  const updateSpinFromPointer = useCallback((clientX: number, clientY: number) => {
+    const pad = spinPadRef.current;
+    if (!pad) return;
+    const rect = pad.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const radius = rect.width * 0.42;
+    let dx = (clientX - cx) / radius;
+    let dy = -(clientY - cy) / radius;
+    const mag = Math.hypot(dx, dy);
+    if (mag > 1) {
+      dx /= mag;
+      dy /= mag;
+    }
+    setSpin({ x: Number(dx.toFixed(2)), y: Number(dy.toFixed(2)) });
+  }, []);
+
   const handlePullDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!canHumanAct || ballInHand) return;
     e.preventDefault();
@@ -1036,17 +1715,155 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     setArcadeState(selectPoolCue(cueId));
   };
 
+  // Online Room Actions
+  const ensureAuthUser = async (): Promise<User | null> => {
+    if (auth.currentUser) return auth.currentUser;
+    try {
+      const guest = await signInGuestAnonymously();
+      setFirebaseUser(guest);
+      const nick = await loadUserNickname(guest);
+      setOnlineNickname(nick);
+      return guest;
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Unable to sign in for online play.');
+      return null;
+    }
+  };
+
+  const handleCreateOnlineRoom = async () => {
+    setOnlineBusy(true);
+    setOnlineError(null);
+    try {
+      const user = await ensureAuthUser();
+      if (!user) return;
+      await saveUserNickname(user, onlineNickname);
+      const roomMode: OnlinePoolMode = variant === '9-ball' ? '9-ball' : '8-ball';
+      const initialBalls = roomMode === '9-ball' ? createNineBallRack() : createEightBallRack();
+      ballsRef.current = initialBalls;
+      obstaclesRef.current = [];
+      lastRemoteShotSyncedRef.current = 0;
+      const room = await createOnlinePoolRoom({
+        user,
+        nickname: onlineNickname,
+        visibility: onlineVisibility,
+        mode: roomMode,
+        initialBalls,
+      });
+      setActiveOnlineGame(room);
+      setVariant(roomMode);
+      setTurn(1);
+      setGroups({ 1: null, 2: null });
+      setBallInHand(false);
+      setWinner(null);
+      setPottedIds([]);
+      setStatusBanner(room.lastStatusText);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Failed to create pool room.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleJoinOnlineRoom = async (code: string) => {
+    const clean = sanitizeRoomCode(code);
+    if (clean.length < 4) {
+      setOnlineError('Enter a valid 6-character room code.');
+      return;
+    }
+    setOnlineBusy(true);
+    setOnlineError(null);
+    try {
+      const user = await ensureAuthUser();
+      if (!user) return;
+      await saveUserNickname(user, onlineNickname);
+      lastRemoteShotSyncedRef.current = -1;
+      const room = await joinOnlinePoolRoom(clean, user, onlineNickname);
+      setActiveOnlineGame(room);
+      setVariant(room.mode);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Failed to join pool room.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleCancelOnlineRoom = async () => {
+    if (!activeOnlineGame) return;
+    setOnlineBusy(true);
+    try {
+      await cancelOnlinePoolRoom(activeOnlineGame.id);
+      setActiveOnlineGame(null);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Failed to close room.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+
+  const handleForfeitOnline = async () => {
+    if (!activeOnlineGame || !myOnlineSeat) return;
+    const oppSeat: '1' | '2' = myOnlineSeat === 1 ? '2' : '1';
+    const leaverName = myOnlineSeat === 1 ? activeOnlineGame.hostName : activeOnlineGame.guestName;
+    try {
+      await forfeitOnlinePoolRoom({
+        gameId: activeOnlineGame.id,
+        winner: oppSeat,
+        reason: `${leaverName || `Player ${myOnlineSeat}`} conceded the rack.`,
+      });
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Forfeit failed.');
+    }
+  };
+
+  const handleCopyInvite = async () => {
+    if (!activeOnlineGame) return;
+    try {
+      await navigator.clipboard.writeText(buildPoolInviteUrl(activeOnlineGame.id));
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // ignore clipboard restriction
+    }
+  };
+
   const pottedSolids = useMemo(() => pottedIds.filter((id) => id >= 1 && id <= 7), [pottedIds]);
   const pottedStripes = useMemo(() => pottedIds.filter((id) => id >= 9), [pottedIds]);
+  const lowestNineTarget = useMemo(() => {
+    if (variant !== '9-ball') return null;
+    for (let id = 1; id <= 9; id++) {
+      if (!pottedIds.includes(id)) return id;
+    }
+    return 9;
+  }, [pottedIds, variant]);
 
-  const activeTurnLabel =
-    mode === 'vs-ai' ? (turn === 1 ? 'Your Turn' : 'Pool Bot') : `Player ${turn}`;
+  const activeTrickPreset = useMemo(
+    () => POOL_TRICK_SHOTS.find((p) => p.id === trickPresetId) ?? POOL_TRICK_SHOTS[0],
+    [trickPresetId]
+  );
+
+  const activeTurnLabel = useMemo(() => {
+    if (variant === 'trick-shot') return `Shot ${trickShotsTaken + 1} (Par ${activeTrickPreset.parShots})`;
+    if (mode === 'online' && activeOnlineGame) {
+      if (activeOnlineGame.status === 'open') return 'Waiting for opponent';
+      return myOnlineSeat === turn ? 'Your Turn' : "Opponent's Turn";
+    }
+    return mode === 'vs-ai' ? (turn === 1 ? 'Your Turn' : 'Pool Bot') : `Player ${turn}`;
+  }, [activeOnlineGame, activeTrickPreset.parShots, mode, myOnlineSeat, trickShotsTaken, turn, variant]);
+
+  const spinLabel = useMemo(() => {
+    const parts: string[] = [];
+    if (spin.y > 0.25) parts.push('Follow');
+    else if (spin.y < -0.25) parts.push('Draw');
+    if (spin.x > 0.25) parts.push('Right');
+    else if (spin.x < -0.25) parts.push('Left');
+    return parts.length > 0 ? parts.join(' + ') : 'Center';
+  }, [spin]);
 
   return (
     <div className="space-y-4">
       {/* Header Bar */}
       <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-4 py-3.5 sm:px-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               {onBackToHub && (
@@ -1062,49 +1879,104 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                   <span aria-hidden="true">·</span>
                 </>
               )}
-              <span>8-Ball Billiards</span>
+              <span>Pool 2.0 Billiards</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
                 {arcadeState.poolStats.wins} Wins · {arcadeState.poolStats.ballsPotted} Potted
               </span>
             </div>
             <h1 className="font-display text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100">
-              SquareEight 8-Ball Pool
+              {variant === '9-ball'
+                ? 'SquareEight 9-Ball Pool'
+                : variant === 'trick-shot'
+                  ? 'Trick Shot Challenge'
+                  : 'SquareEight 8-Ball Pool'}
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-1">
-              <button
-                type="button"
-                onClick={() => resetRack('vs-ai')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  mode === 'vs-ai'
-                    ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400'
-                }`}
-              >
-                <Bot className="w-3.5 h-3.5" />
-                <span>vs Pool Bot</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => resetRack('two-player')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                  mode === 'two-player'
-                    ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                    : 'text-stone-600 dark:text-stone-400'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>2 Players</span>
-              </button>
+            {/* Game Rules Type Switcher */}
+            <div className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-1">
+              {(
+                [
+                  { id: '8-ball', label: '8-Ball' },
+                  { id: '9-ball', label: '9-Ball' },
+                  { id: 'trick-shot', label: 'Trick Shots' },
+                ] as { id: PoolRulesVariant; label: string }[]
+              ).map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveOnlineGame(null);
+                    resetRack(v.id, mode, trickPresetId);
+                  }}
+                  className={`rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    variant === v.id
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  }`}
+                >
+                  {v.label}
+                </button>
+              ))}
             </div>
+
+            {/* Opponent Switcher (hidden in solo Trick Shot) */}
+            {variant !== 'trick-shot' && (
+              <div className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveOnlineGame(null);
+                    resetRack(variant, 'vs-ai', trickPresetId);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    mode === 'vs-ai'
+                      ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400'
+                  }`}
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  <span>Bot</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveOnlineGame(null);
+                    resetRack(variant, 'two-player', trickPresetId);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    mode === 'two-player'
+                      ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>2P</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetRack(variant, 'online', trickPresetId);
+                  }}
+                  className={`inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                    mode === 'online'
+                      ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400'
+                  }`}
+                >
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Online</span>
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
-              onClick={() => resetRack(mode)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
+              onClick={() => resetRack(variant, mode, trickPresetId)}
+              disabled={mode === 'online' && activeOnlineGame?.status === 'active'}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-40 transition-colors whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Re-Rack</span>
@@ -1133,8 +2005,8 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       </section>
 
       {/* Main Table + Side Console */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-        {/* Table Column (Fullscreen Target) */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_330px] lg:items-start">
+        {/* Table Column */}
         <div
           ref={poolFullscreenRef}
           className={
@@ -1146,12 +2018,12 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           {isFullscreen && (
             <div className="flex items-center justify-between gap-3 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-3 py-2">
               <span className="font-display text-sm font-bold text-stone-900 dark:text-stone-100">
-                SquareEight 8-Ball Pool
+                Pool 2.0 · {variant.toUpperCase()}
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => resetRack(mode)}
+                  onClick={() => resetRack(variant, mode, trickPresetId)}
                   className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -1169,52 +2041,96 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Player Turn & Ball Groups Strip */}
-          <div className={`grid grid-cols-2 gap-2.5 ${isFullscreen ? 'mx-auto w-full max-w-[1100px]' : ''}`}>
+          {/* Match Status Strip */}
+          {variant === 'trick-shot' ? (
             <div
-              className={`rounded-lg border px-3 py-2 flex items-center justify-between text-xs ${
-                turn === 1 && !winner
-                  ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
-                  : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900'
+              className={`rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-3.5 py-2.5 flex items-center justify-between text-xs ${
+                isFullscreen ? 'mx-auto w-full max-w-[1100px]' : ''
               }`}
             >
               <div>
                 <div className="font-semibold text-stone-900 dark:text-stone-100">
-                  {mode === 'vs-ai' ? 'You (P1)' : 'Player 1'}
+                  {activeTrickPreset.title}
                 </div>
                 <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                  {groups[1] ? (groups[1] === 'solid' ? 'Solids (1–7)' : 'Stripes (9–15)') : 'Open Table'}
+                  {activeTrickPreset.hint}
                 </div>
               </div>
-              <div className="font-mono text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
-                {groups[1]
-                  ? `${(groups[1] === 'solid' ? pottedSolids : pottedStripes).length}/7`
-                  : '—'}
+              <div className="font-mono text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
+                Shots {trickShotsTaken} / Par {activeTrickPreset.parShots}
               </div>
             </div>
+          ) : (
+            <div className={`grid grid-cols-2 gap-2.5 ${isFullscreen ? 'mx-auto w-full max-w-[1100px]' : ''}`}>
+              <div
+                className={`rounded-lg border px-3 py-2 flex items-center justify-between text-xs ${
+                  turn === 1 && !winner
+                    ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
+                    : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    {mode === 'online' && activeOnlineGame
+                      ? activeOnlineGame.hostName || 'Player 1'
+                      : mode === 'vs-ai'
+                        ? 'You (P1)'
+                        : 'Player 1'}
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                    {variant === '9-ball'
+                      ? `Target #${lowestNineTarget ?? 9}`
+                      : groups[1]
+                        ? groups[1] === 'solid'
+                          ? 'Solids (1–7)'
+                          : 'Stripes (9–15)'
+                        : 'Open Table'}
+                  </div>
+                </div>
+                <div className="font-mono text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
+                  {variant === '9-ball'
+                    ? `${pottedIds.length}/9`
+                    : groups[1]
+                      ? `${(groups[1] === 'solid' ? pottedSolids : pottedStripes).length}/7`
+                      : '—'}
+                </div>
+              </div>
 
-            <div
-              className={`rounded-lg border px-3 py-2 flex items-center justify-between text-xs ${
-                turn === 2 && !winner
-                  ? 'border-amber-600 dark:border-amber-500 bg-amber-50/70 dark:bg-amber-950/30'
-                  : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900'
-              }`}
-            >
-              <div>
-                <div className="font-semibold text-stone-900 dark:text-stone-100">
-                  {mode === 'vs-ai' ? 'Pool Bot (P2)' : 'Player 2'}
+              <div
+                className={`rounded-lg border px-3 py-2 flex items-center justify-between text-xs ${
+                  turn === 2 && !winner
+                    ? 'border-amber-600 dark:border-amber-500 bg-amber-50/70 dark:bg-amber-950/30'
+                    : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900'
+                }`}
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    {mode === 'online' && activeOnlineGame
+                      ? activeOnlineGame.guestName || 'Waiting…'
+                      : mode === 'vs-ai'
+                        ? 'Pool Bot (P2)'
+                        : 'Player 2'}
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                    {variant === '9-ball'
+                      ? `Target #${lowestNineTarget ?? 9}`
+                      : groups[2]
+                        ? groups[2] === 'solid'
+                          ? 'Solids (1–7)'
+                          : 'Stripes (9–15)'
+                        : 'Open Table'}
+                  </div>
                 </div>
-                <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                  {groups[2] ? (groups[2] === 'solid' ? 'Solids (1–7)' : 'Stripes (9–15)') : 'Open Table'}
+                <div className="font-mono text-xs font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                  {variant === '9-ball'
+                    ? `${pottedIds.length}/9`
+                    : groups[2]
+                      ? `${(groups[2] === 'solid' ? pottedSolids : pottedStripes).length}/7`
+                      : '—'}
                 </div>
-              </div>
-              <div className="font-mono text-xs font-bold tabular-nums text-amber-600 dark:text-amber-400">
-                {groups[2]
-                  ? `${(groups[2] === 'solid' ? pottedSolids : pottedStripes).length}/7`
-                  : '—'}
               </div>
             </div>
-          </div>
+          )}
 
           {/* 2:1 High-DPI Billiards Canvas */}
           <div
@@ -1235,27 +2151,52 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
               <div className="absolute inset-0 flex items-center justify-center bg-stone-950/75 p-4">
                 <div className="w-full max-w-sm rounded-xl border border-emerald-500/50 bg-stone-900 p-5 text-center text-white space-y-3 animate-chess-modal">
                   <Trophy className="w-8 h-8 mx-auto text-amber-400" />
+                  {winner.stars && (
+                    <div className="flex items-center justify-center gap-1">
+                      {[1, 2, 3].map((s) => (
+                        <Star
+                          key={s}
+                          className={`w-5 h-5 ${
+                            s <= winner.stars!
+                              ? 'text-amber-400 fill-amber-400'
+                              : 'text-stone-600'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  )}
                   <h2 className="font-display text-xl font-bold">
-                    {mode === 'vs-ai'
-                      ? winner.player === 1
-                        ? 'You Win!'
-                        : 'Pool Bot Wins'
-                      : `Player ${winner.player} Wins!`}
+                    {variant === 'trick-shot'
+                      ? 'Trick Shot Cleared!'
+                      : mode === 'vs-ai'
+                        ? winner.player === 1
+                          ? 'You Win!'
+                          : 'Pool Bot Wins'
+                        : mode === 'online' && activeOnlineGame
+                          ? winner.player === 1
+                            ? `${activeOnlineGame.hostName} Wins!`
+                            : `${activeOnlineGame.guestName || 'Opponent'} Wins!`
+                          : `Player ${winner.player} Wins!`}
                   </h2>
                   <p className="text-xs text-stone-300">{winner.reason}</p>
                   <button
                     type="button"
-                    onClick={() => resetRack(mode)}
+                    onClick={() => {
+                      if (mode === 'online') {
+                        setActiveOnlineGame(null);
+                      }
+                      resetRack(variant, mode === 'online' ? 'online' : mode, trickPresetId);
+                    }}
                     className="w-full rounded-lg bg-emerald-600 py-2.5 px-4 text-xs font-semibold text-white hover:bg-emerald-500 transition-colors"
                   >
-                    Play Another Rack
+                    {variant === 'trick-shot' ? 'Replay Trick Shot' : 'Play Another Rack'}
                   </button>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Interactive Touch & Desktop Shot Control Deck */}
+          {/* Interactive Shot Control Deck + Cue Spin English Pad */}
           <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-medium text-stone-700 dark:text-stone-300 truncate">
@@ -1266,7 +2207,58 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-center">
+            <div className="grid grid-cols-1 md:grid-cols-[auto_1fr_auto] gap-3 items-center">
+              {/* Interactive Cue Ball Spin English Pad */}
+              <div className="flex items-center gap-2.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/60 px-2.5 py-2">
+                <div
+                  ref={spinPadRef}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    spinDragRef.current = true;
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    updateSpinFromPointer(e.clientX, e.clientY);
+                  }}
+                  onPointerMove={(e) => {
+                    if (spinDragRef.current) updateSpinFromPointer(e.clientX, e.clientY);
+                  }}
+                  onPointerUp={(e) => {
+                    spinDragRef.current = false;
+                    try {
+                      e.currentTarget.releasePointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  title="Drag to set Cue Spin (Topspin / Backspin / Side English)"
+                  className="relative h-12 w-12 shrink-0 rounded-full border-2 border-stone-300 dark:border-stone-600 bg-gradient-to-br from-white via-stone-100 to-stone-300 shadow-inner cursor-crosshair touch-none"
+                >
+                  <div className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-stone-400/35" />
+                  <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-stone-400/35" />
+                  <div
+                    className="pointer-events-none absolute h-2.5 w-2.5 rounded-full bg-rose-600 ring-2 ring-white -translate-x-1/2 -translate-y-1/2"
+                    style={{
+                      left: `${50 + spin.x * 38}%`,
+                      top: `${50 - spin.y * 38}%`,
+                    }}
+                  />
+                </div>
+                <div className="min-w-[82px] space-y-1">
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                    Cue Spin
+                  </div>
+                  <div className="font-mono text-[11px] font-bold text-stone-900 dark:text-stone-100">
+                    {spinLabel}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSpin({ x: 0, y: 0 })}
+                    className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                  >
+                    Center
+                  </button>
+                </div>
+              </div>
+
               {/* Touch-Friendly Drag & Release Cue Power Strip */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
@@ -1337,74 +2329,314 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Right Sidebar: Rack Tracker, Cue Locker & Rules */}
+        {/* Right Sidebar: Mode Context, Online Room / Trick Presets, Rack Tracker & Cue Locker */}
         <aside className="space-y-4">
-          {/* Potted Balls Display */}
-          <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Online Multiplayer Pool Panel */}
+          {mode === 'online' && variant !== 'trick-shot' && (
+            <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <Globe className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <h2 className="font-display text-sm font-bold text-stone-900 dark:text-stone-100">
+                    Online Pool Room
+                  </h2>
+                </div>
+                <span className="font-mono text-[10px] uppercase text-stone-500 dark:text-stone-400">
+                  {variant}
+                </span>
+              </div>
+
+              {onlineError && (
+                <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 px-2.5 py-1.5 text-[11px] text-rose-700 dark:text-rose-300">
+                  {onlineError}
+                </div>
+              )}
+
+              {activeOnlineGame ? (
+                <div className="space-y-2.5 text-xs">
+                  <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/60 p-3 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                        Room Code
+                      </span>
+                      <span className="font-mono text-sm font-bold tracking-wider text-stone-900 dark:text-stone-100">
+                        {activeOnlineGame.id}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-stone-500 dark:text-stone-400">Players</span>
+                      <span className="font-medium text-stone-800 dark:text-stone-200">
+                        {activeOnlineGame.hostName} vs {activeOnlineGame.guestName || 'Open Seat'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleCopyInvite}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700"
+                      >
+                        {copiedCode ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedCode ? 'Copied Link' : 'Copy Invite Link'}</span>
+                      </button>
+                      {activeOnlineGame.status === 'open' ? (
+                        <button
+                          type="button"
+                          onClick={handleCancelOnlineRoom}
+                          disabled={onlineBusy}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Close</span>
+                        </button>
+                      ) : activeOnlineGame.status === 'active' ? (
+                        <button
+                          type="button"
+                          onClick={handleForfeitOnline}
+                          className="rounded-md border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300"
+                        >
+                          Forfeit
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setActiveOnlineGame(null)}
+                          className="rounded-md bg-stone-800 px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                        >
+                          Leave
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 text-xs">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-semibold text-stone-600 dark:text-stone-400">
+                      Nickname
+                    </label>
+                    <input
+                      type="text"
+                      value={onlineNickname}
+                      maxLength={32}
+                      onChange={(e) => setOnlineNickname(e.target.value)}
+                      placeholder="Your table name"
+                      className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-2.5 py-1.5 text-xs text-stone-900 dark:text-stone-100"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() => setOnlineVisibility('public')}
+                      className={`rounded-md py-1 text-[11px] font-semibold ${
+                        onlineVisibility === 'public'
+                          ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                          : 'text-stone-600 dark:text-stone-400'
+                      }`}
+                    >
+                      Public Lobby
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOnlineVisibility('link')}
+                      className={`rounded-md py-1 text-[11px] font-semibold ${
+                        onlineVisibility === 'link'
+                          ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                          : 'text-stone-600 dark:text-stone-400'
+                      }`}
+                    >
+                      Invite Link Only
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCreateOnlineRoom}
+                    disabled={onlineBusy}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 py-2 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  >
+                    {onlineBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
+                    <span>Create {variant === '9-ball' ? '9-Ball' : '8-Ball'} Table</span>
+                  </button>
+
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={joinCodeInput}
+                      onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+                      placeholder="Room Code"
+                      maxLength={12}
+                      className="flex-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-2.5 py-1.5 font-mono text-xs text-stone-900 dark:text-stone-100 uppercase"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleJoinOnlineRoom(joinCodeInput)}
+                      disabled={onlineBusy}
+                      className="rounded-lg border border-stone-300 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-200 dark:hover:bg-stone-700"
+                    >
+                      Join
+                    </button>
+                  </div>
+
+                  {openLobbyRooms.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-stone-200/80 dark:border-stone-800">
+                      <div className="text-[11px] font-semibold text-stone-500 dark:text-stone-400">
+                        Open Tables ({openLobbyRooms.length})
+                      </div>
+                      <div className="space-y-1 max-h-36 overflow-y-auto">
+                        {openLobbyRooms.map((r) => (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => handleJoinOnlineRoom(r.id)}
+                            className="flex w-full items-center justify-between rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/50 px-2.5 py-1.5 text-left text-[11px] hover:bg-stone-100 dark:hover:bg-stone-800"
+                          >
+                            <span className="font-semibold text-stone-800 dark:text-stone-100 truncate">
+                              {r.hostName} · {r.mode}
+                            </span>
+                            <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">
+                              Join
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* Trick Shot Preset Picker */}
+          {variant === 'trick-shot' && (
+            <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-2.5">
               <div className="flex items-center gap-1.5">
-                <CircleDot className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                <Zap className="w-4 h-4 text-amber-500" />
                 <h2 className="font-display text-sm font-bold text-stone-900 dark:text-stone-100">
-                  Potted Rack
+                  Trick Shot Challenges
                 </h2>
               </div>
-              <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                {pottedIds.length}/15
-              </span>
-            </div>
+              <div className="space-y-1.5">
+                {POOL_TRICK_SHOTS.map((preset) => {
+                  const active = preset.id === trickPresetId;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => resetRack('trick-shot', 'vs-ai', preset.id)}
+                      className={`w-full rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                        active
+                          ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-stone-900 dark:text-stone-100'
+                          : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/50 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold">{preset.title}</span>
+                        <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">
+                          Par {preset.parShots}
+                        </span>
+                      </div>
+                      <p className="text-[11px] opacity-75 mt-0.5 line-clamp-2">
+                        {preset.subtitle}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
-            <div className="space-y-2 text-xs">
-              <div>
-                <div className="text-[11px] font-semibold text-stone-500 dark:text-stone-400 mb-1">
-                  Solids (1–7)
+          {/* Potted Balls Display */}
+          {variant !== 'trick-shot' && (
+            <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <CircleDot className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
+                  <h2 className="font-display text-sm font-bold text-stone-900 dark:text-stone-100">
+                    {variant === '9-ball' ? '9-Ball Rack' : 'Potted Rack'}
+                  </h2>
                 </div>
-                <div className="flex flex-wrap gap-1.5 min-h-[26px]">
-                  {[1, 2, 3, 4, 5, 6, 7].map((id) => {
+                <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums">
+                  {pottedIds.length}/{variant === '9-ball' ? 9 : 15}
+                </span>
+              </div>
+
+              {variant === '9-ball' ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((id) => {
                     const gone = pottedIds.includes(id);
+                    const isNext = id === lowestNineTarget;
                     return (
                       <span
                         key={id}
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[10px] font-bold transition-opacity ${
-                          gone ? 'opacity-100 text-white' : 'opacity-25 text-white'
-                        }`}
-                        style={{ backgroundColor: BALL_COLORS[id] }}
+                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[10px] font-bold transition-all ${
+                          gone ? 'opacity-100' : isNext ? 'opacity-100 ring-2 ring-amber-400' : 'opacity-30'
+                        } ${id === 9 ? 'border-2 bg-white text-stone-900' : 'text-white'}`}
+                        style={{
+                          backgroundColor: id === 9 ? '#FFFFFF' : BALL_COLORS[id],
+                          borderColor: id === 9 ? BALL_COLORS[9] : undefined,
+                        }}
                       >
                         {id}
                       </span>
                     );
                   })}
                 </div>
-              </div>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <div className="text-[11px] font-semibold text-stone-500 dark:text-stone-400 mb-1">
+                      Solids (1–7)
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 min-h-[26px]">
+                      {[1, 2, 3, 4, 5, 6, 7].map((id) => {
+                        const gone = pottedIds.includes(id);
+                        return (
+                          <span
+                            key={id}
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[10px] font-bold transition-opacity ${
+                              gone ? 'opacity-100 text-white' : 'opacity-25 text-white'
+                            }`}
+                            style={{ backgroundColor: BALL_COLORS[id] }}
+                          >
+                            {id}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              <div>
-                <div className="text-[11px] font-semibold text-stone-500 dark:text-stone-400 mb-1">
-                  Stripes (9–15) & 8-Ball
+                  <div>
+                    <div className="text-[11px] font-semibold text-stone-500 dark:text-stone-400 mb-1">
+                      Stripes (9–15) & 8-Ball
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 min-h-[26px]">
+                      {[9, 10, 11, 12, 13, 14, 15, 8].map((id) => {
+                        const gone = pottedIds.includes(id);
+                        return (
+                          <span
+                            key={id}
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full border-2 font-mono text-[10px] font-bold transition-opacity ${
+                              gone ? 'opacity-100' : 'opacity-25'
+                            } ${
+                              id === 8
+                                ? 'bg-stone-950 text-white border-stone-600'
+                                : 'bg-white text-stone-900'
+                            }`}
+                            style={{ borderColor: id === 8 ? undefined : BALL_COLORS[id] }}
+                          >
+                            {id}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-1.5 min-h-[26px]">
-                  {[9, 10, 11, 12, 13, 14, 15, 8].map((id) => {
-                    const gone = pottedIds.includes(id);
-                    return (
-                      <span
-                        key={id}
-                        className={`inline-flex h-6 w-6 items-center justify-center rounded-full border-2 font-mono text-[10px] font-bold transition-opacity ${
-                          gone ? 'opacity-100' : 'opacity-25'
-                        } ${
-                          id === 8
-                            ? 'bg-stone-950 text-white border-stone-600'
-                            : 'bg-white text-stone-900'
-                        }`}
-                        style={{ borderColor: id === 8 ? undefined : BALL_COLORS[id] }}
-                      >
-                        {id}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </section>
+              )}
+            </section>
+          )}
 
-          {/* Cue Stick Locker (with XP Unlockables) */}
+          {/* Cue Stick Locker */}
           <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
@@ -1464,11 +2696,20 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
           <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-2 text-xs text-stone-600 dark:text-stone-400">
             <div className="flex items-center gap-1.5 font-semibold text-stone-900 dark:text-stone-100">
               <Target className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-              <span>8-Ball Rules</span>
+              <span>
+                {variant === '9-ball'
+                  ? '9-Ball Rules'
+                  : variant === 'trick-shot'
+                    ? 'Spin English Guide'
+                    : '8-Ball Rules'}
+              </span>
             </div>
             <p className="leading-relaxed">
-              First legal pot claims Solids or Stripes. Clear all 7 balls of your group, then
-              sink the 8-ball cleanly to win. Scratches grant the opponent Ball-in-Hand.
+              {variant === '9-ball'
+                ? 'Strike the lowest-numbered ball first on every shot. Sink the 9-ball legally (direct or via combination) to win immediately.'
+                : variant === 'trick-shot'
+                  ? 'Drag the Cue Spin pad up for Topspin Follow, down for Backspin Draw, or left/right for side English curve and cushion kick.'
+                  : 'Claim Solids or Stripes on the first legal pot, clear your group, then sink the 8-ball. Use Cue Spin to position for your next shot.'}
             </p>
           </section>
         </aside>

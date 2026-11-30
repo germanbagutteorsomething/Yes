@@ -6,14 +6,17 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
+  getHeistUpgradeStats,
   HEIST_VEHICLE_SPECS,
   HEIST_WEAPON_ORDER,
   HEIST_WEAPONS,
   type HeistCameraMode,
+  type HeistContractKind,
   type HeistHudSnapshot,
   type HeistInputState,
   type HeistPhase,
   type HeistRunSummary,
+  type HeistUpgrades,
   type HeistVehicleId,
   type HeistWeaponId,
   type HeistWeaponStateSnapshot,
@@ -27,6 +30,7 @@ import {
   type CityBuilding,
 } from './cityLayout';
 import {
+  buildArmoredConvoyMesh,
   buildCopOfficerMesh,
   buildFirstPersonCockpitRig,
   buildFirstPersonWeaponRig,
@@ -36,11 +40,14 @@ import {
   buildPlayerRig,
   buildPoliceChopperMesh,
   buildPoliceVehicleMesh,
+  buildRoadblockMesh,
   createBuildingFacadeTexture,
   createCityAsphaltTextures,
   createNightSkyDome,
+  type ArmoredConvoyRig,
   type GetawayCarRig,
   type PoliceVehicleRig,
+  type RoadblockRig,
 } from './heistModels';
 
 interface HeistViewportProps {
@@ -48,6 +55,7 @@ interface HeistViewportProps {
   cameraMode: HeistCameraMode;
   runNonce: number;
   soundEnabled: boolean;
+  upgrades: HeistUpgrades;
   inputRef: React.MutableRefObject<HeistInputState>;
   onHudUpdate: (hud: HeistHudSnapshot) => void;
   onRunEnded: (summary: HeistRunSummary) => void;
@@ -72,10 +80,31 @@ interface SimCar {
   bodyRoll: number;
   nitro: number;
   boosting: boolean;
+  tireDamageSec: number;
   hp: number;
   maxHp: number;
   rig: GetawayCarRig;
   destroyed: boolean;
+}
+
+interface SimRoadblock {
+  id: number;
+  x: number;
+  z: number;
+  yaw: number;
+  hp: number;
+  triggered: boolean;
+  rig: RoadblockRig;
+}
+
+interface SimConvoy {
+  active: boolean;
+  x: number;
+  z: number;
+  yaw: number;
+  waypointIdx: number;
+  wheelRoll: number;
+  rig: ArmoredConvoyRig;
 }
 
 interface SimCopFoot {
@@ -196,6 +225,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
   cameraMode,
   runNonce,
   soundEnabled,
+  upgrades,
   inputRef,
   onHudUpdate,
   onRunEnded,
@@ -206,6 +236,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
   const phaseRef = useRef<HeistPhase>(phase);
   const camModeRef = useRef<HeistCameraMode>(cameraMode);
   const soundRef = useRef<boolean>(soundEnabled);
+  const upgradesRef = useRef<HeistUpgrades>(upgrades);
   const onHudRef = useRef(onHudUpdate);
   const onRunEndedRef = useRef(onRunEnded);
   const onPauseRef = useRef(onPauseRequest);
@@ -215,6 +246,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
   phaseRef.current = phase;
   camModeRef.current = cameraMode;
   soundRef.current = soundEnabled;
+  upgradesRef.current = upgrades;
   onHudRef.current = onHudUpdate;
   onRunEndedRef.current = onRunEnded;
   onPauseRef.current = onPauseRequest;
@@ -825,6 +857,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       wantedStars: 0,
       maxWantedStars: 0,
       activeHeistIdx: 0,
+      contractKind: 'vault-drill' as HeistContractKind,
       heistProgress: 0,
       calloutText: '',
       calloutTone: 'loot' as 'loot' | 'heat' | 'weapon' | 'danger',
@@ -834,12 +867,15 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       nitroBoostSfxCd: 0,
       copSpawnCd: 2.0,
       copCarSpawnCd: 5.0,
+      roadblockSpawnCd: 6.0,
       carRespawnCd: 14.0,
       smokeCd: 0,
       cars: [] as SimCar[],
       copsFoot: [] as SimCopFoot[],
       copsVeh: [] as SimCopVehicle[],
       pickups: [] as SimPickup[],
+      roadblocks: [] as SimRoadblock[],
+      convoy: null as SimConvoy | null,
       hudPushTimer: 0,
       endedEmitted: false,
       camX: 0,
@@ -985,6 +1021,8 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       colorHex: number
     ) => {
       const spec = HEIST_VEHICLE_SPECS[kind];
+      const upStats = getHeistUpgradeStats(upgradesRef.current);
+      const scaledMaxHp = Math.round(spec.maxHp * upStats.carHpMul);
       const rig = buildGetawayCarMesh(kind, colorHex);
       rig.group.position.set(x, 0, z);
       rig.group.rotation.y = yaw;
@@ -1006,8 +1044,9 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         bodyRoll: 0,
         nitro: 100,
         boosting: false,
-        hp: spec.maxHp,
-        maxHp: spec.maxHp,
+        tireDamageSec: 0,
+        hp: scaledMaxHp,
+        maxHp: scaledMaxHp,
         rig,
         destroyed: false,
       });
@@ -1081,10 +1120,116 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       });
     };
 
-    const updateBeaconPlacement = () => {
+    const CONVOY_WAYPOINTS = [
+      { x: 48, z: 48 },
+      { x: -48, z: 48 },
+      { x: -48, z: -48 },
+      { x: 48, z: -48 },
+    ];
+
+    const getContractForStage = (completedCount: number): HeistContractKind => {
+      const mod = completedCount % 3;
+      if (mod === 1) return 'armored-convoy';
+      if (mod === 2) return 'rooftop-drop';
+      return 'vault-drill';
+    };
+
+    const getActiveHeistTarget = () => {
       const site = layout.heistSites[sim.activeHeistIdx];
-      beaconRig.group.position.set(site.x, 0, site.z);
-      const col = new THREE.Color(site.accentHex);
+      if (sim.contractKind === 'armored-convoy' && sim.convoy?.active) {
+        return {
+          name: 'Intercept Armored Convoy',
+          x: sim.convoy.x,
+          z: sim.convoy.z,
+          reward: site.reward + 750,
+          captureSec: site.captureSec + 1.0,
+          accentHex: '#f59e0b',
+        };
+      }
+      if (sim.contractKind === 'rooftop-drop') {
+        return {
+          name: `Drop Zone: ${site.name}`,
+          x: site.x,
+          z: site.z,
+          reward: site.reward + 450,
+          captureSec: Math.max(3.2, site.captureSec - 1.2),
+          accentHex: '#38bdf8',
+        };
+      }
+      return {
+        name: site.name,
+        x: site.x,
+        z: site.z,
+        reward: site.reward,
+        captureSec: site.captureSec,
+        accentHex: site.accentHex,
+      };
+    };
+
+    const spawnRoadblockAhead = () => {
+      const streets = [-96, -48, 0, 48, 96];
+      const pt = pickSpawnStreetPoint(30, 58);
+      // Snap cleanly to street center and orient across street width
+      let bestH = 0;
+      let bestHd = Infinity;
+      let bestV = 0;
+      let bestVd = Infinity;
+      for (const s of streets) {
+        const hd = Math.abs(pt.z - s);
+        if (hd < bestHd) {
+          bestHd = hd;
+          bestH = s;
+        }
+        const vd = Math.abs(pt.x - s);
+        if (vd < bestVd) {
+          bestVd = vd;
+          bestV = s;
+        }
+      }
+      const alongHorizontal = bestHd <= bestVd;
+      const rx = alongHorizontal ? pt.x : bestV;
+      const rz = alongHorizontal ? bestH : pt.z;
+      const yaw = alongHorizontal ? Math.PI / 2 : 0;
+      const rig = buildRoadblockMesh();
+      rig.group.position.set(rx, 0, rz);
+      rig.group.rotation.y = yaw;
+      dynamicGroup.add(rig.group);
+      sim.roadblocks.push({
+        id: sim.nextEntityId++,
+        x: rx,
+        z: rz,
+        yaw,
+        hp: 75,
+        triggered: false,
+        rig,
+      });
+    };
+
+    const updateBeaconPlacement = () => {
+      if (sim.convoy) {
+        dynamicGroup.remove(sim.convoy.rig.group);
+        disposeObjectTree(sim.convoy.rig.group);
+        sim.convoy = null;
+      }
+      sim.contractKind = getContractForStage(sim.heistsCompleted);
+      if (sim.contractKind === 'armored-convoy') {
+        const rig = buildArmoredConvoyMesh();
+        const startPt = CONVOY_WAYPOINTS[0];
+        rig.group.position.set(startPt.x, 0, startPt.z);
+        dynamicGroup.add(rig.group);
+        sim.convoy = {
+          active: true,
+          x: startPt.x,
+          z: startPt.z,
+          yaw: -Math.PI / 2,
+          waypointIdx: 1,
+          wheelRoll: 0,
+          rig,
+        };
+      }
+      const target = getActiveHeistTarget();
+      beaconRig.group.position.set(target.x, 0, target.z);
+      const col = new THREE.Color(target.accentHex);
       (beaconRig.ring.material as THREE.MeshBasicMaterial).color.copy(col);
       (beaconRig.beam.material as THREE.MeshBasicMaterial).color.copy(col);
     };
@@ -1138,9 +1283,9 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         }
       }
 
-      const site = layout.heistSites[sim.activeHeistIdx];
-      const dx = site.x - sim.playerX;
-      const dz = site.z - sim.playerZ;
+      const target = getActiveHeistTarget();
+      const dx = target.x - sim.playerX;
+      const dz = target.z - sim.playerZ;
       const dist = Math.hypot(dx, dz);
       const wanted = getWantedFromHeat(sim.heat);
 
@@ -1160,6 +1305,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           sim.dashCd <= 0 ? 100 : Math.max(0, Math.round((1 - sim.dashCd / 1.1) * 100)),
         nitroPct: activeCar ? Math.round(activeCar.nitro) : 100,
         vehicleBoostActive: Boolean(activeCar?.boosting),
+        tireDamageSec: activeCar ? Math.max(0, activeCar.tireDamageSec) : 0,
         pitCount: sim.pitCount,
         inVehicle: Boolean(activeCar),
         vehicleName: activeCar ? HEIST_VEHICLE_SPECS[activeCar.kind].name : '',
@@ -1173,9 +1319,10 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         activeWeaponId: sim.activeWeapon,
         weapons: buildWeaponSnapshot(),
         activeHeist: {
-          name: site.name,
-          reward: site.reward,
-          progressPct: Math.min(100, Math.round((sim.heistProgress / site.captureSec) * 100)),
+          name: target.name,
+          contractKind: sim.contractKind,
+          reward: target.reward,
+          progressPct: Math.min(100, Math.round((sim.heistProgress / target.captureSec) * 100)),
           distanceMeters: Math.round(dist),
           dx,
           dz,
@@ -1193,6 +1340,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         ],
         minimapCars: sim.cars.filter((c) => !c.destroyed).map((c) => ({ x: c.x, z: c.z })),
         minimapPickups: sim.pickups.map((p) => ({ x: p.x, z: p.z, kind: p.kind })),
+        minimapRoadblocks: sim.roadblocks.map((r) => ({ x: r.x, z: r.z })),
       });
     };
 
@@ -1213,13 +1361,25 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         dynamicGroup.remove(p.mesh);
         disposeObjectTree(p.mesh);
       }
+      for (const rb of sim.roadblocks) {
+        dynamicGroup.remove(rb.rig.group);
+        disposeObjectTree(rb.rig.group);
+      }
+      if (sim.convoy) {
+        dynamicGroup.remove(sim.convoy.rig.group);
+        disposeObjectTree(sim.convoy.rig.group);
+        sim.convoy = null;
+      }
       sim.cars = [];
       sim.copsFoot = [];
       sim.copsVeh = [];
       sim.pickups = [];
+      sim.roadblocks = [];
 
       for (const b of bullets) b.active = false;
       for (const pt of particles) pt.active = false;
+
+      const upStats = getHeistUpgradeStats(upgradesRef.current);
 
       sim.playerX = 0;
       sim.playerY = 0;
@@ -1233,10 +1393,10 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       sim.camPitch = -0.22;
       sim.fpYaw = Math.PI;
       sim.fpPitch = 0;
-      sim.hp = 100;
-      sim.maxHp = 100;
-      sim.armor = 25;
-      sim.maxArmor = 100;
+      sim.hp = upStats.maxPlayerHp;
+      sim.maxHp = upStats.maxPlayerHp;
+      sim.armor = upStats.startArmor;
+      sim.maxArmor = upStats.maxPlayerArmor;
       sim.dashCd = 0;
       sim.dashTimer = 0;
       sim.inVehicleId = null;
@@ -1262,9 +1422,11 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       sim.wantedStars = 0;
       sim.maxWantedStars = 0;
       sim.activeHeistIdx = 0;
+      sim.contractKind = 'vault-drill';
       sim.heistProgress = 0;
       sim.copSpawnCd = 2.0;
       sim.copCarSpawnCd = 4.5;
+      sim.roadblockSpawnCd = 5.0;
       sim.carRespawnCd = 12.0;
       sim.endedEmitted = false;
       sim.shake = 0;
@@ -1279,6 +1441,12 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       playerRig.group.visible = true;
       playerRig.group.position.set(0, 0, 0);
 
+      // Spawn the player's upgraded Garage Starter Car right nearby
+      const starterKind = upgradesRef.current.starterCar;
+      const starterColor =
+        starterKind === 'muscle' ? 0xe11d48 : starterKind === 'armored' ? 0x0ea5e9 : 0x10b981;
+      spawnGetawayCar(-3.8, -3.8, 0.35, starterKind, starterColor);
+
       for (const pc of layout.parkedCars) {
         spawnGetawayCar(pc.x, pc.z, pc.yaw, pc.kind, pc.colorHex);
       }
@@ -1286,7 +1454,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       spawnPickup('weapon', 8, -14, 'smg');
 
       updateBeaconPlacement();
-      setCallout('Rob the gold Heist Zone or press [E] near a car! [V] Camera', 'loot');
+      setCallout('Rob the gold Heist Zone or press [E] near your Garage Ride! [V] Camera', 'loot');
       pushHudSnapshot();
     };
 
@@ -1645,8 +1813,8 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
 
       beaconRig.crystal.rotation.y += dt * 1.9;
       beaconRig.crystal.position.y = 2.35 + Math.sin(now * 0.004) * 0.35;
-      const site = layout.heistSites[sim.activeHeistIdx];
-      const progFrac = Math.max(0.01, Math.min(1, sim.heistProgress / site.captureSec));
+      const curTarget = getActiveHeistTarget();
+      const progFrac = Math.max(0.01, Math.min(1, sim.heistProgress / curTarget.captureSec));
       beaconRig.progressRing.scale.set(progFrac, progFrac, 1);
 
       for (const p of sim.pickups) {
@@ -1819,6 +1987,13 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
 
         if (drivingCar) {
           const spec = HEIST_VEHICLE_SPECS[drivingCar.kind];
+          const upStats = getHeistUpgradeStats(upgradesRef.current);
+          if (drivingCar.tireDamageSec > 0) {
+            drivingCar.tireDamageSec = Math.max(0, drivingCar.tireDamageSec - dt);
+          }
+          const tirePenaltySpeed = drivingCar.tireDamageSec > 0 ? 0.52 : 1.0;
+          const tirePenaltyGrip = drivingCar.tireDamageSec > 0 ? 0.45 : 1.0;
+
           const touchThrottle =
             Math.abs(inp.moveY) > 0.12
               ? -Math.sign(inp.moveY) * Math.min(1, Math.abs(inp.moveY) * 1.45)
@@ -1847,7 +2022,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             drivingCar.nitro = Math.max(0, drivingCar.nitro - 32 * dt);
           } else {
             drivingCar.boosting = false;
-            drivingCar.nitro = Math.min(100, drivingCar.nitro + 10 * dt);
+            drivingCar.nitro = Math.min(100, drivingCar.nitro + 10 * upStats.nitroRegenMul * dt);
           }
 
           // Smooth steering angle with responsive counter-steer
@@ -1871,14 +2046,16 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           let vFwd = drivingCar.vx * fwdX + drivingCar.vz * fwdZ;
           let vLat = drivingCar.vx * rightX + drivingCar.vz * rightZ;
 
+          const effectiveAccel = spec.accel * upStats.accelMul;
+          const effectiveMaxSpeed = spec.maxSpeed * upStats.speedMul * tirePenaltySpeed;
           const boostAccelMul = drivingCar.boosting ? 1.45 : 1.0;
-          const boostMaxSpeed = spec.maxSpeed * (drivingCar.boosting ? 1.24 : 1.0);
+          const boostMaxSpeed = effectiveMaxSpeed * (drivingCar.boosting ? 1.24 : 1.0);
 
           if (throttle > 0.05) {
-            vFwd += spec.accel * boostAccelMul * throttle * dt;
+            vFwd += effectiveAccel * boostAccelMul * throttle * dt;
           } else if (throttle < -0.05) {
             const brakeMult = vFwd > 1.5 ? 1.65 : 0.78;
-            vFwd += spec.accel * brakeMult * throttle * dt;
+            vFwd += effectiveAccel * brakeMult * throttle * dt;
           } else {
             vFwd *= Math.exp(-1.45 * dt);
           }
@@ -1887,28 +2064,29 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             vFwd *= Math.exp(-1.85 * dt);
           }
 
-          vFwd = Math.max(-spec.maxSpeed * 0.5, Math.min(boostMaxSpeed, vFwd));
+          vFwd = Math.max(-effectiveMaxSpeed * 0.5, Math.min(boostMaxSpeed, vFwd));
 
           // Counter-steering helps recover cleanly from drifts & cop PIT taps
           const counterSteerBonus =
             Math.abs(vLat) > 1.5 && Math.sign(drivingCar.steerAngle) === Math.sign(vLat) ? 2.8 : 0;
           const lateralGrip =
-            drivingCar.spinOutTimer > 0
+            (drivingCar.spinOutTimer > 0
               ? 2.2
               : spacePressed
               ? 2.6 + counterSteerBonus * 0.5
-              : 11.2 + counterSteerBonus;
+              : 11.2 + counterSteerBonus) * tirePenaltyGrip;
           vLat *= Math.exp(-lateralGrip * dt);
 
           const absFwd = Math.abs(vFwd);
           const steerAuthority =
-            Math.min(1, absFwd / 4.2) * (0.52 + 0.48 * (1 - absFwd / (boostMaxSpeed * 1.45)));
+            Math.min(1, absFwd / 4.2) * (0.52 + 0.48 * (1 - absFwd / Math.max(1, boostMaxSpeed * 1.45)));
           const reverseSign = vFwd >= -0.25 ? 1 : -1;
           const driftTurnMult = spacePressed ? 1.38 : 1.0;
 
           const yawRate =
             drivingCar.steerAngle *
             spec.turnRate *
+            upStats.turnMul *
             steerAuthority *
             reverseSign *
             driftTurnMult;
@@ -1927,16 +2105,27 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           drivingCar.speed = vFwd;
 
           const lateralSlip = Math.abs(vLat);
-          sim.isDrifting = (lateralSlip > 3.2 && absFwd > 7.0) || drivingCar.spinOutTimer > 0;
+          sim.isDrifting =
+            (lateralSlip > 3.2 && absFwd > 7.0) ||
+            drivingCar.spinOutTimer > 0 ||
+            drivingCar.tireDamageSec > 0;
 
-          // Tire smoke / drift sparks
+          // Tire smoke / rim sparks when drifting or riding blown tires
           if (sim.isDrifting) {
             sim.smokeCd -= dt;
             if (sim.smokeCd <= 0) {
               sim.smokeCd = 0.04;
               const rearX = drivingCar.x - nFwdX * 1.35;
               const rearZ = drivingCar.z - nFwdZ * 1.35;
-              spawnParticles(rearX, 0.2, rearZ, 2, 0xcbd5e1, 3.4, 0.38);
+              spawnParticles(
+                rearX,
+                0.2,
+                rearZ,
+                2,
+                drivingCar.tireDamageSec > 0 ? 0xf97316 : 0xcbd5e1,
+                3.4,
+                0.38
+              );
             }
           }
 
@@ -2420,21 +2609,45 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           }
         }
 
+        // --- Armored Convoy Movement & Contract Update ---
+        if (sim.convoy?.active) {
+          const cvy = sim.convoy;
+          const wp = CONVOY_WAYPOINTS[cvy.waypointIdx];
+          const wdx = wp.x - cvy.x;
+          const wdz = wp.z - cvy.z;
+          const wd = Math.hypot(wdx, wdz);
+          if (wd < 4.5) {
+            cvy.waypointIdx = (cvy.waypointIdx + 1) % CONVOY_WAYPOINTS.length;
+          } else {
+            const spd = 12.2;
+            cvy.yaw = Math.atan2(wdx, wdz);
+            cvy.x += (wdx / wd) * spd * dt;
+            cvy.z += (wdz / wd) * spd * dt;
+            cvy.wheelRoll += (spd / 0.45) * dt;
+          }
+          cvy.rig.group.position.set(cvy.x, 0, cvy.z);
+          cvy.rig.group.rotation.y = cvy.yaw;
+          for (const wg of cvy.rig.wheelSpinGroups) wg.rotation.x = cvy.wheelRoll;
+          beaconRig.group.position.set(cvy.x, 0, cvy.z);
+        }
+
         // --- Heist Capture Zone Check ---
-        const distToHeist = Math.hypot(site.x - sim.playerX, site.z - sim.playerZ);
-        if (distToHeist <= 4.4) {
+        const heistTarget = getActiveHeistTarget();
+        const captureRadius = sim.contractKind === 'armored-convoy' ? 6.2 : 4.4;
+        const distToHeist = Math.hypot(heistTarget.x - sim.playerX, heistTarget.z - sim.playerZ);
+        if (distToHeist <= captureRadius) {
           if (sim.wantedStars === 0) addHeat(24);
           sim.heistProgress += dt;
-          if (sim.heistProgress >= site.captureSec) {
+          if (sim.heistProgress >= heistTarget.captureSec) {
             sim.heistProgress = 0;
             sim.heistsCompleted += 1;
-            sim.cash += site.reward;
+            sim.cash += heistTarget.reward;
             addHeat(75);
             heistAudio.playHeistComplete(soundRef.current);
-            spawnParticles(site.x, 1.5, site.z, 26, 0x10b981, 11, 0.36);
-            spawnParticles(site.x, 1.8, site.z, 18, 0xfacc15, 9, 0.3);
+            spawnParticles(heistTarget.x, 1.5, heistTarget.z, 26, 0x10b981, 11, 0.36);
+            spawnParticles(heistTarget.x, 1.8, heistTarget.z, 18, 0xfacc15, 9, 0.3);
             flashLight.color.setHex(0x34d399);
-            flashLight.position.set(site.x, 2.5, site.z);
+            flashLight.position.set(heistTarget.x, 2.5, heistTarget.z);
             flashLight.intensity = 14;
 
             let unlockMsg = '';
@@ -2458,14 +2671,14 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             }
 
             setCallout(
-              `+$${site.reward.toLocaleString()} Looted (${site.name})${unlockMsg}`,
+              `+$${heistTarget.reward.toLocaleString()} Looted (${heistTarget.name})${unlockMsg}`,
               unlockMsg ? 'weapon' : 'loot'
             );
 
             spawnPickup(
-              sim.hp < 75 ? 'medkit' : 'armor',
-              site.x + (Math.random() - 0.5) * 5,
-              site.z + (Math.random() - 0.5) * 5
+              sim.hp < sim.maxHp * 0.75 ? 'medkit' : 'armor',
+              heistTarget.x + (Math.random() - 0.5) * 5,
+              heistTarget.z + (Math.random() - 0.5) * 5
             );
 
             const nextIdx =
@@ -2475,7 +2688,53 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             updateBeaconPlacement();
           }
         } else {
-          sim.heistProgress = Math.max(0, sim.heistProgress - dt * 0.6);
+          sim.heistProgress = Math.max(0, sim.heistProgress - dt * 0.45);
+        }
+
+        // --- Roadblocks & Spike Strips (3★+) ---
+        if (sim.wantedStars >= 3) {
+          const maxRoadblocks = Math.min(4, sim.wantedStars - 1);
+          sim.roadblockSpawnCd -= dt;
+          if (sim.roadblockSpawnCd <= 0 && sim.roadblocks.length < maxRoadblocks) {
+            spawnRoadblockAhead();
+            sim.roadblockSpawnCd = 8.5;
+          }
+        }
+        for (let rIdx = sim.roadblocks.length - 1; rIdx >= 0; rIdx--) {
+          const rb = sim.roadblocks[rIdx];
+          const rdx = sim.playerX - rb.x;
+          const rdz = sim.playerZ - rb.z;
+          const rdist = Math.hypot(rdx, rdz);
+          if (rdist > 118 || rb.hp <= 0) {
+            if (rb.hp <= 0) {
+              spawnParticles(rb.x, 0.8, rb.z, 12, 0xf97316, 8, 0.3);
+              heistAudio.playHit(soundRef.current, true);
+            }
+            dynamicGroup.remove(rb.rig.group);
+            disposeObjectTree(rb.rig.group);
+            sim.roadblocks.splice(rIdx, 1);
+            continue;
+          }
+          if (drivingCar && rdist < 4.5) {
+            const cosY = Math.cos(rb.yaw);
+            const sinY = Math.sin(rb.yaw);
+            const localX = (drivingCar.x - rb.x) * cosY - (drivingCar.z - rb.z) * sinY;
+            const localZ = (drivingCar.x - rb.x) * sinY + (drivingCar.z - rb.z) * cosY;
+            if (!rb.triggered && Math.abs(localX) < 2.5 && Math.abs(localZ) < 1.1) {
+              rb.triggered = true;
+              drivingCar.tireDamageSec = 3.5;
+              drivingCar.spinOutTimer = 0.42;
+              drivingCar.angVel += (Math.random() > 0.5 ? 1 : -1) * 2.2;
+              heistAudio.playTireBlowout(soundRef.current);
+              spawnParticles(drivingCar.x, 0.3, drivingCar.z, 14, 0xf97316, 9, 0.32);
+              setCallout('SPIKE STRIP! TIRES BLOWN (3.5s)!', 'danger');
+            }
+            if (Math.abs(localX) < 3.5 && Math.abs(localZ) < 1.35 && Math.abs(drivingCar.speed) > 9) {
+              rb.hp = 0;
+              drivingCar.hp -= 12;
+              sim.shake = Math.min(0.85, sim.shake + 0.25);
+            }
+          }
         }
 
         // --- Pickups Collection ---

@@ -256,5 +256,148 @@ service cloud.firestore {
         && resource.data.status == 'open'
         && resource.data.hostUid == request.auth.uid;
     }
+
+    function isValidPoolGame(data) {
+      return data.keys().hasAll([
+          'id', 'status', 'visibility', 'mode', 'hostUid', 'hostName',
+          'guestUid', 'guestName', 'hostPlayer', 'p1Uid', 'p2Uid',
+          'turn', 'shotCount', 'p1Group', 'p2Group', 'ballInHand',
+          'balls', 'lastStatusText', 'winner', 'endReason', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'status', 'visibility', 'mode', 'hostUid', 'hostName',
+          'guestUid', 'guestName', 'hostPlayer', 'p1Uid', 'p2Uid',
+          'turn', 'shotCount', 'p1Group', 'p2Group', 'ballInHand',
+          'balls', 'lastStatusText', 'winner', 'endReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.status in ['open', 'active', 'finished', 'aborted']
+        && data.visibility in ['public', 'link']
+        && data.mode in ['8-ball', '9-ball']
+        && isValidUid(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40
+        && data.guestUid is string && data.guestUid.size() <= 128
+        && data.guestName is string && data.guestName.size() <= 40
+        && data.hostPlayer in [1, 2]
+        && data.p1Uid is string && data.p1Uid.size() <= 128
+        && data.p2Uid is string && data.p2Uid.size() <= 128
+        && data.turn in [1, 2]
+        && data.shotCount is int && data.shotCount >= 0 && data.shotCount <= 1000
+        && data.p1Group in ['solid', 'stripe', '']
+        && data.p2Group in ['solid', 'stripe', '']
+        && data.ballInHand is bool
+        && data.balls is list && data.balls.size() <= 16
+        && (data.balls.size() == 0 || (data.balls[0] is string && data.balls[0].size() <= 32))
+        && data.lastStatusText is string && data.lastStatusText.size() <= 140
+        && data.winner in ['', '1', '2']
+        && data.endReason is string && data.endReason.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasImmutablePoolFields() {
+      return incoming().id == existing().id
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName
+        && incoming().hostPlayer == existing().hostPlayer
+        && incoming().visibility == existing().visibility
+        && incoming().mode == existing().mode
+        && incoming().createdAt == existing().createdAt;
+    }
+
+    function isPoolParticipant() {
+      return request.auth.uid == existing().p1Uid || request.auth.uid == existing().p2Uid;
+    }
+
+    function isPoolActiveShooter() {
+      return (existing().turn == 1 && request.auth.uid == existing().p1Uid)
+        || (existing().turn == 2 && request.auth.uid == existing().p2Uid);
+    }
+
+    function isPoolJoinAction() {
+      return existing().status == 'open'
+        && existing().guestUid == ''
+        && request.auth.uid != existing().hostUid
+        && incoming().status == 'active'
+        && incoming().guestUid == request.auth.uid
+        && incoming().guestName.size() >= 1
+        && incoming().p1Uid == (existing().hostPlayer == 1 ? existing().hostUid : request.auth.uid)
+        && incoming().p2Uid == (existing().hostPlayer == 2 ? existing().hostUid : request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'guestUid', 'guestName', 'p1Uid', 'p2Uid', 'status', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isPoolShotAction() {
+      return existing().status == 'active'
+        && isPoolActiveShooter()
+        && incoming().shotCount == existing().shotCount + 1
+        && (
+          (incoming().status == 'active' && incoming().winner == '' && incoming().endReason == '')
+          || (incoming().status == 'finished' && incoming().winner in ['1', '2'] && incoming().endReason.size() >= 1)
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'turn', 'shotCount', 'p1Group', 'p2Group', 'ballInHand',
+          'balls', 'lastStatusText', 'status', 'winner', 'endReason', 'updatedAt'
+        ]);
+    }
+
+    function isPoolFinishAction() {
+      return existing().status == 'active'
+        && isPoolParticipant()
+        && incoming().status == 'finished'
+        && incoming().winner in ['1', '2']
+        && incoming().endReason.size() >= 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'winner', 'endReason', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    match /poolGames/{gameId} {
+      allow get: if isAuthorizedPlayer()
+        && isValidId(gameId)
+        && (
+          resource.data.status == 'open'
+          || resource.data.visibility == 'public'
+          || resource.data.hostUid == request.auth.uid
+          || resource.data.guestUid == request.auth.uid
+        );
+
+      allow list: if isAuthorizedPlayer()
+        && (
+          (resource.data.visibility == 'public' && resource.data.status == 'open')
+          || resource.data.hostUid == request.auth.uid
+          || resource.data.guestUid == request.auth.uid
+        );
+
+      allow create: if isAuthorizedPlayer()
+        && isValidId(gameId)
+        && isValidPoolGame(incoming())
+        && incoming().id == gameId
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == ''
+        && incoming().guestName == ''
+        && incoming().status == 'open'
+        && incoming().shotCount == 0
+        && incoming().winner == ''
+        && incoming().endReason == ''
+        && incoming().p1Uid == (incoming().hostPlayer == 1 ? request.auth.uid : '')
+        && incoming().p2Uid == (incoming().hostPlayer == 2 ? request.auth.uid : '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAuthorizedPlayer()
+        && isValidId(gameId)
+        && isValidPoolGame(incoming())
+        && !(existing().status in ['finished', 'aborted'])
+        && hasImmutablePoolFields()
+        && incoming().updatedAt == request.time
+        && (isPoolJoinAction() || isPoolShotAction() || isPoolFinishAction());
+
+      allow delete: if isAuthorizedPlayer()
+        && isValidId(gameId)
+        && resource.data.status == 'open'
+        && resource.data.hostUid == request.auth.uid;
+    }
   }
 }

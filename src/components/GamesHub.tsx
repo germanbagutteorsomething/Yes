@@ -7,6 +7,7 @@ import {
   Crosshair,
   Crown,
   Flame,
+  Gauge,
   Lock,
   Mountain,
   Play,
@@ -16,9 +17,11 @@ import {
   Unlock,
 } from 'lucide-react';
 import chessHubCover from '../assets/images/chess_hub_cover_1795596698719.jpg';
+import driftHubCover from '../assets/images/drift_hub_cover_1796031487396.jpg';
 import heistHubCover from '../assets/images/heist_hub_cover_1795769785788.jpg';
 import poolHubCover from '../assets/images/pool_hub_cover_1795612322722.jpg';
 import skiHubCover from '../assets/images/ski_hub_cover_1795596698560.jpg';
+import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
 import { ARCADE_UNLOCKABLES, type StoredArcadeState } from '../types/arcade';
 import type { AppView } from '../types/chess';
@@ -35,6 +38,7 @@ import {
   loadCompletedEndgames,
   loadDefeatedBots,
   loadDefeatedLevels,
+  loadDriftProgress,
   loadHeistProgress,
   loadPuzzleState,
   loadSavedMatches,
@@ -46,6 +50,7 @@ interface GamesHubProps {
   onSelectSki: (mapId?: SkiMapId) => void;
   onSelectPool: () => void;
   onSelectHeist: () => void;
+  onSelectDrift: () => void;
 }
 
 export const GamesHub: React.FC<GamesHubProps> = ({
@@ -53,11 +58,13 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectSki,
   onSelectPool,
   onSelectHeist,
+  onSelectDrift,
 }) => {
   const [chessImgError, setChessImgError] = useState(false);
   const [skiImgError, setSkiImgError] = useState(false);
   const [poolImgError, setPoolImgError] = useState(false);
   const [heistImgError, setHeistImgError] = useState(false);
+  const [driftImgError, setDriftImgError] = useState(false);
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
 
@@ -71,7 +78,18 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const levels = loadDefeatedLevels();
     const ski = loadSkiProgress();
     const heist = loadHeistProgress();
+    const drift = loadDriftProgress();
     const chessElo = loadChessElo();
+
+    let bestDriftScore = 0;
+    let totalDriftRuns = 0;
+    for (const tr of DRIFT_TRACKS) {
+      const rec = drift.records[tr.id];
+      if (rec) {
+        if (rec.bestDriftScore > bestDriftScore) bestDriftScore = rec.bestDriftScore;
+        totalDriftRuns += rec.runsCompleted;
+      }
+    }
 
     let bestSkiScore = 0;
     let totalSkiScore = 0;
@@ -98,6 +116,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       skiMedalsEarned,
       skiRecords: ski.records,
       heist,
+      bestDriftScore,
+      totalDriftRuns,
       chessElo,
     };
   }, []);
@@ -121,16 +141,16 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
             <span>SquareEight Arcade</span>
             <span aria-hidden="true">·</span>
-            <span>4 Games</span>
+            <span>5 Games</span>
             <span aria-hidden="true">·</span>
-            <span>Offline Ready</span>
+            <span>Offline & Online Ready</span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
             Choose a Game to Play
           </h1>
           <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
-            Compete in Stockfish Chess, carve five 3D Cork7 Ski runs, break the rack in 8-Ball
-            Pool, or outrun 5-Star Metro PD chases in Metro Heist 3D.
+            Compete in Stockfish Chess with Opening Coach, carve 3D Cork7 Ski runs, play Pool 2.0
+            (8-Ball, 9-Ball & Online), pull Metro Heist 2.0 contracts, or race Apex Drift 3D.
           </p>
         </div>
 
@@ -147,8 +167,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         </div>
       </section>
 
-      {/* Four Equal Showcase Cards */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-4 items-stretch">
+      {/* Five Showcase Cards */}
+      <section className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 items-stretch">
         {/* Card 1: SquareEight Chess */}
         <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden">
           <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
@@ -322,18 +342,18 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                <span>Billiards</span>
+                <span>8-Ball & 9-Ball</span>
                 <span aria-hidden="true">·</span>
-                <span>vs Pool Bot</span>
+                <span>Trick Shots</span>
                 <span aria-hidden="true">·</span>
-                <span>2-Player Local</span>
+                <span>Online</span>
               </div>
               <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
-                SquareEight 8-Ball Pool
+                Pool 2.0 Billiards
               </h2>
               <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                Crisp physics 8-Ball billiards with aim ghost-ball preview, Ball-in-Hand foul
-                placement, touch pull-back cue strip, and unlockable cues.
+                8-Ball, 9-Ball diamond, 5 Trick Shot challenges, interactive Topspin/Backspin cue
+                English, and real-time online tables.
               </p>
             </div>
 
@@ -359,7 +379,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
               >
                 <CircleDot className="w-4 h-4" aria-hidden="true" />
-                <span>Play 8-Ball Pool</span>
+                <span>Play Pool 2.0</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
@@ -425,6 +445,71 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               >
                 <Crosshair className="w-4 h-4" aria-hidden="true" />
                 <span>Play Metro Heist</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </article>
+
+        {/* Card 5: Apex Drift 3D */}
+        <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden md:col-span-2 lg:col-span-1">
+          <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
+            {!driftImgError ? (
+              <img
+                src={driftHubCover}
+                alt="Emerald GT coupe drifting through a sunset coastal hairpin with tire smoke and neon apex lights"
+                referrerPolicy="no-referrer"
+                onError={() => setDriftImgError(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-sky-950 via-stone-900 to-stone-950 text-sky-300">
+                <Gauge className="w-12 h-12 opacity-70" aria-hidden="true" />
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                <span>3D Racing</span>
+                <span aria-hidden="true">·</span>
+                <span>{DRIFT_TRACKS.length} Circuits</span>
+                <span aria-hidden="true">·</span>
+                <span>Ghost + Nitro</span>
+              </div>
+              <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
+                Apex Drift 3D
+              </h2>
+              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                High-speed 3-lap circuit drift racing with slip-angle combo multipliers, nitro boost
+                pads, 4 coupe liveries, and Personal Best ghost replays.
+              </p>
+            </div>
+
+            <div className="space-y-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
+              <div className="grid grid-cols-2 gap-1.5 text-center">
+                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
+                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Best Drift</div>
+                  <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                    {summary.bestDriftScore > 0 ? summary.bestDriftScore.toLocaleString() : '—'}
+                  </div>
+                </div>
+                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
+                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Races Done</div>
+                  <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    {summary.totalDriftRuns}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onSelectDrift}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-sky-700 transition-colors whitespace-nowrap"
+              >
+                <Gauge className="w-4 h-4" aria-hidden="true" />
+                <span>Race Apex Drift</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>

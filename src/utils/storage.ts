@@ -7,7 +7,19 @@ import type {
   StoredChessElo,
 } from '../types/chess';
 import type { SkiGhostSample, SkiMapId, StoredSkiProgress } from '../types/ski';
-import type { StoredHeistProgress } from '../types/heist';
+import {
+  HEIST_CAR_UNLOCK_COSTS,
+  HEIST_UPGRADE_COSTS,
+  HEIST_UPGRADE_MAX_LEVEL,
+  type HeistVehicleId,
+  type StoredHeistProgress,
+} from '../types/heist';
+import type {
+  DriftGhostSample,
+  DriftLiveryId,
+  DriftTrackId,
+  StoredDriftProgress,
+} from '../types/drift';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -277,6 +289,14 @@ const HEIST_PROGRESS_KEY = 'squareeight_heist_progress_v1';
 
 export function loadHeistProgress(): StoredHeistProgress {
   const raw = safeReadJson<Partial<StoredHeistProgress>>(HEIST_PROGRESS_KEY, {});
+  const upgrades = raw.upgrades;
+  const starterCar: HeistVehicleId =
+    upgrades?.starterCar === 'muscle' || upgrades?.starterCar === 'armored'
+      ? upgrades.starterCar
+      : 'coupe';
+  const unlockedStarterCars: HeistVehicleId[] = Array.isArray(raw.unlockedStarterCars)
+    ? Array.from(new Set<HeistVehicleId>(['coupe', ...raw.unlockedStarterCars]))
+    : ['coupe'];
   return {
     bestScore: raw.bestScore ?? 0,
     bestCash: raw.bestCash ?? 0,
@@ -284,6 +304,14 @@ export function loadHeistProgress(): StoredHeistProgress {
     bestHeists: raw.bestHeists ?? 0,
     bestCopsDown: raw.bestCopsDown ?? 0,
     runsPlayed: raw.runsPlayed ?? 0,
+    walletCash: typeof raw.walletCash === 'number' && Number.isFinite(raw.walletCash) ? raw.walletCash : 0,
+    unlockedStarterCars,
+    upgrades: {
+      engineLevel: Math.max(0, Math.min(HEIST_UPGRADE_MAX_LEVEL, upgrades?.engineLevel ?? 0)),
+      armorLevel: Math.max(0, Math.min(HEIST_UPGRADE_MAX_LEVEL, upgrades?.armorLevel ?? 0)),
+      handlingLevel: Math.max(0, Math.min(HEIST_UPGRADE_MAX_LEVEL, upgrades?.handlingLevel ?? 0)),
+      starterCar: unlockedStarterCars.includes(starterCar) ? starterCar : 'coupe',
+    },
   };
 }
 
@@ -303,9 +331,64 @@ export function recordHeistRunResult(params: {
     bestHeists: Math.max(prev.bestHeists, params.heistsCompleted),
     bestCopsDown: Math.max(prev.bestCopsDown, params.copsDown),
     runsPlayed: prev.runsPlayed + 1,
+    walletCash: prev.walletCash + Math.max(0, Math.round(params.cash)),
+    unlockedStarterCars: prev.unlockedStarterCars,
+    upgrades: prev.upgrades,
   };
   safeWriteJson(HEIST_PROGRESS_KEY, next);
   return { progress: next, isNewBest };
+}
+
+export function purchaseHeistUpgrade(
+  kind: 'engine' | 'armor' | 'handling'
+): { ok: boolean; progress: StoredHeistProgress; error?: string } {
+  const cur = loadHeistProgress();
+  const levelKey =
+    kind === 'engine' ? 'engineLevel' : kind === 'armor' ? 'armorLevel' : 'handlingLevel';
+  const curLevel = cur.upgrades[levelKey];
+  if (curLevel >= HEIST_UPGRADE_MAX_LEVEL) {
+    return { ok: false, progress: cur, error: 'Already at max level.' };
+  }
+  const cost = HEIST_UPGRADE_COSTS[curLevel];
+  if (cur.walletCash < cost) {
+    return { ok: false, progress: cur, error: `Need $${cost.toLocaleString()} cash.` };
+  }
+  const next: StoredHeistProgress = {
+    ...cur,
+    walletCash: cur.walletCash - cost,
+    upgrades: {
+      ...cur.upgrades,
+      [levelKey]: curLevel + 1,
+    },
+  };
+  safeWriteJson(HEIST_PROGRESS_KEY, next);
+  return { ok: true, progress: next };
+}
+
+export function unlockOrSelectHeistStarterCar(
+  carId: HeistVehicleId
+): { ok: boolean; progress: StoredHeistProgress; error?: string } {
+  const cur = loadHeistProgress();
+  if (cur.unlockedStarterCars.includes(carId)) {
+    const next: StoredHeistProgress = {
+      ...cur,
+      upgrades: { ...cur.upgrades, starterCar: carId },
+    };
+    safeWriteJson(HEIST_PROGRESS_KEY, next);
+    return { ok: true, progress: next };
+  }
+  const cost = HEIST_CAR_UNLOCK_COSTS[carId];
+  if (cur.walletCash < cost) {
+    return { ok: false, progress: cur, error: `Need $${cost.toLocaleString()} cash.` };
+  }
+  const next: StoredHeistProgress = {
+    ...cur,
+    walletCash: cur.walletCash - cost,
+    unlockedStarterCars: [...cur.unlockedStarterCars, carId],
+    upgrades: { ...cur.upgrades, starterCar: carId },
+  };
+  safeWriteJson(HEIST_PROGRESS_KEY, next);
+  return { ok: true, progress: next };
 }
 
 const CHESS_ELO_KEY = 'squareeight_chess_elo_v1';
@@ -377,3 +460,71 @@ export function recordChessEloResult(params: {
     opponentRating: params.opponentRating,
   };
 }
+
+const DRIFT_PROGRESS_KEY = 'squareeight_drift_v1';
+
+export function loadDriftProgress(): StoredDriftProgress {
+  const fallback: StoredDriftProgress = {
+    selectedTrackId: 'coastal-twilight',
+    selectedLiveryId: 'emerald-gt',
+    records: {},
+  };
+  const raw = safeReadJson<Partial<StoredDriftProgress>>(DRIFT_PROGRESS_KEY, fallback);
+  return {
+    selectedTrackId: raw.selectedTrackId ?? 'coastal-twilight',
+    selectedLiveryId: raw.selectedLiveryId ?? 'emerald-gt',
+    records: raw.records && typeof raw.records === 'object' ? raw.records : {},
+  };
+}
+
+export function saveDriftSelection(updates: {
+  selectedTrackId?: DriftTrackId;
+  selectedLiveryId?: DriftLiveryId;
+}): StoredDriftProgress {
+  const cur = loadDriftProgress();
+  const next: StoredDriftProgress = {
+    ...cur,
+    selectedTrackId: updates.selectedTrackId ?? cur.selectedTrackId,
+    selectedLiveryId: updates.selectedLiveryId ?? cur.selectedLiveryId,
+  };
+  safeWriteJson(DRIFT_PROGRESS_KEY, next);
+  return next;
+}
+
+export function recordDriftRunResult(params: {
+  trackId: DriftTrackId;
+  totalRaceMs: number;
+  bestLapMs: number;
+  driftScore: number;
+  ghostSamples: DriftGhostSample[];
+}): {
+  progress: StoredDriftProgress;
+  isNewBestRace: boolean;
+  isNewBestLap: boolean;
+} {
+  const cur = loadDriftProgress();
+  const prev = cur.records[params.trackId];
+  const prevBestRace = prev?.bestRaceMs ?? 0;
+  const prevBestLap = prev?.bestLapMs ?? 0;
+  const isNewBestRace = prevBestRace === 0 || params.totalRaceMs < prevBestRace;
+  const isNewBestLap = prevBestLap === 0 || params.bestLapMs < prevBestLap;
+
+  const next: StoredDriftProgress = {
+    ...cur,
+    records: {
+      ...cur.records,
+      [params.trackId]: {
+        bestRaceMs: isNewBestRace ? params.totalRaceMs : prevBestRace,
+        bestLapMs: isNewBestLap ? params.bestLapMs : prevBestLap,
+        bestDriftScore: Math.max(prev?.bestDriftScore ?? 0, params.driftScore),
+        runsCompleted: (prev?.runsCompleted ?? 0) + 1,
+        bestGhost: isNewBestRace
+          ? params.ghostSamples.slice(0, 600)
+          : (prev?.bestGhost ?? []),
+      },
+    },
+  };
+  safeWriteJson(DRIFT_PROGRESS_KEY, next);
+  return { progress: next, isNewBestRace, isNewBestLap };
+}
+
