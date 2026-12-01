@@ -28,7 +28,6 @@ import {
   createCurbTexture,
   createRoadAsphaltTexture,
   createSkyTexture,
-  createTerrainTexture,
   type DriftCarRig,
 } from './driftModels';
 
@@ -64,8 +63,10 @@ interface RivalState {
   bumpOffset: number;
   padBoost: number;
   x: number;
+  y: number;
   z: number;
   yaw: number;
+  pitch: number;
   speed: number;
   wheelRoll: number;
   isBraking: boolean;
@@ -144,7 +145,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 0.98;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -186,10 +187,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     scene.add(sunDisc);
 
     // Warm/Cool Lighting Rig matched to Biome
-    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 0.92);
+    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 0.78);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(track.sunColor, 2.35);
+    const sun = new THREE.DirectionalLight(track.sunColor, 1.75);
     sun.position.set(track.sunPos[0], track.sunPos[1], track.sunPos[2]);
     sun.castShadow = !isSoftwareGl;
     sun.shadow.mapSize.set(1024, 1024);
@@ -201,25 +202,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     sun.shadow.normalBias = 0.02;
     scene.add(sun);
 
-    // Textured Terrain Ground (island perimeter when track has surrounding ocean/bay water)
-    const terrainTex = createTerrainTexture(track, maxAniso);
-    const groundGeo = track.hasWater
-      ? new THREE.CircleGeometry(246, 64)
-      : new THREE.PlaneGeometry(1400, 1400);
-    const ground = new THREE.Mesh(
-      groundGeo,
-      new THREE.MeshStandardMaterial({
-        map: terrainTex,
-        roughness: 0.92,
-        metalness: 0.04,
-      })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.04;
-    ground.receiveShadow = true;
-    scene.add(ground);
-
-    // Closed-Loop Road Ribbon + Rumble Curbs Geometry
+    // Closed-Loop 3D Road Ribbon + Rumble Curbs Geometry
     const N = pts.length;
     const hw = track.roadHalfWidth;
     const roadPositions: number[] = [];
@@ -236,15 +219,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       const p = pts[i % N];
       const vCoord = i / N;
 
-      roadPositions.push(p.x - p.nx * hw, 0.02, p.z - p.nz * hw);
-      roadPositions.push(p.x + p.nx * hw, 0.02, p.z + p.nz * hw);
+      roadPositions.push(p.x - p.nx * hw, p.y + 0.02, p.z - p.nz * hw);
+      roadPositions.push(p.x + p.nx * hw, p.y + 0.02, p.z + p.nz * hw);
       roadNormals.push(0, 1, 0, 0, 1, 0);
       roadUvs.push(0, vCoord, 1, vCoord);
 
-      curbPositions.push(p.x - p.nx * (hw + 1.45), 0.04, p.z - p.nz * (hw + 1.45));
-      curbPositions.push(p.x - p.nx * hw, 0.04, p.z - p.nz * hw);
-      curbPositions.push(p.x + p.nx * hw, 0.04, p.z + p.nz * hw);
-      curbPositions.push(p.x + p.nx * (hw + 1.45), 0.04, p.z + p.nz * (hw + 1.45));
+      curbPositions.push(p.x - p.nx * (hw + 1.45), p.y + 0.04, p.z - p.nz * (hw + 1.45));
+      curbPositions.push(p.x - p.nx * hw, p.y + 0.04, p.z - p.nz * hw);
+      curbPositions.push(p.x + p.nx * hw, p.y + 0.04, p.z + p.nz * hw);
+      curbPositions.push(p.x + p.nx * (hw + 1.45), p.y + 0.04, p.z + p.nz * (hw + 1.45));
       curbNormals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
       curbUvs.push(0, vCoord, 1, vCoord, 0, vCoord, 1, vCoord);
 
@@ -381,12 +364,12 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     }
     sparkInst.instanceMatrix.needsUpdate = true;
 
-    const spawnSmoke = (x: number, z: number, vx: number, vz: number) => {
+    const spawnSmoke = (x: number, y: number, z: number, vx: number, vz: number) => {
       const s = smokePool[smokeCursor];
       smokeCursor = (smokeCursor + 1) % SMOKE_COUNT;
       s.active = true;
       s.x = x + (Math.random() - 0.5) * 0.35;
-      s.y = 0.25;
+      s.y = y + 0.25;
       s.z = z + (Math.random() - 0.5) * 0.35;
       s.vx = vx * 0.12 + (Math.random() - 0.5) * 2.2;
       s.vy = 1.6 + Math.random() * 1.4;
@@ -396,12 +379,12 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       s.scale = 0.55 + Math.random() * 0.45;
     };
 
-    const spawnSpark = (x: number, z: number, vx: number, vz: number) => {
+    const spawnSpark = (x: number, y: number, z: number, vx: number, vz: number) => {
       const s = sparkPool[sparkCursor];
       sparkCursor = (sparkCursor + 1) % SPARK_COUNT;
       s.active = true;
       s.x = x;
-      s.y = 0.22;
+      s.y = y + 0.22;
       s.z = z;
       s.vx = -vx * 0.22 + (Math.random() - 0.5) * 7;
       s.vy = 2.4 + Math.random() * 2.8;
@@ -430,9 +413,11 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       const pt = pts[idx];
       const preferredOffset = rIdx % 2 === 0 ? 3.0 : -3.0;
       const x = pt.x + pt.nx * preferredOffset;
+      const y = pt.y;
       const z = pt.z + pt.nz * preferredOffset;
       const yaw = Math.atan2(pt.tx, pt.tz);
-      rig.root.position.set(x, 0, z);
+      rig.root.position.set(x, y, z);
+      rig.root.rotation.order = 'YXZ';
       rig.root.rotation.y = yaw;
       scene.add(rig.root);
       return {
@@ -440,14 +425,16 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         color: rl.accentHex,
         t: startT,
         lap: 1,
-        baseSpeed: [56.2, 53.0, 49.6][rIdx] ?? 52,
+        baseSpeed: [58.5, 55.5, 52.5][rIdx] ?? 55,
         preferredOffset,
         currentLane: preferredOffset,
         bumpOffset: 0,
         padBoost: 0,
         x,
+        y,
         z,
         yaw,
+        pitch: 0,
         speed: 0,
         wheelRoll: 0,
         isBraking: false,
@@ -461,9 +448,9 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       composer.addPass(new RenderPass(scene, camera));
       const bloom = new UnrealBloomPass(
         new THREE.Vector2(container.clientWidth || 800, container.clientHeight || 480),
-        0.34,
-        0.52,
-        0.86
+        0.12,
+        0.28,
+        1.08
       );
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
@@ -476,10 +463,12 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     // Physics & Race State
     const sim = {
       x: p0.x - p0.tx * 7.5 - p0.nx * 2.8,
+      y: p0.y,
       z: p0.z - p0.tz * 7.5 - p0.nz * 2.8,
       vx: 0,
       vz: 0,
       yaw: startYaw,
+      slopePitch: 0,
       steerAngle: 0,
       wheelRoll: 0,
       bodyRoll: 0,
@@ -523,14 +512,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       sim.calloutCooldown = 1.65;
     };
 
-    playerCar.root.position.set(sim.x, 0, sim.z);
+    playerCar.root.position.set(sim.x, sim.y, sim.z);
+    playerCar.root.rotation.order = 'YXZ';
     playerCar.root.rotation.y = sim.yaw;
     camera.position.set(
       sim.x - Math.sin(sim.yaw) * 10.5,
-      4.2,
+      sim.y + 4.2,
       sim.z - Math.cos(sim.yaw) * 10.5
     );
-    camera.lookAt(sim.x, 1.1, sim.z);
+    camera.lookAt(sim.x, sim.y + 1.1, sim.z);
 
     let disposed = false;
     let frameId = 0;
@@ -573,7 +563,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
       const curPhase = phaseRef.current;
 
-      // Animate spinning Nitro Pickups & Boost Pads
+      // Animate spinning Nitro Pickups, Boost Pads & Wind Turbines
       for (let i = 0; i < world.nitroCellMeshes.length; i++) {
         const cell = world.nitroCellMeshes[i];
         if (cell.cooldown > 0) {
@@ -583,23 +573,27 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         if (cell.group.visible) {
           cell.group.rotation.y += dt * 2.4;
           cell.core.rotation.x += dt * 2.0;
-          cell.group.position.y = 1.15 + Math.sin(now * 0.004 + i) * 0.18;
+          cell.core.position.y = Math.sin(now * 0.004 + i) * 0.16;
         }
       }
       for (let i = 0; i < world.boostPadPoints.length; i++) {
-        world.boostPadPoints[i].mat.emissiveIntensity = 1.15 + Math.sin(now * 0.008 + i) * 0.45;
+        world.boostPadPoints[i].mat.emissiveIntensity = 0.78 + Math.sin(now * 0.008 + i) * 0.22;
+      }
+      for (let i = 0; i < world.turbines.length; i++) {
+        world.turbines[i].rotation.z -= dt * 1.4;
       }
 
       if (curPhase === 'ready') {
+        playerCar.canopyMesh.visible = true;
         camera.up.set(0, 1, 0);
         const orbitAngle = now * 0.00035;
         _camDesired.set(
           sim.x + Math.sin(orbitAngle) * 9.8,
-          3.3,
+          sim.y + 3.3,
           sim.z + Math.cos(orbitAngle) * 9.8
         );
         camera.position.lerp(_camDesired, 1 - Math.exp(-4 * dt));
-        camera.lookAt(sim.x, 0.95, sim.z);
+        camera.lookAt(sim.x, sim.y + 0.95, sim.z);
         driftAudio.updateTelemetry(soundRef.current, false, 0, 0);
       } else if (curPhase === 'running' && !sim.finished) {
         if (sim.countdownRemaining > 0) {
@@ -625,10 +619,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           if (curCountdownSec > 0) {
             const litCount = curCountdownSec === 3 ? 2 : curCountdownSec === 2 ? 4 : 5;
             sm.emissive.setHex(0xef4444);
-            sm.emissiveIntensity = i < litCount ? 2.4 : 0.15;
+            sm.emissiveIntensity = i < litCount ? 1.25 : 0.15;
           } else if (sim.goFlashTimer > 0) {
             sm.emissive.setHex(0x10b981);
-            sm.emissiveIntensity = 2.6;
+            sm.emissiveIntensity = 1.3;
           } else {
             sm.emissiveIntensity = 0.12;
           }
@@ -655,15 +649,8 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           Math.abs(inp.steerAxis) > 0.02
             ? Math.max(-1, Math.min(1, inp.steerAxis))
             : digitalSteer;
-        const targetSteer = steerInput * (inp.handbrake ? 0.58 : 0.44);
-        sim.steerAngle = THREE.MathUtils.damp(sim.steerAngle, targetSteer, 12, dt);
-
-        const usingNitro = raceLive && inp.nitro && sim.nitro > 2 && totalSpeed > 4;
-        if (usingNitro) {
-          sim.nitro = Math.max(0, sim.nitro - 27 * dt);
-        } else {
-          sim.nitro = Math.min(100, sim.nitro + (sim.isDrifting ? 19 : 6.5) * dt);
-        }
+        const targetSteer = steerInput * (inp.handbrake ? 0.56 : 0.42);
+        sim.steerAngle = THREE.MathUtils.damp(sim.steerAngle, targetSteer, 13, dt);
 
         if (sim.padBoostTimer > 0) {
           sim.padBoostTimer = Math.max(0, sim.padBoostTimer - dt);
@@ -688,29 +675,42 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           sim.draftCalloutCooldown = 4.0;
         }
         sim.isDrafting = draftingNow;
+        if (draftingNow && raceLive) {
+          sim.bankedDriftScore += Math.round(45 * dt);
+        }
+
+        const usingNitro = raceLive && inp.nitro && sim.nitro > 2 && totalSpeed > 4;
+        if (usingNitro) {
+          sim.nitro = Math.max(0, sim.nitro - 25 * dt);
+        } else {
+          sim.nitro = Math.min(100, sim.nitro + (draftingNow ? 21 : 9) * dt);
+        }
 
         const boostMult =
-          usingNitro || sim.padBoostTimer > 0 ? 1.38 : draftingNow ? 1.14 : 1.0;
+          usingNitro || sim.padBoostTimer > 0 ? 1.32 : draftingNow ? 1.14 : 1.0;
+        const maxSpd = 72 * boostMult;
 
         if (raceLive) {
           if (inp.throttle) {
-            const accel = 45 * boostMult;
+            // Progressive GT3 torque curve: smooth, controllable launch tapering gently near Vmax
+            const speedFrac = Math.min(1, Math.max(0, fwdSpeed) / maxSpd);
+            const accel = 28 * (1.15 - 0.45 * speedFrac) * boostMult;
             sim.vx += fx * accel * dt;
             sim.vz += fz * accel * dt;
           }
           if (inp.brake) {
             if (fwdSpeed > 2.5) {
-              sim.vx -= fx * 50 * dt;
-              sim.vz -= fz * 50 * dt;
+              sim.vx -= fx * 54 * dt;
+              sim.vz -= fz * 54 * dt;
             } else {
-              sim.vx -= fx * 22 * dt;
-              sim.vz -= fz * 22 * dt;
+              sim.vx -= fx * 20 * dt;
+              sim.vz -= fz * 20 * dt;
             }
           }
 
-          const speedFactor = Math.min(1, totalSpeed / 11);
+          const speedFactor = Math.min(1, totalSpeed / 10);
           const sign = fwdSpeed >= -0.5 ? 1 : -1;
-          const turnRate = (inp.handbrake ? 2.9 : 2.2) * steerInput * speedFactor * sign;
+          const turnRate = (inp.handbrake ? 2.85 : 2.35) * steerInput * speedFactor * sign;
           sim.yaw += turnRate * dt;
 
           const newFx = Math.sin(sim.yaw);
@@ -720,15 +720,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
           const fComp = sim.vx * newFx + sim.vz * newFz;
           const lComp = sim.vx * newRx + sim.vz * newRz;
-          const latGrip = inp.handbrake ? 2.35 : Math.abs(lComp) > 7 ? 3.7 : 7.6;
+          // High-grip GT circuit cornering by default; hold handbrake for tight-hairpin slide
+          const latGrip = inp.handbrake ? 3.1 : 10.8;
           const dampedLat = lComp * Math.exp(-latGrip * dt);
 
-          const maxSpd = 67 * boostMult;
           const clampedFwd = Math.max(-22, Math.min(maxSpd, fComp));
           sim.vx = newFx * clampedFwd + newRx * dampedLat;
           sim.vz = newFz * clampedFwd + newRz * dampedLat;
 
-          const drag = Math.exp(-0.4 * dt);
+          const drag = Math.exp(-0.34 * dt);
           sim.vx *= drag;
           sim.vz *= drag;
         }
@@ -736,12 +736,24 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         sim.x += sim.vx * dt;
         sim.z += sim.vz * dt;
 
-        // Track Projection & Guardrail Collision
+        // Track Projection, 3D Elevation Follow & Guardrail Collision
         const proj = projectOntoTrack(pts, sim.x, sim.z);
         const curT = proj.closestIndex / N;
         const playerLateralOffset =
           (sim.x - proj.point.x) * proj.point.nx + (sim.z - proj.point.z) * proj.point.nz;
         const offTrack = proj.dist > hw + 0.6;
+        const targetGroundY = offTrack
+          ? world.sampleTerrainHeight(sim.x, sim.z) + 0.06
+          : proj.point.y;
+        sim.y = THREE.MathUtils.damp(sim.y, targetGroundY, 16, dt);
+
+        const carFacingSlope =
+          (fx * proj.point.tx + fz * proj.point.tz) * proj.point.ty;
+        const targetSlopePitch = offTrack
+          ? 0
+          : -Math.asin(THREE.MathUtils.clamp(carFacingSlope, -0.35, 0.35));
+        sim.slopePitch = THREE.MathUtils.damp(sim.slopePitch, targetSlopePitch, 10, dt);
+
         if (proj.dist > hw + 1.95) {
           const dx = sim.x - proj.point.x;
           const dz = sim.z - proj.point.z;
@@ -757,8 +769,8 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             sim.vx *= 0.75;
             sim.vz *= 0.75;
             if (vn > 7) {
-              spawnSpark(sim.x, sim.z, sim.vx, sim.vz);
-              spawnSpark(sim.x, sim.z, sim.vx, sim.vz);
+              spawnSpark(sim.x, sim.y, sim.z, sim.vx, sim.vz);
+              spawnSpark(sim.x, sim.y, sim.z, sim.vx, sim.vz);
             }
             if (vn > 11) {
               driftAudio.playCrash(soundRef.current);
@@ -857,7 +869,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
             const targetSpd = rv.baseSpeed * cornerFactor * rubberBand * overtakeBoost * padMult;
             rv.isBraking = targetSpd < rv.speed - 2.2;
-            rv.speed = THREE.MathUtils.damp(rv.speed, targetSpd, rv.isBraking ? 4.8 : 2.8, dt);
+            rv.speed = THREE.MathUtils.damp(rv.speed, targetSpd, rv.isBraking ? 4.5 : 1.4, dt);
 
             rv.t += (rv.speed * dt) / totalLength;
             if (rv.t >= 1) {
@@ -873,17 +885,26 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             const pt1 = pts[i1];
 
             const px = pt0.x + (pt1.x - pt0.x) * alpha;
+            const py = pt0.y + (pt1.y - pt0.y) * alpha;
             const pz = pt0.z + (pt1.z - pt0.z) * alpha;
             const pnx = pt0.nx + (pt1.nx - pt0.nx) * alpha;
             const pnz = pt0.nz + (pt1.nz - pt0.nz) * alpha;
             const ptx = pt0.tx + (pt1.tx - pt0.tx) * alpha;
+            const pty = pt0.ty + (pt1.ty - pt0.ty) * alpha;
             const ptz = pt0.tz + (pt1.tz - pt0.tz) * alpha;
 
             rv.x = px + pnx * rv.currentLane;
+            rv.y = py;
             rv.z = pz + pnz * rv.currentLane;
+            rv.pitch = THREE.MathUtils.damp(
+              rv.pitch,
+              -Math.asin(THREE.MathUtils.clamp(pty, -0.35, 0.35)),
+              10,
+              dt
+            );
 
-            // Add realistic drift slip yaw through sharp corners
-            const driftSlip = nearSharp > 0.025 ? Math.sign(nearCross) * Math.min(0.28, nearSharp * 2.2) : 0;
+            // Crisp GT cornering attitude with slight load transfer on tight hairpins
+            const driftSlip = nearSharp > 0.045 ? Math.sign(nearCross) * Math.min(0.1, nearSharp * 0.9) : 0;
             const targetYaw = Math.atan2(ptx, ptz) + driftSlip;
             let yawDiff = targetYaw - rv.yaw;
             while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
@@ -899,7 +920,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
               8,
               dt
             );
-            rv.rig.brakeMat.emissiveIntensity = rv.isBraking ? 2.6 : 0.45;
+            rv.rig.brakeMat.emissiveIntensity = rv.isBraking ? 1.05 : 0.32;
             const flameOn = rv.padBoost > 0 || (nearSharp < 0.015 && rv.speed > 46);
             for (const fl of rv.rig.flames) {
               fl.visible = flameOn;
@@ -924,13 +945,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
               sim.vz -= 1.45 * vn * nz;
               if (Math.abs(vn) > 4.5) {
                 driftAudio.playCrash(soundRef.current);
-                spawnSpark((sim.x + rv.x) * 0.5, (sim.z + rv.z) * 0.5, sim.vx, sim.vz);
+                spawnSpark((sim.x + rv.x) * 0.5, (sim.y + rv.y) * 0.5, (sim.z + rv.z) * 0.5, sim.vx, sim.vz);
               }
             }
           }
 
-          rv.rig.root.position.set(rv.x, 0, rv.z);
+          rv.rig.root.position.set(rv.x, rv.y, rv.z);
+          rv.rig.root.rotation.order = 'YXZ';
           rv.rig.root.rotation.y = rv.yaw;
+          rv.rig.root.rotation.x = rv.pitch;
 
           const rivalProgress = (rv.lap - 1) + rv.t;
           if (rivalProgress > playerProgress) aheadRivals += 1;
@@ -965,32 +988,34 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           }
         }
 
-        // Apex Drift Zones Check (2x Drift Scoring!)
+        // Corner Apex Racing Zones Check (Clean Apex = +10% Nitro & Race Points!)
         let insideApex = false;
         for (const az of world.apexZonePoints) {
           const dZone = Math.hypot(sim.x - az.x, sim.z - az.z);
           if (dZone < 13.5) {
             insideApex = true;
-            az.mat.emissiveIntensity = 1.7 + Math.sin(now * 0.012) * 0.4;
+            az.mat.emissiveIntensity = 0.95 + Math.sin(now * 0.012) * 0.15;
           } else {
-            az.mat.emissiveIntensity = 0.75;
+            az.mat.emissiveIntensity = 0.55;
           }
         }
         sim.inApexZone = insideApex;
+        if (raceLive && insideApex && !offTrack && totalSpeed > 18 && sim.apexCalloutCooldown <= 0) {
+          sim.nitro = Math.min(100, sim.nitro + 10);
+          sim.bankedDriftScore += 150;
+          triggerCallout('PERFECT APEX · +10% NITRO', 'apex');
+          driftAudio.playApex(soundRef.current);
+          sim.apexCalloutCooldown = 2.8;
+        }
 
-        // Drift Combo Scoring + Tire Smoke, Sparks & Asphalt Skidmarks
-        const slipRatio = totalSpeed > 13 ? Math.abs(latSpeed) / totalSpeed : 0;
-        if (raceLive && slipRatio > 0.22 && !offTrack) {
-          if (insideApex && sim.apexCalloutCooldown <= 0) {
-            triggerCallout('APEX ZONE ×2 DRIFT!', 'apex');
-            driftAudio.playApex(soundRef.current);
-            sim.apexCalloutCooldown = 2.6;
-          }
+        // Optional Handbrake Slide Style Bonus + Tire Smoke & Asphalt Skidmarks
+        const slipRatio = totalSpeed > 15 ? Math.abs(latSpeed) / totalSpeed : 0;
+        if (raceLive && slipRatio > 0.26 && !offTrack) {
           sim.isDrifting = true;
           sim.driftDuration += dt;
           sim.driftMultiplier = Math.min(5, 1 + Math.floor(sim.driftDuration / 1.3));
           const zoneBonus = insideApex ? 2 : 1;
-          sim.activeDriftPts += Math.round(totalSpeed * slipRatio * 45 * zoneBonus * dt);
+          sim.activeDriftPts += Math.round(totalSpeed * slipRatio * 42 * zoneBonus * dt);
 
           const rearX = sim.x - fx * 1.42;
           const rearZ = sim.z - fz * 1.42;
@@ -999,12 +1024,12 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           const rwx = rearX + rx * 1.02;
           const rwz = rearZ + rz * 1.02;
 
-          if (Math.random() < (isSoftwareGl ? 0.45 : 0.9)) {
-            spawnSmoke(lx, lz, sim.vx, sim.vz);
-            spawnSmoke(rwx, rwz, sim.vx, sim.vz);
+          if (Math.random() < (isSoftwareGl ? 0.45 : 0.85)) {
+            spawnSmoke(lx, sim.y, lz, sim.vx, sim.vz);
+            spawnSmoke(rwx, sim.y, rwz, sim.vx, sim.vz);
           }
-          if (sim.driftMultiplier >= 2 && Math.random() < 0.45) {
-            spawnSpark(Math.random() > 0.5 ? lx : rwx, Math.random() > 0.5 ? lz : rwz, sim.vx, sim.vz);
+          if (sim.driftMultiplier >= 2 && Math.random() < 0.4) {
+            spawnSpark(Math.random() > 0.5 ? lx : rwx, sim.y, Math.random() > 0.5 ? lz : rwz, sim.vx, sim.vz);
           }
 
           skidAccum += totalSpeed * dt;
@@ -1015,7 +1040,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
               [lx, lz],
               [rwx, rwz],
             ]) {
-              _dummy.position.set(sx, 0.032, sz);
+              _dummy.position.set(sx, sim.y + 0.032, sz);
               _dummy.rotation.set(0, slipYaw, 0);
               _dummy.scale.set(1, 1, 1);
               _dummy.updateMatrix();
@@ -1144,12 +1169,14 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         const rpmRatio = Math.min(1, ((speedKmh % 38) / 38) * 0.72 + (inp.throttle ? 0.28 : 0.08));
 
         const curbRumbleY = offTrack && totalSpeed > 8 ? Math.sin(now * 0.08) * 0.025 : 0;
-        playerCar.root.position.set(sim.x, curbRumbleY, sim.z);
+        playerCar.root.position.set(sim.x, sim.y + curbRumbleY, sim.z);
+        playerCar.root.rotation.order = 'YXZ';
         playerCar.root.rotation.y = sim.yaw;
+        playerCar.root.rotation.x = sim.slopePitch;
         sim.bodyRoll = THREE.MathUtils.damp(sim.bodyRoll, -latSpeed * 0.0085, 9, dt);
         sim.bodyPitch = THREE.MathUtils.damp(
           sim.bodyPitch,
-          inp.brake ? 0.045 : inp.throttle ? -0.028 : 0,
+          inp.brake ? 0.04 : inp.throttle ? -0.022 : 0,
           9,
           dt
         );
@@ -1161,14 +1188,14 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         }
         for (let i = 0; i < playerCar.shiftLightMats.length; i++) {
           const threshold = 0.35 + i * 0.14;
-          playerCar.shiftLightMats[i].emissiveIntensity = rpmRatio >= threshold ? 2.4 : 0.12;
+          playerCar.shiftLightMats[i].emissiveIntensity = rpmRatio >= threshold ? 0.85 : 0.1;
         }
 
         for (const p of playerCar.frontSteerPivots) p.rotation.y = sim.steerAngle;
         sim.wheelRoll += fwdSpeed * dt * 2.5;
         for (const w of playerCar.wheels) w.rotation.x = sim.wheelRoll;
 
-        playerCar.brakeMat.emissiveIntensity = inp.brake ? 2.6 : 0.48;
+        playerCar.brakeMat.emissiveIntensity = inp.brake ? 1.05 : 0.32;
         const showFlame = usingNitro || sim.padBoostTimer > 0;
         for (const fl of playerCar.flames) {
           fl.visible = showFlame;
@@ -1189,22 +1216,25 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             gx = a.x + (b.x - a.x) * alpha;
             gz = a.z + (b.z - a.z) * alpha;
             const gyaw = a.yaw + (b.yaw - a.yaw) * alpha;
+            const gProj = projectOntoTrack(pts, gx, gz);
             ghostCar.root.visible = true;
-            ghostCar.root.position.set(gx, 0, gz);
+            ghostCar.root.position.set(gx, gProj.point.y, gz);
             ghostCar.root.rotation.y = gyaw;
           } else if (idx === -1) {
             const last = gSamples[gSamples.length - 1];
             gx = last.x;
             gz = last.z;
-            ghostCar.root.position.set(last.x, 0, last.z);
+            const gProj = projectOntoTrack(pts, gx, gz);
+            ghostCar.root.position.set(last.x, gProj.point.y, last.z);
             ghostCar.root.rotation.y = last.yaw;
           }
         }
 
-        // Dynamic Camera Tracking (Chase, First-Person Cockpit, Drift, Hood) + Speed FOV
+        // Dynamic Camera Tracking (Chase, First-Person Cockpit, Wide Action, Hood) + Speed FOV
         const camMode = cameraModeRef.current;
-        const speedRatio = Math.min(1, totalSpeed / 72);
-        const baseFov = camMode === 'cockpit' ? 74 : camMode === 'hood' ? 68 : 61;
+        playerCar.canopyMesh.visible = camMode !== 'cockpit';
+        const speedRatio = Math.min(1, totalSpeed / 78);
+        const baseFov = camMode === 'cockpit' ? 72 : camMode === 'hood' ? 68 : 61;
         const targetFov =
           baseFov +
           speedRatio * 7 +
@@ -1214,15 +1244,16 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           camera.updateProjectionMatrix();
         }
 
+        const totalPitch = sim.slopePitch + sim.bodyPitch;
         if (camMode === 'cockpit') {
-          // True First-Person Driver Eye View inside GT3 Cockpit
-          const driverLocalX = 0.32;
-          const driverLocalZ = 0.02;
+          // True First-Person Driver Eye View inside Hollowed GT3 Cockpit
+          const driverLocalX = 0.28;
+          const driverLocalZ = -0.05;
           const eyeX = sim.x + fx * driverLocalZ + rx * driverLocalX;
           const eyeZ = sim.z + fz * driverLocalZ + rz * driverLocalX;
-          const eyeY = 1.07 + curbRumbleY * 0.7;
+          const eyeY = sim.y + 1.11 + curbRumbleY * 0.6;
 
-          const lookYaw = sim.yaw + sim.steerAngle * 0.2;
+          const lookYaw = sim.yaw + sim.steerAngle * 0.18;
           const lfx = Math.sin(lookYaw);
           const lfz = Math.cos(lookYaw);
 
@@ -1233,15 +1264,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             rz * Math.sin(-sim.bodyRoll * 0.45)
           );
           _lookTarget.set(
-            eyeX + lfx * 28,
-            0.94 - sim.bodyPitch * 4.5,
-            eyeZ + lfz * 28
+            eyeX + lfx * 30,
+            sim.y + 0.92 - totalPitch * 28.0,
+            eyeZ + lfz * 30
           );
           camera.lookAt(_lookTarget);
         } else if (camMode === 'hood') {
           camera.up.set(0, 1, 0);
-          _camDesired.set(sim.x + fx * 0.72, 1.48 + curbRumbleY, sim.z + fz * 0.72);
-          _lookTarget.set(sim.x + fx * 28, 1.08, sim.z + fz * 28);
+          _camDesired.set(sim.x + fx * 0.72, sim.y + 1.48 + curbRumbleY, sim.z + fz * 0.72);
+          _lookTarget.set(sim.x + fx * 28, sim.y + 1.08 - sim.slopePitch * 26.0, sim.z + fz * 28);
           camera.position.lerp(_camDesired, 1 - Math.exp(-28 * dt));
           camera.lookAt(_lookTarget);
         } else if (camMode === 'drift') {
@@ -1250,16 +1281,20 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           const blendedYaw = sim.yaw * 0.45 + velAngle * 0.55;
           _camDesired.set(
             sim.x - Math.sin(blendedYaw) * 10.6,
-            4.15,
+            sim.y + 4.15,
             sim.z - Math.cos(blendedYaw) * 10.6
           );
-          _lookTarget.set(sim.x + Math.sin(blendedYaw) * 9.5, 1.2, sim.z + Math.cos(blendedYaw) * 9.5);
+          _lookTarget.set(
+            sim.x + Math.sin(blendedYaw) * 9.5,
+            sim.y + 1.2,
+            sim.z + Math.cos(blendedYaw) * 9.5
+          );
           camera.position.lerp(_camDesired, 1 - Math.exp(-8 * dt));
           camera.lookAt(_lookTarget);
         } else {
           camera.up.set(0, 1, 0);
-          _camDesired.set(sim.x - fx * 9.6, 3.85, sim.z - fz * 9.6);
-          _lookTarget.set(sim.x + fx * 12, 1.15, sim.z + fz * 12);
+          _camDesired.set(sim.x - fx * 9.6, sim.y + 3.85, sim.z - fz * 9.6);
+          _lookTarget.set(sim.x + fx * 12, sim.y + 1.15 - sim.slopePitch * 10.0, sim.z + fz * 12);
           camera.position.lerp(_camDesired, 1 - Math.exp(-10 * dt));
           camera.lookAt(_lookTarget);
         }
@@ -1349,7 +1384,6 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       });
       roadTex.dispose();
       curbTex.dispose();
-      terrainTex.dispose();
       skyTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {

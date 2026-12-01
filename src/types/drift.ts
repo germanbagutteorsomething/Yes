@@ -6,7 +6,11 @@ export type DriftTrackId =
   | 'suzuka-crest'
   | 'silverstone-wet'
   | 'nordic-fjords'
-  | 'tokyo-expressway';
+  | 'tokyo-expressway'
+  | 'spa-ardennes'
+  | 'abu-dhabi-twilight'
+  | 'amalfi-coast'
+  | 'monza-temple';
 
 export type DriftLiveryId = 'emerald-gt' | 'solar-flare' | 'cobalt-carbon' | 'crimson-spec';
 
@@ -20,7 +24,9 @@ export type DriftBiome =
   | 'sakura'
   | 'circuit'
   | 'arctic'
-  | 'city';
+  | 'city'
+  | 'forest'
+  | 'mediterranean';
 
 export type DriftCurbStyle = 'red-white' | 'green-white' | 'blue-white' | 'yellow-black';
 
@@ -67,8 +73,10 @@ export const DRIFT_LIVERIES: DriftLiverySpec[] = [
 
 export interface DriftTrackPoint {
   x: number;
+  y: number;
   z: number;
   tx: number;
+  ty: number;
   tz: number;
   nx: number;
   nz: number;
@@ -94,6 +102,8 @@ export interface DriftTrackDef {
   accentHex: string;
   sunColor: string;
   sunPos: [number, number, number];
+  /** Smooth closed-loop harmonic elevation waves: [integerFreq, amplitudeMeters, phaseRad] */
+  elevationWaves?: Array<[number, number, number]>;
   controlPoints: [number, number][];
   boostPads: number[];
   apexZones: number[];

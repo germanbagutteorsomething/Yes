@@ -327,7 +327,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       : cameraMode === 'chase'
         ? 'Chase'
         : cameraMode === 'drift'
-          ? 'Drift'
+          ? 'Wide'
           : 'Hood';
 
   // Multi-touch safe Analog Steering Pad handlers
@@ -430,15 +430,15 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   return (
     <div
       ref={driftFullscreenRef}
-      className={`space-y-4 ${
+      className={`${
         isFullscreen
-          ? 'bg-stone-950 p-3 sm:p-5 h-[100dvh] flex flex-col justify-between overflow-y-auto'
-          : ''
+          ? 'bg-stone-950 p-3 sm:p-5 h-[100dvh] flex flex-col justify-between overflow-y-auto space-y-3'
+          : 'space-y-2.5'
       }`}
     >
       {/* Header Telemetry Bar */}
-      <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-4 py-3 sm:px-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-3.5 py-2 sm:px-5 sm:py-2.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               {onBackToHub && !isFullscreen && (
@@ -454,14 +454,14 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   <span aria-hidden="true">·</span>
                 </>
               )}
-              <span>3D Pack Race &amp; Drift</span>
+              <span>3D GT Circuit Racing</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">
                 {activeTrack.name} · Best Lap {formatRaceMs(trackRecord?.bestLapMs ?? 0)}
               </span>
             </div>
-            <h1 className="font-display text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100">
-              Apex Drift 3D
+            <h1 className="font-display text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-100">
+              Apex GT Racing 3D
             </h1>
           </div>
 
@@ -535,14 +535,12 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         </div>
       </section>
 
-      {/* Main 3D Stage */}
+      {/* Main 3D Stage (viewport-fitted so top HUD & controls never clip on tablets/laptops) */}
       <div
         className={`relative w-full overflow-hidden rounded-2xl border border-stone-300 dark:border-stone-800 bg-stone-950 shadow-sm ${
           isFullscreen
-            ? 'flex-1 min-h-[420px]'
-            : touchMode
-              ? 'h-[62dvh] min-h-[380px] sm:h-auto sm:aspect-[16/9]'
-              : 'aspect-[16/10] sm:aspect-[16/9]'
+            ? 'flex-1 min-h-[380px]'
+            : 'h-[calc(100dvh-195px)] min-h-[340px] max-h-[680px]'
         }`}
       >
         {/* Dedicated Empty WebGL Mount */}
@@ -585,8 +583,13 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 <span>Lap: {formatRaceMs(hud.currentLapMs)}</span>
                 <span>Best: {formatRaceMs(hud.bestLapMs || trackRecord?.bestLapMs || 0)}</span>
               </div>
-              <div className="text-[11px] font-mono text-amber-400 font-bold tabular-nums">
-                Drift Total: {hud.bankedDriftScore.toLocaleString()}
+              <div className="flex items-center gap-2 text-[11px] font-mono text-amber-400 font-bold tabular-nums">
+                <span>Race Pts: {hud.bankedDriftScore.toLocaleString()}</span>
+                {hud.offTrack && (
+                  <span className="rounded bg-rose-600/90 px-1.5 py-0.5 text-[9px] text-white font-black">
+                    OFF TRACK
+                  </span>
+                )}
               </div>
             </div>
 
@@ -664,7 +667,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   <div className="rounded-xl bg-stone-950/88 border border-amber-400/60 px-4 py-1.5 text-center">
                     <div className="flex items-center justify-center gap-1.5 text-amber-400 font-mono text-sm font-black tabular-nums">
                       <Flame className="w-4 h-4" />
-                      <span>DRIFT +{hud.activeDriftPts.toLocaleString()}</span>
+                      <span>SLIDE +{hud.activeDriftPts.toLocaleString()}</span>
                       <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-xs">
                         ×{hud.driftMultiplier}
                       </span>
@@ -728,7 +731,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
             {!touchMode && (
               <div className="pointer-events-none hidden sm:flex absolute bottom-3 right-3 items-center gap-3 rounded-xl bg-stone-950/85 border border-white/15 px-3 py-2 text-[11px] font-mono text-stone-300">
                 <span>WASD / Arrows: Drive</span>
-                <span>Space: Drift</span>
+                <span>Space: Handbrake</span>
                 <span>Shift: Nitro</span>
                 <span>R: Reset</span>
               </div>
@@ -832,7 +835,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       className="h-16 min-w-[74px] px-3.5 rounded-xl bg-amber-600/95 border-2 border-white/30 text-white font-black text-xs active:scale-95 touch-none select-none flex flex-col items-center justify-center gap-0.5"
                     >
                       <Flame className="w-4 h-4" />
-                      <span>DRIFT</span>
+                      <span>SLIDE</span>
                     </button>
 
                     <button
@@ -988,7 +991,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                           : mode === 'chase'
                             ? 'Chase'
                             : mode === 'drift'
-                              ? 'Drift'
+                              ? 'Wide'
                               : 'Hood'}
                       </button>
                     ))}
@@ -1085,7 +1088,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 </div>
 
                 <div className="rounded-lg border border-stone-700 bg-stone-800/70 p-2.5">
-                  <div className="text-[10px] text-stone-400">Drift Score</div>
+                  <div className="text-[10px] text-stone-400">Race Points</div>
                   <div className="mt-1 font-mono text-sm font-bold text-amber-400 tabular-nums">
                     {summary.driftScore.toLocaleString()}
                   </div>

@@ -451,13 +451,13 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
         </article>
 
-        {/* Card 5: Apex Drift 3D */}
+        {/* Card 5: Apex GT Racing 3D */}
         <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden md:col-span-2 lg:col-span-1">
           <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
             {!driftImgError ? (
               <img
                 src={driftHubCover}
-                alt="Emerald GT coupe drifting through a sunset coastal hairpin with tire smoke and neon apex lights"
+                alt="Emerald GT3 supercar racing through a sunset coastal circuit with smart rivals and apex lights"
                 referrerPolicy="no-referrer"
                 onError={() => setDriftImgError(true)}
                 className="h-full w-full object-cover"
@@ -472,25 +472,25 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                <span>3D Racing</span>
+                <span>3D GT Racing</span>
                 <span aria-hidden="true">·</span>
                 <span>{DRIFT_TRACKS.length} Circuits</span>
                 <span aria-hidden="true">·</span>
-                <span>Ghost + Nitro</span>
+                <span>1st-Person + AI</span>
               </div>
               <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
-                Apex Drift 3D
+                Apex GT Racing 3D
               </h2>
               <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                High-speed 3-lap circuit drift racing with slip-angle combo multipliers, nitro boost
-                pads, 4 coupe liveries, and Personal Best ghost replays.
+                High-speed 3-lap GT circuit racing across 8 realistic tracks with smart AI rivals,
+                slipstream drafting, nitro boost pads, 1st-person cockpit view, and ghost replays.
               </p>
             </div>
 
             <div className="space-y-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
               <div className="grid grid-cols-2 gap-1.5 text-center">
                 <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Best Drift</div>
+                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Best Score</div>
                   <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
                     {summary.bestDriftScore > 0 ? summary.bestDriftScore.toLocaleString() : '—'}
                   </div>
@@ -509,7 +509,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-sky-700 transition-colors whitespace-nowrap"
               >
                 <Gauge className="w-4 h-4" aria-hidden="true" />
-                <span>Race Apex Drift</span>
+                <span>Race Apex GT 3D</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
