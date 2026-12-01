@@ -487,9 +487,12 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       lastIdx: N - 3,
       position: 4,
       prevPosition: 4,
-      countdownRemaining: phaseRef.current === 'running' ? 3.0 : 0,
+      countdownRemaining: phaseRef.current === 'running' ? 3.05 : 0,
       lastCountdownSec: phaseRef.current === 'running' ? 4 : 0,
       goFlashTimer: 0,
+      gridRev: 0.18,
+      prevGear: 1,
+      wasBoosting: false,
       currentLapMs: 0,
       bestLapSessionMs: bestLapMsRef.current,
       totalRaceMs: 0,
@@ -602,10 +605,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         const curCountdownSec = Math.ceil(sim.countdownRemaining);
         if (curCountdownSec !== sim.lastCountdownSec) {
           if (curCountdownSec === 3 || curCountdownSec === 2 || curCountdownSec === 1) {
-            driftAudio.playCountdown(soundRef.current, false);
+            driftAudio.playCountdown(soundRef.current, curCountdownSec);
           } else if (curCountdownSec === 0 && sim.lastCountdownSec > 0) {
-            driftAudio.playCountdown(soundRef.current, true);
-            sim.goFlashTimer = 0.9;
+            driftAudio.playCountdown(soundRef.current, 'go');
+            sim.goFlashTimer = 0.95;
           }
           sim.lastCountdownSec = curCountdownSec;
         }
@@ -1166,7 +1169,20 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         // Visual Player Car Articulation + Live Cockpit Steering Wheel & Shift LEDs
         const speedKmh = Math.round(totalSpeed * 3.15);
         const gear = Math.min(6, Math.max(1, Math.ceil((speedKmh + 5) / 38)));
-        const rpmRatio = Math.min(1, ((speedKmh % 38) / 38) * 0.72 + (inp.throttle ? 0.28 : 0.08));
+        const liveRpm = Math.min(1, ((speedKmh % 38) / 38) * 0.72 + (inp.throttle ? 0.28 : 0.08));
+
+        if (!raceLive) {
+          const targetGridRev = inp.throttle
+            ? 0.72 + Math.sin(now * 0.028) * 0.11
+            : 0.18 + Math.sin(now * 0.011) * 0.025;
+          sim.gridRev = THREE.MathUtils.damp(sim.gridRev, targetGridRev, inp.throttle ? 9 : 6, dt);
+        } else {
+          if (gear !== sim.prevGear) {
+            driftAudio.playGearShift(soundRef.current, gear > sim.prevGear);
+            sim.prevGear = gear;
+          }
+        }
+        const rpmRatio = raceLive ? liveRpm : sim.gridRev;
 
         const curbRumbleY = offTrack && totalSpeed > 8 ? Math.sin(now * 0.08) * 0.025 : 0;
         playerCar.root.position.set(sim.x, sim.y + curbRumbleY, sim.z);
@@ -1176,7 +1192,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         sim.bodyRoll = THREE.MathUtils.damp(sim.bodyRoll, -latSpeed * 0.0085, 9, dt);
         sim.bodyPitch = THREE.MathUtils.damp(
           sim.bodyPitch,
-          inp.brake ? 0.04 : inp.throttle ? -0.022 : 0,
+          !raceLive
+            ? inp.throttle
+              ? -0.008
+              : 0
+            : inp.brake
+              ? 0.04
+              : inp.throttle
+                ? -0.022
+                : 0,
           9,
           dt
         );
@@ -1197,6 +1221,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
         playerCar.brakeMat.emissiveIntensity = inp.brake ? 1.05 : 0.32;
         const showFlame = usingNitro || sim.padBoostTimer > 0;
+        if (usingNitro && !sim.wasBoosting) {
+          driftAudio.playBoost(soundRef.current);
+        }
+        sim.wasBoosting = usingNitro;
         for (const fl of playerCar.flames) {
           fl.visible = showFlame;
           if (showFlame) fl.scale.y = 0.85 + Math.random() * 0.5;
@@ -1300,7 +1328,17 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         }
 
         // Audio & Throttled React HUD Sync
-        driftAudio.updateTelemetry(soundRef.current, raceLive, rpmRatio, sim.isDrifting ? 1 : 0);
+        const slipAudio =
+          raceLive && !offTrack && totalSpeed > 15
+            ? Math.min(1, Math.max(0, (Math.abs(latSpeed) / totalSpeed - 0.18) * 1.9))
+            : 0;
+        driftAudio.updateTelemetry(soundRef.current, true, rpmRatio, slipAudio, {
+          throttle: inp.throttle,
+          speedRatio,
+          boosting: showFlame,
+          offTrack,
+          revvingOnly: !raceLive,
+        });
 
         sim.hudEmitAccum += dt;
         if (sim.hudEmitAccum >= 0.05) {
@@ -1325,6 +1363,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             bestLapMs: Math.round(sim.bestLapSessionMs),
             totalRaceMs: Math.round(sim.totalRaceMs),
             countdownSec: curCountdownSec,
+            countdownGo: sim.goFlashTimer > 0,
             playerX: sim.x,
             playerZ: sim.z,
             ghostX: gx,

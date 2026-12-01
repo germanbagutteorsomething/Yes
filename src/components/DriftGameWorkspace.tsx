@@ -37,6 +37,7 @@ import {
   type StoredDriftProgress,
 } from '../types/drift';
 import { recordDailyProgress } from '../utils/arcadeProgress';
+import { driftAudio } from '../utils/driftAudio';
 import {
   loadDriftProgress,
   recordDriftRunResult,
@@ -69,6 +70,7 @@ const INITIAL_HUD: DriftHudSnapshot = {
   bestLapMs: 0,
   totalRaceMs: 0,
   countdownSec: 3,
+  countdownGo: false,
   playerX: 0,
   playerZ: -110,
   ghostX: null,
@@ -260,13 +262,14 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   }, [autoGas, phase, touchMode]);
 
   const startRace = useCallback(() => {
+    driftAudio.unlock(soundEnabled);
     setSummary(null);
     setHud({ ...INITIAL_HUD, bestLapMs: trackRecord?.bestLapMs ?? 0 });
     inputRef.current.steerAxis = 0;
     setSteerKnobVisual(0);
     setRunNonce((n) => n + 1);
     setPhase('running');
-  }, [trackRecord?.bestLapMs]);
+  }, [soundEnabled, trackRecord?.bestLapMs]);
 
   const handleRaceFinished = useCallback(
     (result: {
@@ -343,6 +346,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
   const handleSteerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
+    driftAudio.unlock(soundEnabled);
     if (steerPointerIdRef.current !== null) return;
     steerPointerIdRef.current = e.pointerId;
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -372,6 +376,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     action: 'handbrake' | 'nitro' | 'brake' | 'throttle'
   ) => {
     e.preventDefault();
+    driftAudio.unlock(soundEnabled);
     e.currentTarget.setPointerCapture(e.pointerId);
     triggerHaptic(10);
     if (action === 'throttle') {
@@ -640,16 +645,63 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               </svg>
             </div>
 
-            {/* Top-Center: Countdown, Action Callouts & Drift Combo */}
-            {hud.countdownSec > 0 ? (
-              <div className="pointer-events-none absolute inset-x-0 top-1/4 flex justify-center">
-                <div className="rounded-2xl bg-stone-950/92 border border-emerald-500/50 px-8 py-4 text-center">
-                  <div className="text-[11px] font-semibold uppercase tracking-widest text-emerald-400">
-                    Lights Out
+            {/* Top-Center: 5-Light GT3 Starting Gantry Countdown, Action Callouts & Drift Combo */}
+            {hud.countdownSec > 0 || hud.countdownGo ? (
+              <div className="pointer-events-none absolute inset-x-0 top-16 sm:top-20 flex justify-center px-3">
+                <div
+                  className={`rounded-2xl bg-stone-950/92 border px-6 py-3.5 text-center shadow-2xl ${
+                    hud.countdownGo ? 'border-emerald-400/80' : 'border-white/20'
+                  }`}
+                >
+                  {/* 5 Motorsport Signal Light Pods */}
+                  <div className="flex items-center justify-center gap-2.5 mb-2.5">
+                    {[0, 1, 2, 3, 4].map((idx) => {
+                      const litRedCount =
+                        hud.countdownSec === 3 ? 2 : hud.countdownSec === 2 ? 4 : hud.countdownSec === 1 ? 5 : 0;
+                      const isGreen = hud.countdownGo;
+                      const isRed = hud.countdownSec > 0 && idx < litRedCount;
+                      return (
+                        <div
+                          key={idx}
+                          className="h-6 w-6 sm:h-7 sm:w-7 rounded-full bg-stone-900 border border-stone-700 p-1 flex items-center justify-center"
+                        >
+                          <div
+                            className={`h-full w-full rounded-full transition-colors duration-100 ${
+                              isGreen
+                                ? 'bg-emerald-400 shadow-[0_0_14px_rgba(52,211,153,0.95)]'
+                                : isRed
+                                  ? 'bg-rose-500 shadow-[0_0_14px_rgba(244,63,94,0.9)]'
+                                  : 'bg-stone-800'
+                            }`}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
-                  <div className="font-mono text-5xl font-black text-white tabular-nums">
-                    {hud.countdownSec}
-                  </div>
+
+                  {hud.countdownGo ? (
+                    <>
+                      <div className="font-mono text-4xl sm:text-5xl font-black tracking-tight text-emerald-400">
+                        GO!
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-widest text-emerald-200/90">
+                        Lights Out
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-mono text-4xl sm:text-5xl font-black text-white tabular-nums">
+                        {hud.countdownSec}
+                      </div>
+                      <div className="mt-0.5 text-[11px] font-medium text-stone-300">
+                        {hud.countdownSec === 3
+                          ? 'On the Grid · Hold Gas to Rev'
+                          : hud.countdownSec === 2
+                            ? 'Hold Steady'
+                            : 'Ready to Launch'}
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             ) : (

@@ -169,6 +169,7 @@ export interface DriftHudSnapshot {
   bestLapMs: number;
   totalRaceMs: number;
   countdownSec: number;
+  countdownGo: boolean;
   playerX: number;
   playerZ: number;
   ghostX: number | null;
