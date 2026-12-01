@@ -34,6 +34,20 @@ export type DriftCurbStyle = 'red-white' | 'green-white' | 'blue-white' | 'yello
 
 export type DriftPhase = 'ready' | 'running' | 'paused' | 'finished';
 
+export type DriftWeatherMode = 'clear' | 'overcast' | 'rain' | 'storm';
+
+export type DriftTimeOfDay = 'auto' | 'day' | 'sunset' | 'night';
+
+export type DriftSteerMode = 'slider' | 'buttons';
+
+export interface DriftTouchConfig {
+  steerMode: DriftSteerMode;
+  scale: number;
+  swapSides: boolean;
+  opacity: number;
+  steerSensitivity: number;
+}
+
 export interface DriftLiverySpec {
   id: DriftLiveryId;
   name: string;
@@ -131,6 +145,9 @@ export interface StoredDriftProgress {
   selectedTrackId: DriftTrackId;
   selectedLiveryId: DriftLiveryId;
   selectedAiDifficulty?: DriftAiDifficulty;
+  selectedWeather?: DriftWeatherMode;
+  selectedTimeOfDay?: DriftTimeOfDay;
+  touchConfig?: DriftTouchConfig;
   records: Partial<Record<DriftTrackId, StoredDriftTrackRecord>>;
 }
 

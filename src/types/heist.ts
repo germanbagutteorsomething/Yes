@@ -1,4 +1,4 @@
-export type HeistWeaponId = 'pistol' | 'smg' | 'shotgun' | 'rifle';
+export type HeistWeaponId = 'pistol' | 'smg' | 'shotgun' | 'rifle' | 'sniper' | 'launcher';
 
 export type HeistVehicleId = 'coupe' | 'muscle' | 'armored';
 
@@ -6,15 +6,24 @@ export type HeistPhase = 'ready' | 'playing' | 'paused' | 'busted';
 
 export type HeistCameraMode = 'chase' | 'first-person' | 'tactical';
 
+export type HeistCopClass = 'patrol' | 'shield' | 'sniper' | 'swat';
+
 export interface HeistWeaponSpec {
   id: HeistWeaponId;
   name: string;
+  shortName: string;
   keyLabel: string;
   damage: number;
   fireRateSec: number;
   bulletSpeed: number;
   pellets: number;
   spreadRad: number;
+  adsSpreadMul: number;
+  adsZoomFov: number;
+  recoilKick: number;
+  critMul: number;
+  splashRadius: number;
+  isAuto: boolean;
   range: number;
   magSize: number;
   reloadSec: number;
@@ -27,16 +36,23 @@ export interface HeistWeaponSpec {
 export const HEIST_WEAPONS: Record<HeistWeaponId, HeistWeaponSpec> = {
   pistol: {
     id: 'pistol',
-    name: '9mm Pistol',
+    name: 'Tactical 9mm',
+    shortName: '9mm',
     keyLabel: '1',
-    damage: 34,
-    fireRateSec: 0.24,
-    bulletSpeed: 64,
+    damage: 36,
+    fireRateSec: 0.21,
+    bulletSpeed: 76,
     pellets: 1,
-    spreadRad: 0.03,
-    range: 42,
-    magSize: 12,
-    reloadSec: 0.95,
+    spreadRad: 0.028,
+    adsSpreadMul: 0.35,
+    adsZoomFov: 52,
+    recoilKick: 0.032,
+    critMul: 1.75,
+    splashRadius: 0,
+    isAuto: false,
+    range: 48,
+    magSize: 14,
+    reloadSec: 0.9,
     reserveMax: -1,
     tracerColor: 0xfef08a,
     accentHex: '#facc15',
@@ -44,58 +60,134 @@ export const HEIST_WEAPONS: Record<HeistWeaponId, HeistWeaponSpec> = {
   },
   smg: {
     id: 'smg',
-    name: 'Street SMG',
+    name: 'Vector SMG',
+    shortName: 'SMG',
     keyLabel: '2',
-    damage: 20,
-    fireRateSec: 0.085,
-    bulletSpeed: 72,
+    damage: 22,
+    fireRateSec: 0.075,
+    bulletSpeed: 82,
     pellets: 1,
-    spreadRad: 0.09,
-    range: 36,
-    magSize: 32,
-    reloadSec: 1.15,
-    reserveMax: 192,
+    spreadRad: 0.068,
+    adsSpreadMul: 0.42,
+    adsZoomFov: 53,
+    recoilKick: 0.022,
+    critMul: 1.65,
+    splashRadius: 0,
+    isAuto: true,
+    range: 42,
+    magSize: 34,
+    reloadSec: 1.1,
+    reserveMax: 204,
     tracerColor: 0x38bdf8,
     accentHex: '#38bdf8',
     unlockHint: 'Heist #1 or Crate',
   },
   shotgun: {
     id: 'shotgun',
-    name: 'Pump Shotgun',
+    name: 'Combat Shotgun',
+    shortName: 'Shotgun',
     keyLabel: '3',
-    damage: 22,
-    fireRateSec: 0.62,
-    bulletSpeed: 60,
-    pellets: 6,
-    spreadRad: 0.24,
-    range: 24,
+    damage: 24,
+    fireRateSec: 0.56,
+    bulletSpeed: 68,
+    pellets: 7,
+    spreadRad: 0.19,
+    adsSpreadMul: 0.58,
+    adsZoomFov: 56,
+    recoilKick: 0.095,
+    critMul: 1.5,
+    splashRadius: 0,
+    isAuto: false,
+    range: 28,
     magSize: 8,
-    reloadSec: 1.35,
-    reserveMax: 48,
+    reloadSec: 1.28,
+    reserveMax: 56,
     tracerColor: 0xf97316,
     accentHex: '#fb923c',
     unlockHint: 'Heist #2 or Crate',
   },
   rifle: {
     id: 'rifle',
-    name: 'Carbine Rifle',
+    name: 'Spec-Ops Carbine',
+    shortName: 'Carbine',
     keyLabel: '4',
-    damage: 42,
-    fireRateSec: 0.125,
-    bulletSpeed: 88,
+    damage: 44,
+    fireRateSec: 0.115,
+    bulletSpeed: 96,
     pellets: 1,
-    spreadRad: 0.035,
-    range: 54,
-    magSize: 28,
-    reloadSec: 1.25,
-    reserveMax: 168,
+    spreadRad: 0.032,
+    adsSpreadMul: 0.3,
+    adsZoomFov: 46,
+    recoilKick: 0.038,
+    critMul: 1.85,
+    splashRadius: 0,
+    isAuto: true,
+    range: 64,
+    magSize: 30,
+    reloadSec: 1.2,
+    reserveMax: 180,
     tracerColor: 0x34d399,
     accentHex: '#34d399',
     unlockHint: 'Heist #3 or SWAT Drop',
   },
+  sniper: {
+    id: 'sniper',
+    name: 'Apex Marksman',
+    shortName: 'Sniper',
+    keyLabel: '5',
+    damage: 135,
+    fireRateSec: 0.78,
+    bulletSpeed: 135,
+    pellets: 1,
+    spreadRad: 0.016,
+    adsSpreadMul: 0.12,
+    adsZoomFov: 28,
+    recoilKick: 0.12,
+    critMul: 2.25,
+    splashRadius: 0,
+    isAuto: false,
+    range: 110,
+    magSize: 6,
+    reloadSec: 1.45,
+    reserveMax: 36,
+    tracerColor: 0xe879f9,
+    accentHex: '#e879f9',
+    unlockHint: 'Sniper Drop or Heist #4',
+  },
+  launcher: {
+    id: 'launcher',
+    name: 'RPG Launcher',
+    shortName: 'RPG',
+    keyLabel: '6',
+    damage: 195,
+    fireRateSec: 1.05,
+    bulletSpeed: 48,
+    pellets: 1,
+    spreadRad: 0.02,
+    adsSpreadMul: 0.4,
+    adsZoomFov: 48,
+    recoilKick: 0.14,
+    critMul: 1.25,
+    splashRadius: 6.8,
+    isAuto: false,
+    range: 75,
+    magSize: 3,
+    reloadSec: 1.75,
+    reserveMax: 12,
+    tracerColor: 0xf43f5e,
+    accentHex: '#fb7185',
+    unlockHint: 'Armored Convoy / Supply',
+  },
 };
 
-export const HEIST_WEAPON_ORDER: HeistWeaponId[] = ['pistol', 'smg', 'shotgun', 'rifle'];
+export const HEIST_WEAPON_ORDER: HeistWeaponId[] = [
+  'pistol',
+  'smg',
+  'shotgun',
+  'rifle',
+  'sniper',
+  'launcher',
+];
 
 export interface HeistVehicleSpec {
   id: HeistVehicleId;
@@ -112,43 +204,53 @@ export const HEIST_VEHICLE_SPECS: Record<HeistVehicleId, HeistVehicleSpec> = {
   coupe: {
     id: 'coupe',
     name: 'Street Coupe',
-    maxSpeed: 28,
-    accel: 34,
-    turnRate: 3.1,
-    maxHp: 180,
+    maxSpeed: 30,
+    accel: 36,
+    turnRate: 3.15,
+    maxHp: 190,
     radius: 1.9,
-    ramDamage: 65,
+    ramDamage: 70,
   },
   muscle: {
     id: 'muscle',
     name: 'Crimson Muscle',
-    maxSpeed: 33,
-    accel: 38,
-    turnRate: 2.85,
-    maxHp: 230,
+    maxSpeed: 35,
+    accel: 40,
+    turnRate: 2.9,
+    maxHp: 245,
     radius: 2.0,
-    ramDamage: 90,
+    ramDamage: 95,
   },
   armored: {
     id: 'armored',
     name: 'Armored SUV',
-    maxSpeed: 25,
-    accel: 28,
-    turnRate: 2.4,
-    maxHp: 380,
+    maxSpeed: 27,
+    accel: 30,
+    turnRate: 2.45,
+    maxHp: 400,
     radius: 2.25,
-    ramDamage: 135,
+    ramDamage: 145,
   },
 };
 
 export interface HeistSiteDefinition {
   id: string;
   name: string;
+  district: string;
   reward: number;
   captureSec: number;
   x: number;
   z: number;
   accentHex: string;
+  preferredKind: HeistContractKind;
+}
+
+export interface PayNSpraySite {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  yaw: number;
 }
 
 export interface HeistWeaponStateSnapshot {
@@ -159,7 +261,7 @@ export interface HeistWeaponStateSnapshot {
   reloadPct: number;
 }
 
-export type HeistContractKind = 'vault-drill' | 'armored-convoy' | 'rooftop-drop';
+export type HeistContractKind = 'bank-heist' | 'metro-train' | 'armored-convoy' | 'casino-vault';
 
 export interface HeistUpgrades {
   engineLevel: number; // 0..4
@@ -187,7 +289,7 @@ export function getHeistUpgradeStats(upgrades: HeistUpgrades) {
     carHpMul: 1 + arm * 0.16,
     maxPlayerHp: 100 + arm * 15,
     maxPlayerArmor: 100 + arm * 20,
-    startArmor: 25 + arm * 18,
+    startArmor: 35 + arm * 18,
     turnMul: 1 + hnd * 0.09,
     nitroRegenMul: 1 + hnd * 0.22,
   };
@@ -196,6 +298,7 @@ export function getHeistUpgradeStats(upgrades: HeistUpgrades) {
 export interface HeistHudSnapshot {
   score: number;
   cash: number;
+  carryingLoot: number;
   survivalSec: number;
   heistsCompleted: number;
   copsDown: number;
@@ -218,14 +321,32 @@ export interface HeistHudSnapshot {
   isDrifting: boolean;
   cameraMode: HeistCameraMode;
   pointerLocked: boolean;
+  isAiming: boolean;
+  reticleSpreadPx: number;
+  hitmarkerNonce: number;
+  hitmarkerCrit: boolean;
+  activeReloadWindow: boolean;
+  activeReloadBoostSec: number;
   nearVehiclePrompt: string | null;
+  payNSprayCooldownSec: number;
+  nearestPayNSprayMeters: number;
+  heistStreak: number;
+  escapeTimerSec: number;
+  drillSurgeWindow: boolean;
+  drillNeedlePct: number;
   activeWeaponId: HeistWeaponId;
   weapons: Record<HeistWeaponId, HeistWeaponStateSnapshot>;
   activeHeist: {
     name: string;
+    district: string;
     contractKind: HeistContractKind;
+    stage: 'breach' | 'escape';
+    phaseLabel: string;
+    actionHint: string;
     reward: number;
     progressPct: number;
+    targetHpPct: number | null;
+    bonusLootCount: number;
     distanceMeters: number;
     dx: number;
     dz: number;
@@ -237,10 +358,12 @@ export interface HeistHudSnapshot {
   playerX: number;
   playerZ: number;
   playerYaw: number;
-  minimapCops: Array<{ x: number; z: number; isVehicle: boolean }>;
+  minimapCops: Array<{ x: number; z: number; isVehicle: boolean; copClass?: HeistCopClass }>;
   minimapCars: Array<{ x: number; z: number }>;
-  minimapPickups: Array<{ x: number; z: number; kind: 'medkit' | 'armor' | 'weapon' | 'cash' }>;
+  minimapPickups: Array<{ x: number; z: number; kind: 'medkit' | 'armor' | 'weapon' | 'cash' | 'gold' }>;
   minimapRoadblocks: Array<{ x: number; z: number }>;
+  minimapPayNSprays: Array<{ x: number; z: number }>;
+  minimapTrain: { x: number; z: number } | null;
 }
 
 export interface HeistRunSummary {
@@ -259,6 +382,7 @@ export interface HeistInputState {
   aimActive: boolean;
   aimX: number;
   aimY: number;
+  aiming: boolean;
   lookDeltaX: number;
   lookDeltaY: number;
   firing: boolean;
@@ -266,6 +390,8 @@ export interface HeistInputState {
   handbrake: boolean;
   interactQueued: boolean;
   reloadQueued: boolean;
+  surgeQueued: boolean;
+  rerollJobQueued: boolean;
   weaponQueued: HeistWeaponId | null;
 }
 

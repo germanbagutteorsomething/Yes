@@ -18,7 +18,10 @@ import type {
   DriftAiDifficulty,
   DriftGhostSample,
   DriftLiveryId,
+  DriftTimeOfDay,
+  DriftTouchConfig,
   DriftTrackId,
+  DriftWeatherMode,
   StoredDriftProgress,
 } from '../types/drift';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
@@ -464,18 +467,49 @@ export function recordChessEloResult(params: {
 
 const DRIFT_PROGRESS_KEY = 'squareeight_drift_v1';
 
+export const DEFAULT_DRIFT_TOUCH_CONFIG: DriftTouchConfig = {
+  steerMode: 'slider',
+  scale: 1,
+  swapSides: false,
+  opacity: 0.9,
+  steerSensitivity: 1,
+};
+
 export function loadDriftProgress(): StoredDriftProgress {
   const fallback: StoredDriftProgress = {
     selectedTrackId: 'coastal-twilight',
     selectedLiveryId: 'emerald-gt',
     selectedAiDifficulty: 'pro',
+    selectedWeather: 'clear',
+    selectedTimeOfDay: 'auto',
+    touchConfig: { ...DEFAULT_DRIFT_TOUCH_CONFIG },
     records: {},
   };
   const raw = safeReadJson<Partial<StoredDriftProgress>>(DRIFT_PROGRESS_KEY, fallback);
+  const rawTouch = raw.touchConfig;
+  const touchConfig: DriftTouchConfig = {
+    steerMode: rawTouch?.steerMode === 'buttons' ? 'buttons' : 'slider',
+    scale:
+      typeof rawTouch?.scale === 'number' && Number.isFinite(rawTouch.scale)
+        ? Math.max(0.75, Math.min(1.25, rawTouch.scale))
+        : DEFAULT_DRIFT_TOUCH_CONFIG.scale,
+    swapSides: Boolean(rawTouch?.swapSides),
+    opacity:
+      typeof rawTouch?.opacity === 'number' && Number.isFinite(rawTouch.opacity)
+        ? Math.max(0.55, Math.min(1, rawTouch.opacity))
+        : DEFAULT_DRIFT_TOUCH_CONFIG.opacity,
+    steerSensitivity:
+      typeof rawTouch?.steerSensitivity === 'number' && Number.isFinite(rawTouch.steerSensitivity)
+        ? Math.max(0.65, Math.min(1.4, rawTouch.steerSensitivity))
+        : DEFAULT_DRIFT_TOUCH_CONFIG.steerSensitivity,
+  };
   return {
     selectedTrackId: raw.selectedTrackId ?? 'coastal-twilight',
     selectedLiveryId: raw.selectedLiveryId ?? 'emerald-gt',
     selectedAiDifficulty: raw.selectedAiDifficulty ?? 'pro',
+    selectedWeather: raw.selectedWeather ?? 'clear',
+    selectedTimeOfDay: raw.selectedTimeOfDay ?? 'auto',
+    touchConfig,
     records: raw.records && typeof raw.records === 'object' ? raw.records : {},
   };
 }
@@ -484,6 +518,9 @@ export function saveDriftSelection(updates: {
   selectedTrackId?: DriftTrackId;
   selectedLiveryId?: DriftLiveryId;
   selectedAiDifficulty?: DriftAiDifficulty;
+  selectedWeather?: DriftWeatherMode;
+  selectedTimeOfDay?: DriftTimeOfDay;
+  touchConfig?: DriftTouchConfig;
 }): StoredDriftProgress {
   const cur = loadDriftProgress();
   const next: StoredDriftProgress = {
@@ -491,6 +528,9 @@ export function saveDriftSelection(updates: {
     selectedTrackId: updates.selectedTrackId ?? cur.selectedTrackId,
     selectedLiveryId: updates.selectedLiveryId ?? cur.selectedLiveryId,
     selectedAiDifficulty: updates.selectedAiDifficulty ?? cur.selectedAiDifficulty ?? 'pro',
+    selectedWeather: updates.selectedWeather ?? cur.selectedWeather ?? 'clear',
+    selectedTimeOfDay: updates.selectedTimeOfDay ?? cur.selectedTimeOfDay ?? 'auto',
+    touchConfig: updates.touchConfig ?? cur.touchConfig ?? { ...DEFAULT_DRIFT_TOUCH_CONFIG },
   };
   safeWriteJson(DRIFT_PROGRESS_KEY, next);
   return next;

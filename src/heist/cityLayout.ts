@@ -1,4 +1,16 @@
-import type { HeistSiteDefinition, HeistVehicleId } from '../types/heist';
+import type {
+  HeistSiteDefinition,
+  HeistVehicleId,
+  PayNSpraySite,
+} from '../types/heist';
+
+export type BuildingVisualStyle =
+  | 'skyscraper'
+  | 'bank'
+  | 'casino'
+  | 'container'
+  | 'low-cover'
+  | 'warehouse';
 
 export interface CityBuilding {
   id: string;
@@ -14,6 +26,8 @@ export interface CityBuilding {
   colorHex: number;
   accentHex: number;
   hasCrown: boolean;
+  style: BuildingVisualStyle;
+  blocksBulletsAboveLowCover: boolean;
 }
 
 export interface StreetLamp {
@@ -30,15 +44,29 @@ export interface ParkedCarSpawn {
   colorHex: number;
 }
 
-// City runs from -118 to +118 in X and Z.
-// Streets sit along [-96, -48, 0, +48, +96] with ~14m drivable width.
-export const CITY_HALF_BOUND = 114;
-export const STREET_COORDS = [-96, -48, 0, 48, 96] as const;
+export interface ParkTreeSpawn {
+  x: number;
+  z: number;
+  scale: number;
+}
 
-const BLOCK_CENTERS = [-72, -24, 24, 72] as const;
+export interface ExplosiveBarrelSpawn {
+  id: string;
+  x: number;
+  z: number;
+}
 
-const BUILDING_PALETTE = [0x1e293b, 0x263244, 0x2a2738, 0x1f2d38, 0x312e3e];
+// City runs from -136 to +136 in X and Z (East edge x > 136 is Metro Harbor ocean).
+// Wide avenues sit cleanly at [-116, -58, 0, +58, +116] (~16m corridor width, exact 58m grid spacing).
+export const CITY_HALF_BOUND = 136;
+export const STREET_COORDS = [-116, -58, 0, 58, 116] as const;
+export const BLOCK_CENTERS = [-87, -29, 29, 87] as const;
+export const METRO_LOOP_HALF = 50.5;
+export const METRO_TRACK_Y = 6.9;
+
+const SKYSCRAPER_PALETTE = [0x1b263b, 0x223047, 0x2a273e, 0x1d2d3d, 0x2e2f42];
 const ACCENT_PALETTE = [0x38bdf8, 0xfbbf24, 0xf43f5e, 0x34d399, 0xa855f7];
+const CONTAINER_COLORS = [0xb91c1c, 0x0369a1, 0x047857, 0xd97706, 0x4338ca];
 
 function seeded(n: number): number {
   const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
@@ -49,62 +77,174 @@ export function generateCityLayout(): {
   buildings: CityBuilding[];
   lamps: StreetLamp[];
   heistSites: HeistSiteDefinition[];
+  payNSprays: PayNSpraySite[];
   parkedCars: ParkedCarSpawn[];
+  trees: ParkTreeSpawn[];
+  barrels: ExplosiveBarrelSpawn[];
 } {
   const buildings: CityBuilding[] = [];
+  const trees: ParkTreeSpawn[] = [];
   let idx = 0;
 
-  // 4x4 interior city blocks between street coordinates
-  // Each block spans 32m x 32m centered at (bx, bz) leaving 16m street+sidewalk corridors
+  const pushBox = (
+    x: number,
+    z: number,
+    w: number,
+    d: number,
+    h: number,
+    colorHex: number,
+    accentHex: number,
+    style: BuildingVisualStyle,
+    hasCrown = false
+  ) => {
+    idx += 1;
+    buildings.push({
+      id: `b-${idx}`,
+      x,
+      z,
+      w,
+      d,
+      h,
+      minX: x - w / 2,
+      maxX: x + w / 2,
+      minZ: z - d / 2,
+      maxZ: z + d / 2,
+      colorHex,
+      accentHex,
+      hasCrown,
+      style,
+      blocksBulletsAboveLowCover: h >= 1.75,
+    });
+  };
+
   for (let gx = 0; gx < BLOCK_CENTERS.length; gx++) {
     for (let gz = 0; gz < BLOCK_CENTERS.length; gz++) {
       const bx = BLOCK_CENTERS[gx];
       const bz = BLOCK_CENTERS[gz];
 
-      // Leave central plaza slightly more open on (0,0) corner by tucking buildings cleanly
-      const subLayout = (gx + gz) % 3;
+      // District 1: Central Metro Park (blocks (-29, -29) and (29, -29))
+      // Open tactical firefight park with stone cover planters, central pavilion pillars & trees
+      if ((gx === 1 || gx === 2) && gz === 1) {
+        // 4 waist-high stone planters per park block (h = 1.15m -> tactical cover!)
+        for (const sx of [-1, 1]) {
+          for (const sz of [-1, 1]) {
+            pushBox(
+              bx + sx * 10.5,
+              bz + sz * 10.5,
+              5.6,
+              2.2,
+              1.15,
+              0x475569,
+              0x34d399,
+              'low-cover',
+              false
+            );
+          }
+        }
+        // Central park pavilion kiosk / monument
+        pushBox(bx, bz, 4.2, 4.2, 4.8, 0x334155, 0x38bdf8, 'low-cover', false);
+
+        // Trees around park edges
+        for (const [tx, tz] of [
+          [-15, -15],
+          [15, -15],
+          [-15, 15],
+          [15, 15],
+          [0, -15],
+          [0, 15],
+        ]) {
+          trees.push({ x: bx + tx, z: bz + tz, scale: 0.9 + seeded(idx + tx * 3 + tz) * 0.45 });
+        }
+        continue;
+      }
+
+      // District 2: Harbor Container Yard (East edge gx === 3, gz === 1 or 2)
+      if (gx === 3 && (gz === 1 || gz === 2)) {
+        const containerOffsets = [
+          { ox: -11, oz: -11, w: 7.4, d: 3.1, h: 2.9 },
+          { ox: 8, oz: -12, w: 3.1, d: 7.4, h: 2.9 },
+          { ox: -10, oz: 10, w: 7.4, d: 3.1, h: 5.6 }, // stacked 2 high!
+          { ox: 10, oz: 9, w: 7.4, d: 3.1, h: 2.9 },
+          { ox: 0, oz: -1, w: 6.4, d: 6.4, h: 7.5 }, // harbor crane control office
+        ];
+        for (let c = 0; c < containerOffsets.length; c++) {
+          const s = containerOffsets[c];
+          const isOffice = c === containerOffsets.length - 1;
+          pushBox(
+            bx + s.ox,
+            bz + s.oz,
+            s.w,
+            s.d,
+            s.h,
+            isOffice ? 0x1e293b : CONTAINER_COLORS[(c + gz) % CONTAINER_COLORS.length],
+            0xf59e0b,
+            isOffice ? 'warehouse' : 'container',
+            false
+          );
+        }
+        continue;
+      }
+
+      // Landmark: Apex Reserve Bank (gx === 1, gz === 0 -> (-29, -87))
+      if (gx === 1 && gz === 0) {
+        pushBox(bx, bz - 4, 24, 18, 22, 0x263244, 0xfacc15, 'bank', true);
+        // Bank front portico cover walls
+        pushBox(bx - 8, bz + 12, 5.5, 2.2, 1.25, 0x475569, 0xfacc15, 'low-cover', false);
+        pushBox(bx + 8, bz + 12, 5.5, 2.2, 1.25, 0x475569, 0xfacc15, 'low-cover', false);
+        continue;
+      }
+
+      // Landmark: Eclipse Casino & Neon Strip (gx === 2, gz === 3 -> (29, 87))
+      if (gx === 2 && gz === 3) {
+        pushBox(bx, bz + 3, 25, 19, 19, 0x2b1d3d, 0xf43f5e, 'casino', true);
+        pushBox(bx - 9, bz - 12, 5.5, 2.2, 1.25, 0x3f2e56, 0xc084fc, 'low-cover', false);
+        pushBox(bx + 9, bz - 12, 5.5, 2.2, 1.25, 0x3f2e56, 0x38bdf8, 'low-cover', false);
+        continue;
+      }
+
+      // Remaining city blocks: varied alleys, setbacks & skyline heights with walkable cut-throughs!
+      const subLayout = (gx * 3 + gz * 2) % 3;
       const specs: Array<{ ox: number; oz: number; w: number; d: number; minH: number; maxH: number }> =
         subLayout === 0
           ? [
-              { ox: -6.5, oz: -6.5, w: 12.5, d: 12.5, minH: 18, maxH: 38 },
-              { ox: 7.0, oz: -6.0, w: 11.5, d: 13.0, minH: 13, maxH: 26 },
-              { ox: -6.0, oz: 7.0, w: 13.0, d: 11.5, minH: 15, maxH: 30 },
-              { ox: 7.0, oz: 7.0, w: 11.5, d: 11.5, minH: 11, maxH: 21 },
+              { ox: -9.0, oz: -8.5, w: 14.5, d: 14.5, minH: 22, maxH: 46 },
+              { ox: 9.5, oz: -8.0, w: 13.5, d: 15.0, minH: 14, maxH: 28 },
+              { ox: -8.5, oz: 9.5, w: 15.0, d: 13.5, minH: 16, maxH: 34 },
+              { ox: 9.5, oz: 9.5, w: 13.0, d: 13.0, minH: 11, maxH: 22 },
             ]
           : subLayout === 1
           ? [
-              { ox: -6.5, oz: 0, w: 13.0, d: 25.0, minH: 22, maxH: 42 },
-              { ox: 7.2, oz: -6.8, w: 11.2, d: 11.8, minH: 12, maxH: 24 },
-              { ox: 7.2, oz: 6.8, w: 11.2, d: 11.8, minH: 14, maxH: 28 },
+              { ox: -9.0, oz: 0, w: 15.0, d: 30.0, minH: 24, maxH: 48 },
+              { ox: 9.5, oz: -9.5, w: 13.5, d: 14.0, minH: 13, maxH: 26 },
+              { ox: 9.5, oz: 9.5, w: 13.5, d: 14.0, minH: 16, maxH: 32 },
             ]
           : [
-              { ox: 0, oz: -6.5, w: 25.0, d: 13.0, minH: 17, maxH: 35 },
-              { ox: -6.8, oz: 7.2, w: 11.8, d: 11.2, minH: 12, maxH: 22 },
-              { ox: 6.8, oz: 7.2, w: 11.8, d: 11.2, minH: 19, maxH: 33 },
+              { ox: 0, oz: -9.0, w: 30.0, d: 15.0, minH: 19, maxH: 39 },
+              { ox: -9.5, oz: 9.5, w: 14.0, d: 13.5, minH: 12, maxH: 24 },
+              { ox: 9.5, oz: 9.5, w: 14.0, d: 13.5, minH: 20, maxH: 37 },
             ];
 
       for (const s of specs) {
-        idx += 1;
-        const r1 = seeded(idx * 3.1);
-        const r2 = seeded(idx * 7.7);
+        const r1 = seeded((idx + 1) * 3.1);
+        const r2 = seeded((idx + 1) * 7.7);
         const h = s.minH + r1 * (s.maxH - s.minH);
-        const x = bx + s.ox;
-        const z = bz + s.oz;
-        buildings.push({
-          id: `b-${idx}`,
-          x,
-          z,
-          w: s.w,
-          d: s.d,
+        const isNeonStrip = gz === 3;
+        pushBox(
+          bx + s.ox,
+          bz + s.oz,
+          s.w,
+          s.d,
           h,
-          minX: x - s.w / 2,
-          maxX: x + s.w / 2,
-          minZ: z - s.d / 2,
-          maxZ: z + s.d / 2,
-          colorHex: BUILDING_PALETTE[Math.floor(r2 * BUILDING_PALETTE.length) % BUILDING_PALETTE.length],
-          accentHex: ACCENT_PALETTE[Math.floor(r1 * ACCENT_PALETTE.length) % ACCENT_PALETTE.length],
-          hasCrown: h > 27,
-        });
+          SKYSCRAPER_PALETTE[Math.floor(r2 * SKYSCRAPER_PALETTE.length) % SKYSCRAPER_PALETTE.length],
+          ACCENT_PALETTE[Math.floor(r1 * ACCENT_PALETTE.length) % ACCENT_PALETTE.length],
+          isNeonStrip ? 'casino' : gx === 3 ? 'warehouse' : 'skyscraper',
+          h > 29
+        );
+      }
+
+      // Add a couple of roadside trees along residential/park avenues
+      if (gz === 0 || gx === 0) {
+        trees.push({ x: bx - 17.5, z: bz + 17.5, scale: 0.85 });
       }
     }
   }
@@ -112,36 +252,141 @@ export function generateCityLayout(): {
   // Streetlamps along major avenues
   const lamps: StreetLamp[] = [];
   for (const sx of STREET_COORDS) {
-    for (let z = -84; z <= 84; z += 42) {
-      lamps.push({ x: sx + 7.2, z, rotY: Math.PI });
-      lamps.push({ x: sx - 7.2, z: z + 18, rotY: 0 });
+    for (let z = -98; z <= 98; z += 46) {
+      lamps.push({ x: sx + 7.4, z, rotY: Math.PI });
+      lamps.push({ x: sx - 7.4, z: z + 20, rotY: 0 });
     }
   }
 
-  // 8 Robbable Heist Locations placed cleanly on street/plaza edges (guaranteed reachable on foot & car)
+  // 8 Multi-Stage Heist Locations across distinct districts
   const heistSites: HeistSiteDefinition[] = [
-    { id: 'apex-bank', name: 'Apex State Bank', reward: 1800, captureSec: 2.5, x: -48, z: -12, accentHex: '#fbbf24' },
-    { id: 'diamond-vault', name: 'Sterling Diamond Vault', reward: 2400, captureSec: 2.8, x: 48, z: -48, accentHex: '#38bdf8' },
-    { id: 'neon-mart', name: '24/7 Neon Mart', reward: 950, captureSec: 2.0, x: -96, z: 48, accentHex: '#34d399' },
-    { id: 'harbor-depot', name: 'Harbor Cash Depot', reward: 2700, captureSec: 3.0, x: 96, z: 48, accentHex: '#f59e0b' },
-    { id: 'metro-pawn', name: 'Metro Pawn & Gold', reward: 1200, captureSec: 2.2, x: 0, z: 96, accentHex: '#fb7185' },
-    { id: 'casino-cage', name: 'Eclipse Casino Cage', reward: 3200, captureSec: 3.1, x: 48, z: 96, accentHex: '#c084fc' },
-    { id: 'tech-exchange', name: 'Cipher Tech Exchange', reward: 1600, captureSec: 2.4, x: -48, z: -96, accentHex: '#22d3ee' },
-    { id: 'armored-van', name: 'Reserve Armored Van', reward: 2200, captureSec: 2.6, x: 96, z: -48, accentHex: '#facc15' },
+    {
+      id: 'apex-bank',
+      name: 'Apex Reserve Bank',
+      district: 'Financial Plaza',
+      reward: 2200,
+      captureSec: 3.4,
+      x: -29,
+      z: -58,
+      accentHex: '#fbbf24',
+      preferredKind: 'bank-heist',
+    },
+    {
+      id: 'eclipse-casino',
+      name: 'Eclipse Casino Vault',
+      district: 'Neon Strip',
+      reward: 3400,
+      captureSec: 3.8,
+      x: 29,
+      z: 58,
+      accentHex: '#c084fc',
+      preferredKind: 'casino-vault',
+    },
+    {
+      id: 'metro-station-west',
+      name: 'Metro Express Rail Drop',
+      district: 'Central Metro Park',
+      reward: 2600,
+      captureSec: 3.2,
+      x: -58,
+      z: 0,
+      accentHex: '#38bdf8',
+      preferredKind: 'metro-train',
+    },
+    {
+      id: 'harbor-containers',
+      name: 'Harbor Pier Vault',
+      district: 'Waterfront Docks',
+      reward: 2900,
+      captureSec: 3.5,
+      x: 116,
+      z: 0,
+      accentHex: '#f59e0b',
+      preferredKind: 'bank-heist',
+    },
+    {
+      id: 'convoy-intercept',
+      name: 'Federal Bullion Convoy',
+      district: 'Midtown Loop',
+      reward: 3100,
+      captureSec: 2.8,
+      x: 58,
+      z: -58,
+      accentHex: '#facc15',
+      preferredKind: 'armored-convoy',
+    },
+    {
+      id: 'sterling-jewels',
+      name: 'Sterling Diamond Exchange',
+      district: 'Financial Plaza',
+      reward: 2450,
+      captureSec: 3.2,
+      x: -58,
+      z: -116,
+      accentHex: '#22d3ee',
+      preferredKind: 'bank-heist',
+    },
+    {
+      id: 'neon-arcade',
+      name: 'Cyber Arcade Safe',
+      district: 'Neon Strip',
+      reward: 1850,
+      captureSec: 2.8,
+      x: -58,
+      z: 116,
+      accentHex: '#34d399',
+      preferredKind: 'casino-vault',
+    },
+    {
+      id: 'metro-station-east',
+      name: 'Eastside Metro Transfer',
+      district: 'Central Metro Park',
+      reward: 2750,
+      captureSec: 3.2,
+      x: 58,
+      z: 0,
+      accentHex: '#fb7185',
+      preferredKind: 'metro-train',
+    },
   ];
 
-  // Initial getaway vehicles parked neatly along avenues
+  // 2 Pay-n-Spray Garage Bays right on open avenues
+  const payNSprays: PayNSpraySite[] = [
+    { id: 'pns-west', name: 'Westside Pay-n-Spray', x: -87, z: 58, yaw: Math.PI / 2 },
+    { id: 'pns-east', name: 'Harbor Pay-n-Spray', x: 58, z: -87, yaw: 0 },
+  ];
+
+  // Getaway cars parked cleanly along avenues & park plazas
   const parkedCars: ParkedCarSpawn[] = [
-    { x: 6.0, z: 8.5, yaw: 0, kind: 'muscle', colorHex: 0xb91c1c },
-    { x: -42.5, z: 18, yaw: Math.PI / 2, kind: 'coupe', colorHex: 0x0284c7 },
-    { x: 42.5, z: -24, yaw: -Math.PI / 2, kind: 'armored', colorHex: 0x334155 },
-    { x: -90.5, z: -42, yaw: 0, kind: 'muscle', colorHex: 0xd97706 },
-    { x: 90.5, z: 24, yaw: Math.PI, kind: 'coupe', colorHex: 0x059669 },
-    { x: 18, z: 90.5, yaw: Math.PI / 2, kind: 'muscle', colorHex: 0x7c3aed },
-    { x: -24, z: -90.5, yaw: -Math.PI / 2, kind: 'coupe', colorHex: 0xe11d48 },
+    { x: 6.2, z: 10.0, yaw: 0, kind: 'muscle', colorHex: 0xb91c1c },
+    { x: -52.5, z: -18, yaw: Math.PI / 2, kind: 'coupe', colorHex: 0x0284c7 },
+    { x: 52.5, z: 20, yaw: -Math.PI / 2, kind: 'armored', colorHex: 0x334155 },
+    { x: -110.5, z: -48, yaw: 0, kind: 'muscle', colorHex: 0xd97706 },
+    { x: 110.5, z: 24, yaw: Math.PI, kind: 'coupe', colorHex: 0x059669 },
+    { x: 20, z: 110.5, yaw: Math.PI / 2, kind: 'muscle', colorHex: 0x7c3aed },
+    { x: -24, z: -110.5, yaw: -Math.PI / 2, kind: 'coupe', colorHex: 0xe11d48 },
+    { x: 110.5, z: -82, yaw: Math.PI, kind: 'armored', colorHex: 0x475569 },
   ];
 
-  return { buildings, lamps, heistSites, parkedCars };
+  // Explosive red barrels placed near shootout arenas & harbor lanes
+  const barrels: ExplosiveBarrelSpawn[] = [
+    { id: 'bar-1', x: -18, z: -22 },
+    { id: 'bar-2', x: 18, z: -22 },
+    { id: 'bar-3', x: -38, z: -38 },
+    { id: 'bar-4', x: 38, z: -38 },
+    { id: 'bar-5', x: 74, z: -26 },
+    { id: 'bar-6', x: 96, z: -18 },
+    { id: 'bar-7', x: 76, z: 24 },
+    { id: 'bar-8', x: 98, z: 36 },
+    { id: 'bar-9', x: -29, z: -68 },
+    { id: 'bar-10', x: 29, z: 68 },
+    { id: 'bar-11', x: -66, z: 50 },
+    { id: 'bar-12', x: 66, z: -50 },
+    { id: 'bar-13', x: -108, z: 8 },
+    { id: 'bar-14', x: 110, z: -8 },
+  ];
+
+  return { buildings, lamps, heistSites, payNSprays, parkedCars, trees, barrels };
 }
 
 export function resolveCircleCityCollision(
@@ -178,7 +423,6 @@ export function resolveCircleCityCollision(
 
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    // Quick broadphase reject
     if (
       nx + radius < b.minX ||
       nx - radius > b.maxX ||
@@ -206,7 +450,6 @@ export function resolveCircleCityCollision(
         hitNormalX = ux;
         hitNormalZ = uz;
       } else {
-        // Center fell inside AABB; push out along shallowest axis
         const penLeft = nx - b.minX;
         const penRight = b.maxX - nx;
         const penTop = nz - b.minZ;
@@ -237,12 +480,14 @@ export function segmentIntersectsAabb(
   z1: number,
   x2: number,
   z2: number,
-  buildings: CityBuilding[]
+  buildings: CityBuilding[],
+  ignoreLowCover = false
 ): boolean {
   const dx = x2 - x1;
   const dz = z2 - z1;
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
+    if (ignoreLowCover && !b.blocksBulletsAboveLowCover) continue;
     let t0 = 0;
     let t1 = 1;
     const p = [-dx, dx, -dz, dz];
@@ -274,4 +519,47 @@ export function segmentIntersectsAabb(
     if (intersects && t0 <= t1) return true;
   }
   return false;
+}
+
+/**
+ * Street-graph corner-aware steering waypoint for police vehicles.
+ * When direct line-of-sight is blocked by a building, picks the clearest street intersection
+ * along STREET_COORDS that makes maximum progress toward (toX, toZ).
+ */
+export function getStreetNavWaypoint(
+  fromX: number,
+  fromZ: number,
+  toX: number,
+  toZ: number,
+  buildings: CityBuilding[]
+): { x: number; z: number } {
+  const distDirect = Math.hypot(toX - fromX, toZ - fromZ);
+  if (distDirect < 12 || !segmentIntersectsAabb(fromX, fromZ, toX, toZ, buildings)) {
+    return { x: toX, z: toZ };
+  }
+
+  let bestX = toX;
+  let bestZ = toZ;
+  let bestScore = Infinity;
+
+  for (let ix = 0; ix < STREET_COORDS.length; ix++) {
+    const nx = STREET_COORDS[ix];
+    for (let iz = 0; iz < STREET_COORDS.length; iz++) {
+      const nz = STREET_COORDS[iz];
+      const dFrom = Math.hypot(nx - fromX, nz - fromZ);
+      if (dFrom < 4.5 || dFrom > 96) continue;
+      if (segmentIntersectsAabb(fromX, fromZ, nx, nz, buildings)) continue;
+
+      const dTo = Math.hypot(toX - nx, toZ - nz);
+      const clearToTarget = !segmentIntersectsAabb(nx, nz, toX, toZ, buildings) ? 0 : 28;
+      const score = dFrom * 0.42 + dTo + clearToTarget;
+      if (score < bestScore) {
+        bestScore = score;
+        bestX = nx;
+        bestZ = nz;
+      }
+    }
+  }
+
+  return { x: bestX, z: bestZ };
 }

@@ -17,6 +17,8 @@ export interface DriftCarRig {
   steeringWheelPivot: THREE.Group | null;
   shiftLightMats: THREE.MeshStandardMaterial[];
   brakeMat: THREE.MeshStandardMaterial;
+  headMat: THREE.MeshStandardMaterial;
+  headlightBeams: THREE.Mesh[];
   flames: THREE.Mesh[];
   disposables: Array<{ dispose: () => void }>;
 }
@@ -942,7 +944,20 @@ export function buildDriftCarRig(
     bodyPivot.add(bore);
   }
 
-  // 10. Swept C-Shaped LED DRL Headlight Blades & Curved Full-Width Tail Light Bar
+  // 10. Swept C-Shaped LED DRL Headlight Blades, Light Cones & Curved Full-Width Tail Light Bar
+  const headlightBeams: THREE.Mesh[] = [];
+  const beamMat = isGhost
+    ? null
+    : new THREE.MeshBasicMaterial({
+        color: 0xfef9c3,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+  if (beamMat) disposables.push(beamMat);
+
   for (const side of [-1, 1] as const) {
     const hlCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(side * 0.56, 0.56, 2.41),
@@ -951,6 +966,18 @@ export function buildDriftCarRig(
     ]);
     const hl = new THREE.Mesh(new THREE.TubeGeometry(hlCurve, 12, 0.032, 8, false), headMat);
     bodyPivot.add(hl);
+
+    if (beamMat) {
+      const coneGeo = new THREE.ConeGeometry(1.7, 13.5, 16, 1, true);
+      coneGeo.rotateX(-Math.PI / 2);
+      const beam = new THREE.Mesh(coneGeo, beamMat);
+      beam.position.set(side * 0.72, 0.36, 9.1);
+      beam.scale.set(0.95, 0.24, 1);
+      beam.visible = false;
+      bodyPivot.add(beam);
+      headlightBeams.push(beam);
+      disposables.push(coneGeo);
+    }
   }
 
   const tailCurve = new THREE.CatmullRomCurve3([
@@ -1275,6 +1302,8 @@ export function buildDriftCarRig(
     steeringWheelPivot,
     shiftLightMats,
     brakeMat,
+    headMat,
+    headlightBeams,
     flames,
     disposables,
   };

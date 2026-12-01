@@ -18,10 +18,8 @@ import {
   Star,
   Timer,
   Trophy,
-  Zap,
-} from 'lucide-react';
-import {
   Wrench,
+  Zap,
 } from 'lucide-react';
 import { useFullscreen } from '../hooks/useFullscreen';
 import { HeistViewport } from '../heist/HeistViewport';
@@ -58,6 +56,7 @@ interface HeistGameWorkspaceProps {
 const INITIAL_HUD: HeistHudSnapshot = {
   score: 0,
   cash: 0,
+  carryingLoot: 0,
   survivalSec: 0,
   heistsCompleted: 0,
   copsDown: 0,
@@ -65,7 +64,7 @@ const INITIAL_HUD: HeistHudSnapshot = {
   heatPct: 0,
   hp: 100,
   maxHp: 100,
-  armor: 25,
+  armor: 35,
   maxArmor: 100,
   dashReadyPct: 100,
   nitroPct: 100,
@@ -80,13 +79,27 @@ const INITIAL_HUD: HeistHudSnapshot = {
   isDrifting: false,
   cameraMode: 'chase',
   pointerLocked: false,
+  isAiming: false,
+  reticleSpreadPx: 10,
+  hitmarkerNonce: 0,
+  hitmarkerCrit: false,
+  activeReloadWindow: false,
+  activeReloadBoostSec: 0,
   nearVehiclePrompt: null,
+  payNSprayCooldownSec: 0,
+  nearestPayNSprayMeters: 99,
+  heistStreak: 0,
+  escapeTimerSec: 0,
+  drillSurgeWindow: false,
+  drillNeedlePct: 12,
   activeWeaponId: 'pistol',
   weapons: {
-    pistol: { unlocked: true, mag: 12, reserve: -1, reloading: false, reloadPct: 0 },
-    smg: { unlocked: false, mag: 32, reserve: 96, reloading: false, reloadPct: 0 },
+    pistol: { unlocked: true, mag: 14, reserve: -1, reloading: false, reloadPct: 0 },
+    smg: { unlocked: false, mag: 34, reserve: 102, reloading: false, reloadPct: 0 },
     shotgun: { unlocked: false, mag: 8, reserve: 24, reloading: false, reloadPct: 0 },
-    rifle: { unlocked: false, mag: 28, reserve: 84, reloading: false, reloadPct: 0 },
+    rifle: { unlocked: false, mag: 30, reserve: 90, reloading: false, reloadPct: 0 },
+    sniper: { unlocked: false, mag: 6, reserve: 18, reloading: false, reloadPct: 0 },
+    launcher: { unlocked: false, mag: 3, reserve: 6, reloading: false, reloadPct: 0 },
   },
   activeHeist: null,
   calloutText: '',
@@ -100,6 +113,8 @@ const INITIAL_HUD: HeistHudSnapshot = {
   minimapCars: [],
   minimapPickups: [],
   minimapRoadblocks: [],
+  minimapPayNSprays: [],
+  minimapTrain: null,
 };
 
 function formatClock(sec: number): string {
@@ -125,12 +140,16 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   const [touchMode, setTouchMode] = useState<boolean>(() =>
     typeof window !== 'undefined' && navigator.maxTouchPoints > 0
   );
+  const [touchAimActive, setTouchAimActive] = useState(false);
   const [garageOpen, setGarageOpen] = useState<boolean>(false);
   const [garageNotice, setGarageNotice] = useState<string | null>(null);
   const [visibleCallout, setVisibleCallout] = useState<string>('');
   const calloutTimerRef = useRef<number | null>(null);
   const [damageFlash, setDamageFlash] = useState(false);
   const damageTimerRef = useRef<number | null>(null);
+  const [hitmarkerVisible, setHitmarkerVisible] = useState(false);
+  const hitmarkerTimerRef = useRef<number | null>(null);
+
   const {
     containerRef: heistFullscreenRef,
     isFullscreen,
@@ -143,6 +162,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     aimActive: false,
     aimX: 0,
     aimY: 0,
+    aiming: false,
     lookDeltaX: 0,
     lookDeltaY: 0,
     firing: false,
@@ -150,10 +170,11 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     handbrake: false,
     interactQueued: false,
     reloadQueued: false,
+    surgeQueued: false,
+    rerollJobQueued: false,
     weaponQueued: null,
   });
 
-  // Track touch joystick & fire drag visuals
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
   const joyOriginRef = useRef<{ x: number; y: number } | null>(null);
   const joyPointerIdRef = useRef<number | null>(null);
@@ -163,9 +184,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     if (!hud.calloutText) return;
     setVisibleCallout(hud.calloutText);
     if (calloutTimerRef.current) window.clearTimeout(calloutTimerRef.current);
-    calloutTimerRef.current = window.setTimeout(() => {
-      setVisibleCallout('');
-    }, 3000);
+    calloutTimerRef.current = window.setTimeout(() => setVisibleCallout(''), 3200);
     return () => {
       if (calloutTimerRef.current) window.clearTimeout(calloutTimerRef.current);
     };
@@ -175,13 +194,21 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     if (hud.damageFlashNonce <= 0) return;
     setDamageFlash(true);
     if (damageTimerRef.current) window.clearTimeout(damageTimerRef.current);
-    damageTimerRef.current = window.setTimeout(() => {
-      setDamageFlash(false);
-    }, 220);
+    damageTimerRef.current = window.setTimeout(() => setDamageFlash(false), 220);
     return () => {
       if (damageTimerRef.current) window.clearTimeout(damageTimerRef.current);
     };
   }, [hud.damageFlashNonce]);
+
+  useEffect(() => {
+    if (hud.hitmarkerNonce <= 0) return;
+    setHitmarkerVisible(true);
+    if (hitmarkerTimerRef.current) window.clearTimeout(hitmarkerTimerRef.current);
+    hitmarkerTimerRef.current = window.setTimeout(() => setHitmarkerVisible(false), 160);
+    return () => {
+      if (hitmarkerTimerRef.current) window.clearTimeout(hitmarkerTimerRef.current);
+    };
+  }, [hud.hitmarkerNonce]);
 
   const updateJoystickFromPointer = useCallback((clientX: number, clientY: number) => {
     if (!joyOriginRef.current) return;
@@ -190,9 +217,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     const maxR = 42;
     const dist = Math.hypot(dx, dy);
     const clamped = dist > maxR ? maxR / dist : 1;
-    const kx = dx * clamped;
-    const ky = dy * clamped;
-    setJoyKnob({ x: kx, y: ky });
+    setJoyKnob({ x: dx * clamped, y: dy * clamped });
 
     const norm = Math.min(1, dist / maxR);
     const deadzone = 0.12;
@@ -220,8 +245,10 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     setLastRunNewBest(false);
     setLastXpEarned(0);
     setDamageFlash(false);
+    setTouchAimActive(false);
     resetJoystick();
     inputRef.current.firing = false;
+    inputRef.current.aiming = false;
     inputRef.current.sprint = false;
     inputRef.current.handbrake = false;
     setRunNonce((n) => n + 1);
@@ -229,11 +256,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   }, [resetJoystick]);
 
   const handleTogglePause = useCallback(() => {
-    setPhase((prev) => {
-      if (prev === 'playing') return 'paused';
-      if (prev === 'paused') return 'playing';
-      return prev;
-    });
+    setPhase((prev) => (prev === 'playing' ? 'paused' : prev === 'paused' ? 'playing' : prev));
   }, []);
 
   const handleCycleCamera = useCallback(() => {
@@ -243,11 +266,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   }, []);
 
   const cameraModeLabel =
-    cameraMode === 'chase'
-      ? '3P Chase'
-      : cameraMode === 'first-person'
-      ? '1st Person'
-      : 'Overhead';
+    cameraMode === 'chase' ? '3P Chase' : cameraMode === 'first-person' ? '1st Person' : 'Overhead';
 
   const handleRunEnded = useCallback(
     (summary: HeistRunSummary) => {
@@ -266,7 +285,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
 
       const xpEarned = Math.max(
         15,
-        Math.min(180, Math.round(summary.score / 85) + summary.heistsCompleted * 15)
+        Math.min(220, Math.round(summary.score / 85) + summary.heistsCompleted * 18)
       );
       setLastXpEarned(xpEarned);
       recordDailyProgress({
@@ -284,7 +303,6 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     inputRef.current.weaponQueued = wid;
   };
 
-  // Auto-aim helper for touch fire button (in 3P/overhead; in 1st-person swipe-to-aim is used)
   const handleTouchFireStart = (e: React.PointerEvent<HTMLButtonElement>) => {
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -303,7 +321,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
           nearest = c;
         }
       }
-      if (bestD < 45) {
+      if (bestD < 52) {
         inputRef.current.aimActive = true;
         inputRef.current.aimX = nearest.x - hud.playerX;
         inputRef.current.aimY = nearest.z - hud.playerZ;
@@ -323,32 +341,34 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   };
 
   const handleTouchFireEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (fireDragRef.current?.pointerId === e.pointerId) {
-      fireDragRef.current = null;
-    }
+    if (fireDragRef.current?.pointerId === e.pointerId) fireDragRef.current = null;
     inputRef.current.firing = false;
     inputRef.current.aimActive = false;
   };
 
-  // Minimap coordinate helper (maps ±85m around player into 104x104 SVG box)
-  const mapRadius = 85;
+  const mapRadius = 105;
   const toRadar = (wx: number, wz: number) => {
     const dx = wx - hud.playerX;
     const dz = wz - hud.playerZ;
-    const maxR = mapRadius;
     const dist = Math.hypot(dx, dz);
-    const scale = dist > maxR ? maxR / dist : 1;
+    const scale = dist > mapRadius ? mapRadius / dist : 1;
     return {
-      x: 52 + ((dx * scale) / maxR) * 44,
-      y: 52 + ((dz * scale) / maxR) * 44,
-      clamped: dist > maxR,
+      x: 52 + ((dx * scale) / mapRadius) * 44,
+      y: 52 + ((dz * scale) / mapRadius) * 44,
+      clamped: dist > mapRadius,
     };
   };
 
   const heistRadarPos = hud.activeHeist
     ? toRadar(hud.playerX + hud.activeHeist.dx, hud.playerZ + hud.activeHeist.dz)
     : null;
+  const trainRadarPos = hud.minimapTrain
+    ? toRadar(hud.minimapTrain.x, hud.minimapTrain.z)
+    : null;
   const playerRadarDeg = 180 - (hud.playerYaw * 180) / Math.PI;
+
+  const activeWeaponState = hud.weapons[hud.activeWeaponId];
+  const reticleGap = hud.reticleSpreadPx;
 
   return (
     <div className="space-y-3">
@@ -529,6 +549,19 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
           onCameraCycle={handleCycleCamera}
         />
 
+        {/* ADS Sniper / Precision Vignette */}
+        {phase === 'playing' && hud.isAiming && !hud.inVehicle && (
+          <div
+            className="pointer-events-none absolute inset-0 z-10"
+            style={{
+              boxShadow:
+                hud.activeWeaponId === 'sniper'
+                  ? 'inset 0 0 130px rgba(2, 6, 23, 0.88)'
+                  : 'inset 0 0 70px rgba(2, 6, 23, 0.45)',
+            }}
+          />
+        )}
+
         {/* Damage Vignette Flash */}
         {damageFlash && phase === 'playing' && (
           <div
@@ -537,27 +570,80 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
           />
         )}
 
-        {/* First-Person Centered Reticle */}
-        {phase === 'playing' && cameraMode === 'first-person' && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <div className="relative h-6 w-6">
-              <div className="absolute left-1/2 top-0 h-2 w-0.5 -translate-x-1/2 bg-white/90" />
-              <div className="absolute left-1/2 bottom-0 h-2 w-0.5 -translate-x-1/2 bg-white/90" />
-              <div className="absolute top-1/2 left-0 h-0.5 w-2 -translate-y-1/2 bg-white/90" />
-              <div className="absolute top-1/2 right-0 h-0.5 w-2 -translate-y-1/2 bg-white/90" />
-              <div className="absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 bg-rose-400" />
+        {/* Dynamic First-Person Reticle + Hitmarker + Active Reload Bar */}
+        {phase === 'playing' && cameraMode === 'first-person' && !hud.inVehicle && (
+          <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <div className="relative h-24 w-24 flex items-center justify-center">
+              <div
+                className="absolute left-1/2 -translate-x-1/2 w-0.5 h-2.5 bg-white/95"
+                style={{ top: `calc(50% - ${reticleGap + 9}px)` }}
+              />
+              <div
+                className="absolute left-1/2 -translate-x-1/2 w-0.5 h-2.5 bg-white/95"
+                style={{ top: `calc(50% + ${reticleGap}px)` }}
+              />
+              <div
+                className="absolute top-1/2 -translate-y-1/2 h-0.5 w-2.5 bg-white/95"
+                style={{ left: `calc(50% - ${reticleGap + 9}px)` }}
+              />
+              <div
+                className="absolute top-1/2 -translate-y-1/2 h-0.5 w-2.5 bg-white/95"
+                style={{ left: `calc(50% + ${reticleGap}px)` }}
+              />
+              <div
+                className={`h-1 w-1 rounded-full ${
+                  hud.isAiming ? 'bg-emerald-400' : 'bg-rose-400'
+                }`}
+              />
+
+              {/* Hitmarker X */}
+              {hitmarkerVisible && (
+                <div className="relative h-6 w-6">
+                  <div
+                    className={`absolute inset-0 rotate-45 left-1/2 top-0 w-0.5 h-6 -translate-x-1/2 ${
+                      hud.hitmarkerCrit ? 'bg-amber-400' : 'bg-white'
+                    }`}
+                  />
+                  <div
+                    className={`absolute inset-0 -rotate-45 left-1/2 top-0 w-0.5 h-6 -translate-x-1/2 ${
+                      hud.hitmarkerCrit ? 'bg-amber-400' : 'bg-white'
+                    }`}
+                  />
+                </div>
+              )}
             </div>
+
+            {/* Active Reload Timing Bar */}
+            {activeWeaponState?.reloading && (
+              <div className="mt-2 w-28 rounded-sm border border-stone-700 bg-stone-950/90 p-1">
+                <div className="relative h-1.5 w-full bg-stone-800 overflow-hidden">
+                  <div
+                    className="absolute top-0 bottom-0 bg-emerald-500/45"
+                    style={{ left: '40%', width: '30%' }}
+                  />
+                  <div
+                    className={`h-full transition-none ${
+                      hud.activeReloadWindow ? 'bg-amber-300' : 'bg-white'
+                    }`}
+                    style={{ width: `${activeWeaponState.reloadPct}%` }}
+                  />
+                </div>
+                <div className="mt-0.5 text-center font-mono text-[9px] font-bold text-amber-300">
+                  {hud.activeReloadWindow ? 'PRESS [R]!' : 'RELOADING'}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {/* Live Gameplay HUD (no backdrop-blur over WebGL) */}
+        {/* Live Gameplay HUD */}
         {phase !== 'ready' && (
           <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-4">
             {/* Top HUD Row */}
             <div className="flex items-start justify-between gap-3">
-              {/* Top-Left: Score, Wanted Stars, Cash, Survival Timer */}
+              {/* Top-Left: Score, Cash, Bag Loot, Wanted Stars, Multi-Stage Heist */}
               <div className="space-y-2">
-                <div className="rounded-lg border border-stone-700/90 bg-stone-950/90 px-3 py-2 text-white min-w-[200px]">
+                <div className="rounded-lg border border-stone-700/90 bg-stone-950/90 px-3 py-2 text-white min-w-[215px]">
                   <div className="flex items-center justify-between gap-4">
                     <div>
                       <div className="text-[10px] uppercase tracking-wider text-stone-400">Score</div>
@@ -566,14 +652,20 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-[10px] uppercase tracking-wider text-stone-400">Cash</div>
+                      <div className="text-[10px] uppercase tracking-wider text-stone-400">Banked</div>
                       <div className="font-mono text-base font-bold text-emerald-400 leading-tight tabular-nums">
                         ${hud.cash.toLocaleString()}
                       </div>
                     </div>
                   </div>
 
-                  {/* Wanted Stars + Heat Progress */}
+                  {hud.carryingLoot > 0 && (
+                    <div className="mt-1.5 flex items-center justify-between rounded bg-amber-950/70 border border-amber-500/40 px-2 py-0.5 text-[11px] font-mono text-amber-300 tabular-nums">
+                      <span>LOOT BAG (+50% Bonus)</span>
+                      <span className="font-bold">${hud.carryingLoot.toLocaleString()}</span>
+                    </div>
+                  )}
+
                   <div className="mt-2 pt-2 border-t border-stone-800 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-1" aria-label={`Wanted level ${hud.wantedStars} stars`}>
                       {[1, 2, 3, 4, 5].map((s) => (
@@ -594,31 +686,122 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                   </div>
                 </div>
 
-                {/* Active Heist Objective Banner */}
+                {/* Active Multi-Stage Heist Card */}
                 {hud.activeHeist && (
-                  <div className="rounded-lg border border-amber-500/40 bg-stone-950/90 px-3 py-2 text-white max-w-[260px]">
-                    <div className="text-[10px] font-mono uppercase tracking-wider text-sky-400">
-                      {hud.activeHeist.contractKind === 'armored-convoy'
-                        ? 'Moving Convoy Contract'
-                        : hud.activeHeist.contractKind === 'rooftop-drop'
-                        ? 'Express Extraction'
-                        : 'Vault Drill Contract'}
+                  <div
+                    className={`rounded-lg border bg-stone-950/90 px-3 py-2 text-white max-w-[290px] ${
+                      hud.activeHeist.stage === 'escape'
+                        ? 'border-emerald-500/60'
+                        : 'border-amber-500/45'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-sky-400 truncate">
+                        {hud.activeHeist.phaseLabel}
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {hud.heistStreak >= 1 && (
+                          <span className="rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.2 font-mono text-[9px] font-bold text-amber-300">
+                            {hud.heistStreak + 1}x
+                          </span>
+                        )}
+                        {hud.activeHeist.stage === 'breach' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              inputRef.current.rerollJobQueued = true;
+                            }}
+                            title="Cycle to next heist contract (G)"
+                            className="pointer-events-auto rounded border border-stone-700 bg-stone-900 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-stone-300 hover:border-amber-400 hover:text-amber-300"
+                          >
+                            Next [G]
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                      <span className="truncate text-amber-300">{hud.activeHeist.name}</span>
+
+                    <div className="flex items-center justify-between gap-2 text-xs font-semibold mt-0.5">
+                      <span
+                        className={`truncate ${
+                          hud.activeHeist.stage === 'escape' ? 'text-emerald-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {hud.activeHeist.name}
+                      </span>
                       <span className="font-mono text-emerald-400 shrink-0 tabular-nums">
                         +${hud.activeHeist.reward.toLocaleString()}
                       </span>
                     </div>
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-stone-400 font-mono tabular-nums">
+
+                    <div className="mt-1 text-[10px] text-stone-300 leading-snug">
+                      {hud.activeHeist.actionHint}
+                    </div>
+
+                    {hud.activeHeist.stage === 'escape' && hud.escapeTimerSec > 0 && (
+                      <div className="mt-1.5 flex items-center justify-between rounded bg-emerald-950/70 border border-emerald-500/40 px-2 py-0.5 font-mono text-[10px] text-emerald-300 tabular-nums">
+                        <span>SPEED BONUS (+$750)</span>
+                        <span className="font-bold">{hud.escapeTimerSec.toFixed(1)}s</span>
+                      </div>
+                    )}
+
+                    {hud.activeHeist.targetHpPct !== null && (
+                      <div className="mt-1.5">
+                        <div className="flex justify-between font-mono text-[9px] text-amber-300 mb-0.5 tabular-nums">
+                          <span>TARGET ARMOR</span>
+                          <span>{hud.activeHeist.targetHpPct}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-xs bg-stone-800 overflow-hidden">
+                          <div
+                            className="h-full bg-amber-400 transition-all duration-75"
+                            style={{ width: `${hud.activeHeist.targetHpPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {hud.activeHeist.stage === 'breach' &&
+                      (hud.activeHeist.contractKind === 'bank-heist' ||
+                        hud.activeHeist.contractKind === 'casino-vault') && (
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <div className="relative h-2 flex-1 rounded-xs bg-stone-800 overflow-hidden">
+                            <div
+                              className="absolute top-0 bottom-0 bg-emerald-500/45"
+                              style={{ left: '34%', width: '34%' }}
+                            />
+                            <div
+                              className={`absolute top-0 bottom-0 w-1.5 -ml-0.5 ${
+                                hud.drillSurgeWindow ? 'bg-amber-300' : 'bg-white'
+                              }`}
+                              style={{ left: `${hud.drillNeedlePct}%` }}
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              inputRef.current.surgeQueued = true;
+                            }}
+                            className={`pointer-events-auto rounded px-1.5 py-0.5 font-mono text-[9px] font-bold whitespace-nowrap border ${
+                              hud.drillSurgeWindow
+                                ? 'border-emerald-400 bg-emerald-600 text-white'
+                                : 'border-stone-700 bg-stone-900 text-stone-300 hover:border-amber-400'
+                            }`}
+                          >
+                            SURGE [F]
+                          </button>
+                        </div>
+                      )}
+
+                    <div className="mt-1.5 flex items-center justify-between text-[11px] text-stone-400 font-mono tabular-nums">
                       <span className="inline-flex items-center gap-1">
                         <Compass className="w-3 h-3 text-amber-400" aria-hidden="true" />
-                        <span>{hud.activeHeist.distanceMeters}m away</span>
+                        <span>{hud.activeHeist.distanceMeters}m</span>
                       </span>
                       <span>
                         {hud.activeHeist.progressPct > 0
-                          ? `Capturing ${hud.activeHeist.progressPct}%`
-                          : `${hud.heistsCompleted} heists`}
+                          ? `${hud.activeHeist.stage === 'escape' ? 'Delivering' : 'Breach'} ${hud.activeHeist.progressPct}%`
+                          : hud.activeHeist.bonusLootCount > 0
+                          ? `${hud.activeHeist.bonusLootCount} Gold Stacks`
+                          : `${hud.heistsCompleted} completed`}
                       </span>
                     </div>
                     {hud.activeHeist.progressPct > 0 && (
@@ -633,7 +816,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 )}
               </div>
 
-              {/* Top-Right: City Radar Minimap */}
+              {/* Top-Right: City Tactical Radar */}
               <div className="flex flex-col items-end gap-2">
                 <div className="rounded-lg border border-stone-700/90 bg-stone-950/90 p-1.5">
                   <svg
@@ -646,18 +829,47 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                     <circle cx="52" cy="52" r="24" fill="none" stroke="#1e293b" strokeWidth="1" />
                     <circle cx="52" cy="52" r="44" fill="none" stroke="#334155" strokeWidth="1" />
 
-                    {/* Parked getaway cars */}
+                    {/* Pay-n-Spray Safe Bays */}
+                    {hud.minimapPayNSprays.map((pns, idx) => {
+                      const pt = toRadar(pns.x, pns.z);
+                      return (
+                        <rect
+                          key={`pns-${idx}`}
+                          x={pt.x - 2.8}
+                          y={pt.y - 2.8}
+                          width="5.6"
+                          height="5.6"
+                          rx="1"
+                          fill="#10b981"
+                          stroke="#064e3b"
+                          strokeWidth="0.8"
+                        />
+                      );
+                    })}
+
+                    {/* Moving Metro Express Train */}
+                    {trainRadarPos && !trainRadarPos.clamped && (
+                      <rect
+                        x={trainRadarPos.x - 2.2}
+                        y={trainRadarPos.y - 2.2}
+                        width="4.4"
+                        height="4.4"
+                        fill="#38bdf8"
+                      />
+                    )}
+
+                    {/* Parked Getaway Cars */}
                     {hud.minimapCars.map((c, idx) => {
                       const pt = toRadar(c.x, c.z);
                       if (pt.clamped) return null;
                       return (
                         <rect
                           key={`car-${idx}`}
-                          x={pt.x - 1.8}
-                          y={pt.y - 1.8}
-                          width="3.6"
-                          height="3.6"
-                          fill="#34d399"
+                          x={pt.x - 1.6}
+                          y={pt.y - 1.6}
+                          width="3.2"
+                          height="3.2"
+                          fill="#6ee7b7"
                         />
                       );
                     })}
@@ -671,8 +883,16 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                           key={`pk-${idx}`}
                           cx={pt.x}
                           cy={pt.y}
-                          r="2"
-                          fill={pk.kind === 'medkit' ? '#f87171' : pk.kind === 'armor' ? '#38bdf8' : '#fbbf24'}
+                          r={pk.kind === 'gold' ? '2.5' : '2'}
+                          fill={
+                            pk.kind === 'medkit'
+                              ? '#f87171'
+                              : pk.kind === 'armor'
+                              ? '#38bdf8'
+                              : pk.kind === 'gold'
+                              ? '#facc15'
+                              : '#10b981'
+                          }
                         />
                       );
                     })}
@@ -685,13 +905,21 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                           key={`cop-${idx}`}
                           cx={pt.x}
                           cy={pt.y}
-                          r={cop.isVehicle ? '3' : '2'}
-                          fill={cop.isVehicle ? '#3b82f6' : '#ef4444'}
+                          r={cop.isVehicle ? '3' : cop.copClass === 'sniper' ? '2.4' : '1.9'}
+                          fill={
+                            cop.isVehicle
+                              ? '#3b82f6'
+                              : cop.copClass === 'sniper'
+                              ? '#e879f9'
+                              : cop.copClass === 'shield'
+                              ? '#f59e0b'
+                              : '#ef4444'
+                          }
                         />
                       );
                     })}
 
-                    {/* Street Roadblocks */}
+                    {/* Roadblocks */}
                     {hud.minimapRoadblocks.map((rb, idx) => {
                       const pt = toRadar(rb.x, rb.z);
                       if (pt.clamped) return null;
@@ -711,13 +939,12 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                     {heistRadarPos && (
                       <polygon
                         points={`${heistRadarPos.x},${heistRadarPos.y - 4.5} ${heistRadarPos.x + 4.5},${heistRadarPos.y} ${heistRadarPos.x},${heistRadarPos.y + 4.5} ${heistRadarPos.x - 4.5},${heistRadarPos.y}`}
-                        fill="#facc15"
+                        fill={hud.activeHeist?.stage === 'escape' ? '#34d399' : '#facc15'}
                         stroke="#1c1917"
                         strokeWidth="1"
                       />
                     )}
 
-                    {/* Player Directional Arrow */}
                     <g transform={`translate(52, 52) rotate(${playerRadarDeg.toFixed(1)})`}>
                       <polygon
                         points="0,-5.5 4.2,4.5 0,2.2 -4.2,4.5"
@@ -730,13 +957,18 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 </div>
 
                 <div className="flex flex-col items-end gap-1">
-                  {progress.bestScore > 0 && (
-                    <div className="rounded-md border border-stone-700/80 bg-stone-950/90 px-2.5 py-1 font-mono text-[11px] text-amber-300 tabular-nums">
-                      Best: {progress.bestScore.toLocaleString()}
+                  <div className="rounded-md border border-emerald-500/40 bg-stone-950/90 px-2 py-0.5 font-mono text-[10px] text-emerald-300 tabular-nums">
+                    {hud.payNSprayCooldownSec > 0
+                      ? `Pay-n-Spray ${Math.ceil(hud.payNSprayCooldownSec)}s`
+                      : `Pay-n-Spray ${hud.nearestPayNSprayMeters}m`}
+                  </div>
+                  {hud.activeReloadBoostSec > 0 && (
+                    <div className="rounded-md border border-amber-400/60 bg-amber-950/90 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300 tabular-nums">
+                      +25% DMG ({hud.activeReloadBoostSec.toFixed(1)}s)
                     </div>
                   )}
                   {hud.pitCount > 0 && (
-                    <div className="rounded-md border border-sky-500/50 bg-stone-950/90 px-2.5 py-0.5 font-mono text-[11px] text-sky-300 tabular-nums">
+                    <div className="rounded-md border border-sky-500/50 bg-stone-950/90 px-2 py-0.5 font-mono text-[10px] text-sky-300 tabular-nums">
                       PITs: {hud.pitCount}
                     </div>
                   )}
@@ -765,7 +997,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
 
             {/* Bottom HUD Row */}
             <div className="flex flex-wrap items-end justify-between gap-3">
-              {/* Bottom-Left: Health, Armor, Vehicle Hull & Interact Prompt */}
+              {/* Bottom-Left: HP, Armor, Dash/Nitro, Vehicle */}
               <div className="space-y-2">
                 {hud.nearVehiclePrompt && (
                   <button
@@ -781,7 +1013,6 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 )}
 
                 <div className="rounded-lg border border-stone-700/90 bg-stone-950/90 px-3 py-2 text-white w-[185px] sm:w-[225px] space-y-1.5">
-                  {/* HP */}
                   <div className="flex items-center gap-2">
                     <Heart className="w-3.5 h-3.5 text-rose-500 shrink-0" aria-hidden="true" />
                     <div className="h-2 flex-1 rounded-xs bg-stone-800 overflow-hidden">
@@ -792,7 +1023,6 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                     </div>
                     <span className="font-mono text-[11px] w-7 text-right tabular-nums">{hud.hp}</span>
                   </div>
-                  {/* Armor */}
                   <div className="flex items-center gap-2">
                     <Shield className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-hidden="true" />
                     <div className="h-2 flex-1 rounded-xs bg-stone-800 overflow-hidden">
@@ -803,7 +1033,6 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                     </div>
                     <span className="font-mono text-[11px] w-7 text-right tabular-nums">{hud.armor}</span>
                   </div>
-                  {/* Nitro (driving) or Dash (on foot) */}
                   <div className="flex items-center gap-2">
                     <Zap
                       className={`w-3.5 h-3.5 shrink-0 ${
@@ -833,7 +1062,6 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                       {hud.inVehicle ? 'NITRO' : 'DASH'}
                     </span>
                   </div>
-                  {/* Vehicle Hull when driving */}
                   {hud.inVehicle && (
                     <div className="space-y-1 pt-1 border-t border-stone-800">
                       <div className="flex items-center gap-2">
@@ -861,8 +1089,8 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* Bottom-Right: 4-Slot Weapon Bar */}
-              <div className="pointer-events-auto grid grid-cols-4 gap-1 sm:gap-1.5">
+              {/* Bottom-Right: 6-Slot Arsenal Bar */}
+              <div className="pointer-events-auto grid grid-cols-3 sm:grid-cols-6 gap-1">
                 {HEIST_WEAPON_ORDER.map((wid) => {
                   const spec = HEIST_WEAPONS[wid];
                   const st = hud.weapons[wid];
@@ -873,7 +1101,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                       type="button"
                       disabled={!st?.unlocked}
                       onClick={() => selectWeapon(wid)}
-                      className={`rounded-lg border px-2 sm:px-2.5 py-1.5 text-left transition-colors min-w-[68px] sm:min-w-[92px] ${
+                      className={`rounded-lg border px-2 py-1.5 text-left transition-colors min-w-[66px] ${
                         !st?.unlocked
                           ? 'border-stone-800 bg-stone-950/75 text-stone-600 cursor-not-allowed'
                           : active
@@ -892,7 +1120,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                         )}
                       </div>
                       <div className="text-[11px] font-semibold truncate mt-0.5">
-                        {spec.name.split(' ').slice(-1)[0]}
+                        {spec.shortName}
                       </div>
                     </button>
                   );
@@ -902,10 +1130,9 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Optional Touch Controls Overlay */}
+        {/* Touch Controls Overlay */}
         {phase === 'playing' && touchMode && (
           <div className="pointer-events-none absolute inset-x-0 bottom-36 sm:bottom-24 z-10 flex items-end justify-between px-4">
-            {/* Left Virtual Stick */}
             <div
               className="pointer-events-auto relative h-28 w-28 rounded-full border-2 border-stone-500/70 bg-stone-900/75 touch-none select-none"
               onPointerDown={(e) => {
@@ -917,10 +1144,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                   // ignore
                 }
                 const rect = e.currentTarget.getBoundingClientRect();
-                joyOriginRef.current = {
-                  x: rect.left + rect.width / 2,
-                  y: rect.top + rect.height / 2,
-                };
+                joyOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
                 updateJoystickFromPointer(e.clientX, e.clientY);
               }}
               onPointerMove={(e) => {
@@ -937,14 +1161,27 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
               />
             </div>
 
-            {/* Right Action Buttons */}
             <div className="pointer-events-auto flex flex-col items-end gap-2">
-              {cameraMode === 'first-person' && (
-                <div className="rounded-md bg-stone-950/85 px-2 py-0.5 text-[10px] font-mono text-stone-300">
-                  Swipe screen or FIRE to look
-                </div>
-              )}
-              <div className="flex items-center gap-1.5 sm:gap-2">
+              <div className="flex items-center gap-1.5">
+                {!hud.inVehicle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTouchAimActive((prev) => {
+                        const next = !prev;
+                        inputRef.current.aiming = next;
+                        return next;
+                      });
+                    }}
+                    className={`h-10 px-2.5 rounded-lg border text-[11px] font-bold select-none ${
+                      touchAimActive
+                        ? 'border-emerald-400 bg-emerald-600/90 text-white'
+                        : 'border-stone-600 bg-stone-900/90 text-stone-200'
+                    }`}
+                  >
+                    ADS
+                  </button>
+                )}
                 <button
                   type="button"
                   onPointerDown={(e) => {
@@ -964,7 +1201,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                   onLostPointerCapture={() => {
                     inputRef.current.sprint = false;
                   }}
-                  className="h-11 px-2.5 rounded-lg border border-cyan-500/70 bg-stone-900/90 text-[11px] font-bold text-cyan-300 touch-none select-none"
+                  className="h-10 px-2.5 rounded-lg border border-cyan-500/70 bg-stone-900/90 text-[11px] font-bold text-cyan-300 touch-none select-none"
                 >
                   {hud.inVehicle ? 'NITRO' : 'SPRINT'}
                 </button>
@@ -987,10 +1224,29 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                   onLostPointerCapture={() => {
                     inputRef.current.handbrake = false;
                   }}
-                  className="h-11 px-2.5 rounded-lg border border-sky-500/70 bg-stone-900/90 text-[11px] font-bold text-sky-300 touch-none select-none"
+                  className="h-10 px-2.5 rounded-lg border border-sky-500/70 bg-stone-900/90 text-[11px] font-bold text-sky-300 touch-none select-none"
                 >
                   {hud.inVehicle ? 'DRIFT' : 'JUMP'}
                 </button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {hud.activeHeist?.stage === 'breach' &&
+                  (hud.activeHeist.contractKind === 'bank-heist' ||
+                    hud.activeHeist.contractKind === 'casino-vault') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        inputRef.current.surgeQueued = true;
+                      }}
+                      className={`h-11 px-2.5 rounded-lg border text-[11px] font-bold select-none ${
+                        hud.drillSurgeWindow
+                          ? 'border-emerald-300 bg-emerald-600 text-white'
+                          : 'border-amber-500/60 bg-stone-900/90 text-amber-300'
+                      }`}
+                    >
+                      SURGE
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1031,20 +1287,18 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
             <div className="w-full max-w-md rounded-xl border border-stone-700 bg-stone-900 p-6 text-white shadow-2xl space-y-5">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-xs font-mono text-amber-400">
-                  <span>3D ARCADE HEIST</span>
+                  <span>METRO HEIST 3D · REMASTERED</span>
                   <span aria-hidden="true">·</span>
-                  <span>NO STORY</span>
-                  <span aria-hidden="true">·</span>
-                  <span>PURE ESCAPE</span>
+                  <span>2-STAGE ESCAPES</span>
                 </div>
                 <h2 className="font-display text-2xl font-bold tracking-tight">Metro Heist 3D</h2>
                 <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
-                  Hit glowing heist targets across the city, jack getaway cars, unlock stronger
-                  guns, and survive escalating 5-Star police chases for as long as possible.
+                  Explore 4 districts with elevated Metro rail &amp; Harbor docks. Breach vaults,
+                  deliver loot to Pay-n-Spray bays for a +50% escape bonus, and outsmart Riot Shield,
+                  Sniper &amp; SWAT squads.
                 </p>
               </div>
 
-              {/* Saved Highscore Strip */}
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg border border-stone-800 bg-stone-950 p-2.5">
                   <div className="text-[10px] uppercase text-stone-400">Highscore</div>
@@ -1066,11 +1320,10 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* Compact Controls */}
               <div className="rounded-lg border border-stone-800 bg-stone-950/90 p-3 text-xs text-stone-300 space-y-1 font-mono">
                 <div><span className="text-white font-bold">WASD</span> Move / Drive · <span className="text-white font-bold">Shift</span> Sprint / Nitro · <span className="text-white font-bold">Space</span> Jump / Drift</div>
-                <div><span className="text-white font-bold">Click</span> Shoot · <span className="text-white font-bold">Right-Drag / Q·Z</span> Orbit Look · <span className="text-white font-bold">V</span> Camera</div>
-                <div><span className="text-white font-bold">E</span> Enter/Exit Car · <span className="text-white font-bold">1–4</span> Guns · <span className="text-white font-bold">R</span> Reload · Side-swipe rear cop quarters for <span className="text-sky-300 font-bold">PIT Spinouts</span></div>
+                <div><span className="text-white font-bold">Left-Click</span> Shoot · <span className="text-white font-bold">Right-Click</span> ADS Zoom · <span className="text-white font-bold">V</span> Camera</div>
+                <div><span className="text-white font-bold">E</span> Car · <span className="text-white font-bold">F</span> Drill Surge · <span className="text-white font-bold">G</span> Next Job · <span className="text-white font-bold">R</span> Reload · <span className="text-white font-bold">1–6</span> Guns</div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1128,7 +1381,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Busted / Game Over Modal */}
+        {/* Busted Modal */}
         {phase === 'busted' && lastSummary && (
           <div className="absolute inset-0 z-20 flex items-center justify-center bg-stone-950/85 p-4">
             <div className="w-full max-w-md rounded-xl border border-rose-500/50 bg-stone-900 p-6 text-white shadow-2xl space-y-5">
@@ -1267,7 +1520,6 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 </div>
               )}
 
-              {/* Stat Upgrades */}
               <div className="space-y-2">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
                   Permanent Upgrades
@@ -1327,7 +1579,6 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 })}
               </div>
 
-              {/* Starter Ride Selector */}
               <div className="space-y-2">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
                   Drop-In Getaway Car

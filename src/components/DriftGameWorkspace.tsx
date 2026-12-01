@@ -2,16 +2,22 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   ChevronLeft,
+  CloudLightning,
+  CloudRain,
   Flag,
   Flame,
   Gamepad2,
   Gauge,
   Maximize2,
   Minimize2,
+  Moon,
   Pause,
   Play,
   RotateCcw,
+  Sliders,
   Sparkles,
+  Sun,
+  Sunset,
   Timer,
   Trophy,
   Wind,
@@ -35,12 +41,16 @@ import {
   type DriftPhase,
   type DriftRunSummary,
   type DriftStandingEntry,
+  type DriftTimeOfDay,
+  type DriftTouchConfig,
   type DriftTrackId,
+  type DriftWeatherMode,
   type StoredDriftProgress,
 } from '../types/drift';
 import { recordDailyProgress } from '../utils/arcadeProgress';
 import { driftAudio } from '../utils/driftAudio';
 import {
+  DEFAULT_DRIFT_TOUCH_CONFIG,
   loadDriftProgress,
   recordDriftRunResult,
   saveDriftSelection,
@@ -118,6 +128,16 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const [aiDifficulty, setAiDifficulty] = useState<DriftAiDifficulty>(
     () => loadDriftProgress().selectedAiDifficulty ?? 'pro'
   );
+  const [weather, setWeather] = useState<DriftWeatherMode>(
+    () => loadDriftProgress().selectedWeather ?? 'clear'
+  );
+  const [timeOfDay, setTimeOfDay] = useState<DriftTimeOfDay>(
+    () => loadDriftProgress().selectedTimeOfDay ?? 'auto'
+  );
+  const [touchConfig, setTouchConfig] = useState<DriftTouchConfig>(
+    () => loadDriftProgress().touchConfig ?? { ...DEFAULT_DRIFT_TOUCH_CONFIG }
+  );
+  const [controlsModalOpen, setControlsModalOpen] = useState<boolean>(false);
   const [phase, setPhase] = useState<DriftPhase>('ready');
   const [cameraMode, setCameraMode] = useState<DriftCameraMode>('chase');
   const [runNonce, setRunNonce] = useState<number>(0);
@@ -128,6 +148,14 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   );
   const [autoGas, setAutoGas] = useState<boolean>(true);
   const [steerKnobVisual, setSteerKnobVisual] = useState<number>(0);
+
+  const updateTouchConfig = useCallback((patch: Partial<DriftTouchConfig>) => {
+    setTouchConfig((prev) => {
+      const next = { ...prev, ...patch };
+      setProgress(saveDriftSelection({ touchConfig: next }));
+      return next;
+    });
+  }, []);
 
   const {
     containerRef: driftFullscreenRef,
@@ -381,7 +409,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
   const handleTouchButtonDown = (
     e: React.PointerEvent<HTMLButtonElement>,
-    action: 'handbrake' | 'nitro' | 'brake' | 'throttle'
+    action: 'handbrake' | 'nitro' | 'brake' | 'throttle' | 'left' | 'right'
   ) => {
     e.preventDefault();
     driftAudio.unlock(soundEnabled);
@@ -400,7 +428,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
   const handleTouchButtonUp = (
     e: React.PointerEvent<HTMLButtonElement>,
-    action: 'handbrake' | 'nitro' | 'brake' | 'throttle'
+    action: 'handbrake' | 'nitro' | 'brake' | 'throttle' | 'left' | 'right'
   ) => {
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -491,7 +519,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setTouchMode((t) => !t)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 touchMode
                   ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
                   : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
@@ -501,11 +529,20 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               <span>Touch Controls</span>
             </button>
 
+            <button
+              type="button"
+              onClick={() => setControlsModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-2 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Customize Touch</span>
+            </button>
+
             {touchMode && (
               <button
                 type="button"
                 onClick={() => setAutoGas((a) => !a)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   autoGas
                     ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300'
                     : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
@@ -561,6 +598,9 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
           trackId={trackId}
           liveryId={liveryId}
           aiDifficulty={aiDifficulty}
+          weather={weather}
+          timeOfDay={timeOfDay}
+          steerSensitivity={touchConfig.steerSensitivity}
           phase={phase}
           cameraMode={cameraMode}
           runNonce={runNonce}
@@ -822,59 +862,103 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               </div>
             )}
 
-            {/* Upgraded Multi-Touch Mobile Controls Overlay */}
+            {/* Customizable Multi-Touch Mobile Controls Overlay */}
             {touchMode && (
-              <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 pointer-events-none">
-                {/* Left Thumb Zone: Continuous Analog Steering Drag Pad */}
-                <div className="pointer-events-auto flex flex-col gap-1.5">
-                  <div
-                    onPointerDown={handleSteerDown}
-                    onPointerMove={handleSteerMove}
-                    onPointerUp={handleSteerEnd}
-                    onPointerCancel={handleSteerEnd}
-                    className="relative h-24 w-48 sm:w-56 rounded-2xl bg-stone-950/88 border-2 border-white/25 touch-none select-none flex items-center justify-between px-4 overflow-hidden"
-                    aria-label="Analog steering wheel slider"
-                  >
-                    {/* Center tick & track */}
-                    <div className="absolute inset-x-5 top-1/2 -translate-y-1/2 h-2 rounded-full bg-stone-800 border border-white/10" />
-                    <div className="absolute left-1/2 top-4 bottom-4 w-0.5 -translate-x-1/2 bg-white/20" />
-
-                    {/* Directional Left/Right indicators */}
-                    <span
-                      className={`relative z-10 font-black text-base transition-colors ${
-                        steerKnobVisual < -0.15 ? 'text-emerald-400' : 'text-stone-400'
-                      }`}
-                    >
-                      ◀
-                    </span>
-                    <span
-                      className={`relative z-10 font-black text-base transition-colors ${
-                        steerKnobVisual > 0.15 ? 'text-emerald-400' : 'text-stone-400'
-                      }`}
-                    >
-                      ▶
-                    </span>
-
-                    {/* Analog Steering Thumb Puck */}
-                    <div
-                      className="pointer-events-none absolute top-1/2 left-1/2 h-14 w-14 -mt-7 -ml-7 rounded-full bg-emerald-500/95 border-2 border-white shadow-lg flex items-center justify-center text-stone-950 font-black text-[10px] tracking-wider"
-                      style={{
-                        transform: `translateX(${steerKnobVisual * 58}px)`,
-                      }}
-                    >
-                      STEER
+              <div
+                className={`absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 pointer-events-none ${
+                  touchConfig.swapSides ? 'flex-row-reverse' : 'flex-row'
+                }`}
+                style={{ opacity: touchConfig.opacity }}
+              >
+                {/* Steering Pad / Buttons */}
+                <div
+                  className="pointer-events-auto flex flex-col gap-1.5"
+                  style={{
+                    transform: `scale(${touchConfig.scale})`,
+                    transformOrigin: touchConfig.swapSides ? 'bottom right' : 'bottom left',
+                  }}
+                >
+                  {touchConfig.steerMode === 'buttons' ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTouchButtonDown(e, 'left')}
+                        onPointerUp={(e) => handleTouchButtonUp(e, 'left')}
+                        onPointerCancel={(e) => handleTouchButtonUp(e, 'left')}
+                        aria-label="Steer left"
+                        className="h-20 w-24 rounded-2xl bg-stone-950/90 border-2 border-white/25 text-white font-black text-lg active:scale-95 active:border-emerald-400 touch-none select-none flex items-center justify-center"
+                      >
+                        ◀
+                      </button>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTouchButtonDown(e, 'right')}
+                        onPointerUp={(e) => handleTouchButtonUp(e, 'right')}
+                        onPointerCancel={(e) => handleTouchButtonUp(e, 'right')}
+                        aria-label="Steer right"
+                        className="h-20 w-24 rounded-2xl bg-stone-950/90 border-2 border-white/25 text-white font-black text-lg active:scale-95 active:border-emerald-400 touch-none select-none flex items-center justify-center"
+                      >
+                        ▶
+                      </button>
                     </div>
-                  </div>
+                  ) : (
+                    <div
+                      onPointerDown={handleSteerDown}
+                      onPointerMove={handleSteerMove}
+                      onPointerUp={handleSteerEnd}
+                      onPointerCancel={handleSteerEnd}
+                      className="relative h-24 w-48 sm:w-56 rounded-2xl bg-stone-950/88 border-2 border-white/25 touch-none select-none flex items-center justify-between px-4 overflow-hidden"
+                      aria-label="Analog steering wheel slider"
+                    >
+                      {/* Center tick & track */}
+                      <div className="absolute inset-x-5 top-1/2 -translate-y-1/2 h-2 rounded-full bg-stone-800 border border-white/10" />
+                      <div className="absolute left-1/2 top-4 bottom-4 w-0.5 -translate-x-1/2 bg-white/20" />
+
+                      {/* Directional Left/Right indicators */}
+                      <span
+                        className={`relative z-10 font-black text-base transition-colors ${
+                          steerKnobVisual < -0.15 ? 'text-emerald-400' : 'text-stone-400'
+                        }`}
+                      >
+                        ◀
+                      </span>
+                      <span
+                        className={`relative z-10 font-black text-base transition-colors ${
+                          steerKnobVisual > 0.15 ? 'text-emerald-400' : 'text-stone-400'
+                        }`}
+                      >
+                        ▶
+                      </span>
+
+                      {/* Analog Steering Thumb Puck */}
+                      <div
+                        className="pointer-events-none absolute top-1/2 left-1/2 h-14 w-14 -mt-7 -ml-7 rounded-full bg-emerald-500/95 border-2 border-white shadow-lg flex items-center justify-center text-stone-950 font-black text-[10px] tracking-wider"
+                        style={{
+                          transform: `translateX(${steerKnobVisual * 58}px)`,
+                        }}
+                      >
+                        STEER
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Right Thumb Zone: Ergonomic Drift / Nitro / Brake / Gas Cluster */}
-                <div className="pointer-events-auto flex flex-col items-end gap-2">
+                {/* Pedals & Quick Utility Cluster */}
+                <div
+                  className={`pointer-events-auto flex flex-col gap-2 ${
+                    touchConfig.swapSides ? 'items-start' : 'items-end'
+                  }`}
+                  style={{
+                    transform: `scale(${touchConfig.scale})`,
+                    transformOrigin: touchConfig.swapSides ? 'bottom left' : 'bottom right',
+                  }}
+                >
                   {/* Quick Utility Row */}
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={cycleCamera}
-                      className="h-11 px-3 rounded-xl border border-white/20 bg-stone-950/88 text-[11px] font-bold text-emerald-300 flex items-center gap-1.5 touch-none select-none active:bg-stone-800"
+                      className="h-10 px-2.5 rounded-xl border border-white/20 bg-stone-950/88 text-[11px] font-bold text-emerald-300 flex items-center gap-1 touch-none select-none active:bg-stone-800 whitespace-nowrap"
                     >
                       <Camera className="w-3.5 h-3.5" />
                       <span>{cameraLabel}</span>
@@ -882,7 +966,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setAutoGas((a) => !a)}
-                      className={`h-11 px-3 rounded-xl border text-[11px] font-bold touch-none select-none ${
+                      className={`h-10 px-2.5 rounded-xl border text-[11px] font-bold touch-none select-none whitespace-nowrap ${
                         autoGas
                           ? 'bg-sky-950/90 border-sky-400/60 text-sky-300'
                           : 'bg-stone-950/88 border-white/20 text-stone-300'
@@ -892,15 +976,23 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                     </button>
                     <button
                       type="button"
+                      onClick={() => setControlsModalOpen(true)}
+                      aria-label="Customize touch controls"
+                      className="h-10 w-10 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
+                    >
+                      <Sliders className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={startRace}
                       aria-label="Restart race"
-                      className="h-11 w-11 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
+                      className="h-10 w-10 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
                     >
                       <RotateCcw className="w-4 h-4" />
                     </button>
                   </div>
 
-                  {/* Primary Action Pedals (all >= 56px tall) */}
+                  {/* Primary Action Pedals */}
                   <div className="flex items-end gap-2">
                     <button
                       type="button"
@@ -1111,14 +1203,85 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={startRace}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-sm font-bold text-white hover:bg-emerald-500 transition-colors"
-              >
-                <Play className="w-4 h-4" />
-                <span>Start {activeTrack.laps}-Lap Race ({activeTrack.name})</span>
-              </button>
+              {/* Weather & Time of Day Atmosphere Selectors */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Weather Conditions</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {([
+                      { id: 'clear', label: 'Clear', Icon: Sun },
+                      { id: 'overcast', label: 'Cloudy', Icon: Wind },
+                      { id: 'rain', label: 'Rain', Icon: CloudRain },
+                      { id: 'storm', label: 'Storm', Icon: CloudLightning },
+                    ] as const).map(({ id, label, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setWeather(id);
+                          setProgress(saveDriftSelection({ selectedWeather: id }));
+                        }}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                          weather === id
+                            ? 'border-sky-400 bg-sky-950/60 text-sky-300'
+                            : 'border-stone-700 bg-stone-800/70 text-stone-300 hover:bg-stone-800'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Time of Day</div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {([
+                      { id: 'auto', label: 'Track', Icon: Sparkles },
+                      { id: 'day', label: 'Day', Icon: Sun },
+                      { id: 'sunset', label: 'Sunset', Icon: Sunset },
+                      { id: 'night', label: 'Night', Icon: Moon },
+                    ] as const).map(({ id, label, Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setTimeOfDay(id);
+                          setProgress(saveDriftSelection({ selectedTimeOfDay: id }));
+                        }}
+                        className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-[11px] font-semibold whitespace-nowrap transition-colors ${
+                          timeOfDay === id
+                            ? 'border-amber-400 bg-amber-950/55 text-amber-300'
+                            : 'border-stone-700 bg-stone-800/70 text-stone-300 hover:bg-stone-800'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  onClick={startRace}
+                  className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-sm font-bold text-white hover:bg-emerald-500 transition-colors"
+                >
+                  <Play className="w-4 h-4" />
+                  <span>Start {activeTrack.laps}-Lap Race ({activeTrack.name})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setControlsModalOpen(true)}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-800 py-3 px-4 text-xs font-bold text-stone-200 hover:bg-stone-700 transition-colors whitespace-nowrap"
+                >
+                  <Sliders className="w-4 h-4 text-emerald-400" />
+                  <span>Mobile Controls</span>
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -1251,6 +1414,232 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   className="rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
                 >
                   Race Again
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Customize Mobile Controls Modal */}
+        {controlsModalOpen && (
+          <div className="absolute inset-0 z-30 flex items-center justify-center bg-stone-950/88 p-4">
+            <div className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl border border-stone-700 bg-stone-900 p-5 text-white space-y-4 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-emerald-400" />
+                  <h3 className="font-display text-lg font-bold">Customize Mobile Controls</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setControlsModalOpen(false)}
+                  className="rounded-lg border border-stone-700 bg-stone-800 px-3 py-1 text-xs font-semibold text-stone-200 hover:bg-stone-700"
+                >
+                  Done
+                </button>
+              </div>
+
+              {/* Steering Style */}
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-stone-300">Steering Mode</div>
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { id: 'slider', label: 'Analog Slider' },
+                    { id: 'buttons', label: 'Left / Right Buttons' },
+                  ] as const).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateTouchConfig({ steerMode: opt.id })}
+                      className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                        touchConfig.steerMode === opt.id
+                          ? 'border-emerald-500 bg-emerald-950/55 text-emerald-300'
+                          : 'border-stone-700 bg-stone-800 text-stone-300 hover:bg-stone-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Layout Handedness */}
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-stone-300">Layout Side</div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateTouchConfig({ swapSides: false })}
+                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                      !touchConfig.swapSides
+                        ? 'border-emerald-500 bg-emerald-950/55 text-emerald-300'
+                        : 'border-stone-700 bg-stone-800 text-stone-300 hover:bg-stone-700'
+                    }`}
+                  >
+                    Steer Left · Pedals Right
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateTouchConfig({ swapSides: true })}
+                    className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+                      touchConfig.swapSides
+                        ? 'border-emerald-500 bg-emerald-950/55 text-emerald-300'
+                        : 'border-stone-700 bg-stone-800 text-stone-300 hover:bg-stone-700'
+                    }`}
+                  >
+                    Pedals Left · Steer Right
+                  </button>
+                </div>
+              </div>
+
+              {/* Control Size & Steering Sensitivity */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Button Size</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { val: 0.85, label: 'Small' },
+                      { val: 1, label: 'Med' },
+                      { val: 1.15, label: 'Large' },
+                    ].map((s) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        onClick={() => updateTouchConfig({ scale: s.val })}
+                        className={`rounded-lg border py-1.5 text-[11px] font-semibold ${
+                          Math.abs(touchConfig.scale - s.val) < 0.05
+                            ? 'border-sky-400 bg-sky-950/50 text-sky-300'
+                            : 'border-stone-700 bg-stone-800 text-stone-300'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Steer Response</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { val: 0.78, label: 'Smooth' },
+                      { val: 1, label: 'Normal' },
+                      { val: 1.28, label: 'Sharp' },
+                    ].map((s) => (
+                      <button
+                        key={s.label}
+                        type="button"
+                        onClick={() => updateTouchConfig({ steerSensitivity: s.val })}
+                        className={`rounded-lg border py-1.5 text-[11px] font-semibold ${
+                          Math.abs(touchConfig.steerSensitivity - s.val) < 0.05
+                            ? 'border-amber-400 bg-amber-950/50 text-amber-300'
+                            : 'border-stone-700 bg-stone-800 text-stone-300'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Opacity + Auto-Gas */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Overlay Opacity</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[0.65, 0.85, 1].map((op) => (
+                      <button
+                        key={op}
+                        type="button"
+                        onClick={() => updateTouchConfig({ opacity: op })}
+                        className={`rounded-lg border py-1.5 text-[11px] font-mono font-semibold ${
+                          Math.abs(touchConfig.opacity - op) < 0.05
+                            ? 'border-emerald-400 bg-emerald-950/50 text-emerald-300'
+                            : 'border-stone-700 bg-stone-800 text-stone-300'
+                        }`}
+                      >
+                        {Math.round(op * 100)}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Throttle Mode</div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setAutoGas(true)}
+                      className={`rounded-lg border py-1.5 text-[11px] font-semibold ${
+                        autoGas
+                          ? 'border-sky-400 bg-sky-950/50 text-sky-300'
+                          : 'border-stone-700 bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Auto-Gas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAutoGas(false)}
+                      className={`rounded-lg border py-1.5 text-[11px] font-semibold ${
+                        !autoGas
+                          ? 'border-sky-400 bg-sky-950/50 text-sky-300'
+                          : 'border-stone-700 bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      Gas Pedal
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Live Mini Preview */}
+              <div className="rounded-xl border border-stone-800 bg-stone-950 p-3 space-y-2">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-stone-400">
+                  Live Layout Preview
+                </div>
+                <div
+                  className={`flex items-center justify-between gap-2 ${
+                    touchConfig.swapSides ? 'flex-row-reverse' : 'flex-row'
+                  }`}
+                  style={{ opacity: touchConfig.opacity }}
+                >
+                  {touchConfig.steerMode === 'buttons' ? (
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded-lg border border-white/25 bg-stone-900 px-3 py-2 text-xs font-black">◀</span>
+                      <span className="rounded-lg border border-white/25 bg-stone-900 px-3 py-2 text-xs font-black">▶</span>
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-white/25 bg-stone-900 px-5 py-2 text-[10px] font-bold text-emerald-300">
+                      ◀ SLIDER ▶
+                    </div>
+                  )}
+                  <div className="flex items-center gap-1 text-[10px] font-bold">
+                    <span className="rounded bg-rose-700 px-2 py-1.5">BRK</span>
+                    <span className="rounded bg-amber-600 px-2 py-1.5">SLD</span>
+                    <span className="rounded bg-sky-700 px-2 py-1.5">N2O</span>
+                    {!autoGas && <span className="rounded bg-emerald-600 px-2 py-1.5">GAS</span>}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => updateTouchConfig({ ...DEFAULT_DRIFT_TOUCH_CONFIG })}
+                  className="rounded-lg border border-stone-700 bg-stone-800 px-3 py-2 text-xs font-semibold text-stone-300 hover:bg-stone-700"
+                >
+                  Reset Default
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTouchMode(true);
+                    setControlsModalOpen(false);
+                  }}
+                  className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500"
+                >
+                  Enable Touch &amp; Save
                 </button>
               </div>
             </div>

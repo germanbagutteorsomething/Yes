@@ -21,7 +21,9 @@ import {
   type DriftPhase,
   type DriftRacerBlip,
   type DriftStandingEntry,
+  type DriftTimeOfDay,
   type DriftTrackId,
+  type DriftWeatherMode,
 } from '../types/drift';
 import { driftAudio } from '../utils/driftAudio';
 import {
@@ -37,6 +39,9 @@ interface DriftViewportProps {
   trackId: DriftTrackId;
   liveryId: DriftLiveryId;
   aiDifficulty: DriftAiDifficulty;
+  weather: DriftWeatherMode;
+  timeOfDay: DriftTimeOfDay;
+  steerSensitivity: number;
   phase: DriftPhase;
   cameraMode: DriftCameraMode;
   runNonce: number;
@@ -121,6 +126,9 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
   trackId,
   liveryId,
   aiDifficulty,
+  weather,
+  timeOfDay,
+  steerSensitivity,
   phase,
   cameraMode,
   runNonce,
@@ -139,6 +147,8 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
   cameraModeRef.current = cameraMode;
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const steerSensRef = useRef(steerSensitivity);
+  steerSensRef.current = steerSensitivity;
   const bestGhostRef = useRef(bestGhost);
   bestGhostRef.current = bestGhost;
   const bestLapMsRef = useRef(bestLapMs);
@@ -157,6 +167,85 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     const sampled = sampleClosedTrackSpline(track, 300);
     const pts = sampled.points;
     const totalLength = sampled.totalLength || 900;
+
+    // Resolve atmosphere & lighting from Time of Day + Weather
+    let skyTop = track.skyTop;
+    let skyHorizon = track.skyHorizon;
+    let fogColor = track.fogColor;
+    let fogDensity = 0.002;
+    let sunColor = track.sunColor;
+    let sunPos: [number, number, number] = [...track.sunPos];
+    let sunIntensity = 1.75;
+    let hemiSky = 0xbae6fd;
+    let hemiGround = 0x1e293b;
+    let hemiIntensity = 0.78;
+    let headlightsOn = false;
+
+    if (timeOfDay === 'day') {
+      skyTop = '#1d4ed8';
+      skyHorizon = '#bae6fd';
+      fogColor = '#93c5fd';
+      sunColor = '#fffbeb';
+      sunPos = [88, 128, 62];
+      sunIntensity = 1.98;
+      hemiSky = 0xe0f2fe;
+      hemiGround = 0x334155;
+      hemiIntensity = 0.88;
+    } else if (timeOfDay === 'sunset') {
+      skyTop = '#311042';
+      skyHorizon = '#fb923c';
+      fogColor = '#9a3412';
+      sunColor = '#fdba74';
+      sunPos = [118, 28, -96];
+      sunIntensity = 1.85;
+      hemiSky = 0xfdba74;
+      hemiGround = 0x1e1b4b;
+      hemiIntensity = 0.76;
+      headlightsOn = true;
+    } else if (timeOfDay === 'night') {
+      skyTop = '#020617';
+      skyHorizon = '#1e293b';
+      fogColor = '#0b1120';
+      fogDensity = 0.0028;
+      sunColor = '#93c5fd';
+      sunPos = [-75, 92, 65];
+      sunIntensity = 0.96;
+      hemiSky = 0x38bdf8;
+      hemiGround = 0x090d16;
+      hemiIntensity = 0.62;
+      headlightsOn = true;
+    }
+
+    const isRain = weather === 'rain';
+    const isStorm = weather === 'storm';
+    const isWet = Boolean(track.wetRoad) || isRain || isStorm;
+
+    if (weather === 'overcast') {
+      skyTop = timeOfDay === 'night' ? '#090d16' : '#475569';
+      skyHorizon = timeOfDay === 'night' ? '#1e293b' : '#94a3b8';
+      fogColor = timeOfDay === 'night' ? '#0f172a' : '#64748b';
+      fogDensity = 0.0033;
+      sunIntensity *= 0.66;
+      hemiIntensity *= 0.9;
+    } else if (isRain) {
+      skyTop = timeOfDay === 'night' ? '#020617' : '#334155';
+      skyHorizon = timeOfDay === 'night' ? '#1e293b' : '#64748b';
+      fogColor = timeOfDay === 'night' ? '#0f172a' : '#475569';
+      fogDensity = 0.0039;
+      sunIntensity *= 0.58;
+      hemiIntensity *= 0.85;
+      headlightsOn = true;
+    } else if (isStorm) {
+      skyTop = '#090d16';
+      skyHorizon = '#1e293b';
+      fogColor = '#0f172a';
+      fogDensity = 0.0046;
+      sunIntensity = 0.78;
+      hemiSky = 0x64748b;
+      hemiGround = 0x090d16;
+      hemiIntensity = 0.56;
+      headlightsOn = true;
+    }
 
     const isSoftwareGl = (() => {
       const gl = document.createElement('canvas').getContext('webgl2');
@@ -187,7 +276,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(track.fogColor, 0.002);
+    scene.fog = new THREE.FogExp2(fogColor, fogDensity);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -200,8 +289,8 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       1500
     );
 
-    // Sky Dome + Solar Disc
-    const skyTex = createSkyTexture(track.skyTop, track.skyHorizon);
+    // Sky Dome + Solar/Lunar Disc
+    const skyTex = createSkyTexture(skyTop, skyHorizon);
     const skyDome = new THREE.Mesh(
       new THREE.SphereGeometry(720, 24, 16),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
@@ -210,17 +299,22 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
     const sunDisc = new THREE.Mesh(
       new THREE.SphereGeometry(18, 16, 12),
-      new THREE.MeshBasicMaterial({ color: track.sunColor, fog: false })
+      new THREE.MeshBasicMaterial({
+        color: sunColor,
+        fog: false,
+        transparent: isRain || isStorm || weather === 'overcast',
+        opacity: isStorm ? 0.18 : isRain || weather === 'overcast' ? 0.35 : 1,
+      })
     );
-    sunDisc.position.set(track.sunPos[0] * 3.1, track.sunPos[1] * 1.4, track.sunPos[2] * 3.1);
+    sunDisc.position.set(sunPos[0] * 3.1, sunPos[1] * 1.4, sunPos[2] * 3.1);
     scene.add(sunDisc);
 
-    // Warm/Cool Lighting Rig matched to Biome
-    const hemi = new THREE.HemisphereLight(0xbae6fd, 0x1e293b, 0.78);
+    // Warm/Cool Lighting Rig matched to Biome + Weather + Time of Day
+    const hemi = new THREE.HemisphereLight(hemiSky, hemiGround, hemiIntensity);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(track.sunColor, 1.75);
-    sun.position.set(track.sunPos[0], track.sunPos[1], track.sunPos[2]);
+    const sun = new THREE.DirectionalLight(sunColor, sunIntensity);
+    sun.position.set(sunPos[0], sunPos[1], sunPos[2]);
     sun.castShadow = !isSoftwareGl;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.left = -230;
@@ -276,13 +370,13 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUvs, 2));
     roadGeo.setIndex(roadIndices);
 
-    const roadTex = createRoadAsphaltTexture(track.accentHex, maxAniso, Boolean(track.wetRoad));
+    const roadTex = createRoadAsphaltTexture(track.accentHex, maxAniso, isWet);
     const roadMesh = new THREE.Mesh(
       roadGeo,
       new THREE.MeshStandardMaterial({
         map: roadTex,
-        roughness: track.wetRoad ? 0.34 : 0.72,
-        metalness: track.wetRoad ? 0.22 : 0.08,
+        roughness: isWet ? 0.28 : 0.72,
+        metalness: isWet ? 0.28 : 0.08,
       })
     );
     roadMesh.receiveShadow = true;
@@ -393,6 +487,35 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     }
     sparkInst.instanceMatrix.needsUpdate = true;
 
+    // Instanced Weather Rain Streaks (active in Rain or Storm)
+    const RAIN_COUNT = isStorm ? 220 : isRain ? 140 : 0;
+    let rainInst: THREE.InstancedMesh | null = null;
+    const rainDrops: Array<{ ox: number; oy: number; oz: number; speed: number }> = [];
+    if (RAIN_COUNT > 0) {
+      rainInst = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(0.032, 1.15, 0.032),
+        new THREE.MeshBasicMaterial({
+          color: 0xbae6fd,
+          transparent: true,
+          opacity: isStorm ? 0.42 : 0.3,
+          depthWrite: false,
+        }),
+        RAIN_COUNT
+      );
+      rainInst.frustumCulled = false;
+      for (let i = 0; i < RAIN_COUNT; i++) {
+        rainDrops.push({
+          ox: (Math.random() - 0.5) * 44,
+          oy: Math.random() * 20 + 0.5,
+          oz: (Math.random() - 0.5) * 44,
+          speed: (isStorm ? 34 : 26) + (i % 5) * 3,
+        });
+      }
+      scene.add(rainInst);
+    }
+    let stormFlashTimer = 0;
+    let stormNextFlashIn = 4.5 + Math.random() * 5;
+
     const spawnSmoke = (x: number, y: number, z: number, vx: number, vz: number) => {
       const s = smokePool[smokeCursor];
       smokeCursor = (smokeCursor + 1) % SMOKE_COUNT;
@@ -425,6 +548,8 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
     // Player Car (with full Cockpit Interior), Ghost & 3 Smart Tactical AI Rivals
     const playerCar = buildDriftCarRig(livery, false, true);
+    playerCar.headMat.emissiveIntensity = headlightsOn ? 2.1 : 0.9;
+    for (const beam of playerCar.headlightBeams) beam.visible = headlightsOn;
     scene.add(playerCar.root);
 
     const ghostCar = buildDriftCarRig(livery, true, false);
@@ -448,6 +573,8 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
     const rivals: RivalState[] = rivalLiveries.map((rl, rIdx) => {
       const rig = buildDriftCarRig(rl, false, false);
+      rig.headMat.emissiveIntensity = headlightsOn ? 2.0 : 0.9;
+      for (const beam of rig.headlightBeams) beam.visible = headlightsOn;
       const profile = AI_DRIVER_PROFILES[rl.id];
       const startT = 0.006 + rIdx * 0.0065;
       const idx = Math.floor(startT * N) % N;
@@ -656,6 +783,47 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         world.turbines[i].rotation.z -= dt * 1.4;
       }
 
+      // Dynamic Rain Streaks & Storm Lightning Flash
+      if (rainInst) {
+        const tilt = isStorm ? 0.22 : 0.1;
+        for (let r = 0; r < RAIN_COUNT; r++) {
+          const drop = rainDrops[r];
+          drop.oy -= drop.speed * dt;
+          drop.ox -= drop.speed * tilt * dt;
+          if (drop.oy < 0.2) {
+            drop.oy += 20;
+            drop.ox = (Math.random() - 0.5) * 44;
+          }
+          _dummy.position.set(
+            camera.position.x + drop.ox,
+            Math.max(0.2, camera.position.y - 8 + drop.oy),
+            camera.position.z + drop.oz
+          );
+          _dummy.rotation.set(0.08, 0, tilt);
+          _dummy.scale.set(1, 1, 1);
+          _dummy.updateMatrix();
+          rainInst.setMatrixAt(r, _dummy.matrix);
+        }
+        rainInst.instanceMatrix.needsUpdate = true;
+      }
+
+      if (isStorm) {
+        stormNextFlashIn -= dt;
+        if (stormNextFlashIn <= 0) {
+          stormFlashTimer = 0.24;
+          stormNextFlashIn = 4.5 + Math.random() * 6.5;
+        }
+        if (stormFlashTimer > 0) {
+          stormFlashTimer = Math.max(0, stormFlashTimer - dt);
+          const pulse = Math.sin((stormFlashTimer / 0.24) * Math.PI);
+          sun.intensity = sunIntensity + pulse * 2.6;
+          hemi.intensity = hemiIntensity + pulse * 0.9;
+        } else {
+          sun.intensity = sunIntensity;
+          hemi.intensity = hemiIntensity;
+        }
+      }
+
       if (curPhase === 'ready') {
         playerCar.canopyMesh.visible = true;
         camera.up.set(0, 1, 0);
@@ -718,10 +886,11 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         const totalSpeed = Math.hypot(sim.vx, sim.vz);
 
         const digitalSteer = (inp.left ? 1 : 0) - (inp.right ? 1 : 0);
-        const steerInput =
+        const rawSteer =
           Math.abs(inp.steerAxis) > 0.02
-            ? Math.max(-1, Math.min(1, inp.steerAxis))
-            : digitalSteer;
+            ? Math.max(-1, Math.min(1, inp.steerAxis * steerSensRef.current))
+            : digitalSteer * Math.min(1.2, steerSensRef.current);
+        const steerInput = Math.max(-1.15, Math.min(1.15, rawSteer));
         const targetSteer = steerInput * (inp.handbrake ? 0.56 : 0.42);
         sim.steerAngle = THREE.MathUtils.damp(sim.steerAngle, targetSteer, 13, dt);
 
@@ -793,8 +962,9 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
           const fComp = sim.vx * newFx + sim.vz * newFz;
           const lComp = sim.vx * newRx + sim.vz * newRz;
-          // High-grip GT circuit cornering by default; hold handbrake for tight-hairpin slide
-          const latGrip = inp.handbrake ? 3.1 : 10.8;
+          // High-grip GT circuit cornering by default; hold handbrake for tight-hairpin slide (slight wet slip)
+          const wetGripMul = isStorm ? 0.8 : isRain ? 0.86 : 1.0;
+          const latGrip = (inp.handbrake ? 3.1 : 10.8) * wetGripMul;
           const dampedLat = lComp * Math.exp(-latGrip * dt);
 
           const clampedFwd = Math.max(-22, Math.min(maxSpd, fComp));
@@ -1280,6 +1450,14 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           sim.driftMultiplier = 1;
         }
 
+        // Wet Tire Water Spray behind high-speed wheels in Rain/Storm
+        if (raceLive && isWet && !offTrack && totalSpeed > 26 && Math.random() < (isSoftwareGl ? 0.25 : 0.65)) {
+          const rearX = sim.x - fx * 1.48;
+          const rearZ = sim.z - fz * 1.48;
+          spawnSmoke(rearX - rx * 1.0, sim.y, rearZ - rz * 1.0, sim.vx * 0.4, sim.vz * 0.4);
+          spawnSmoke(rearX + rx * 1.0, sim.y, rearZ + rz * 1.0, sim.vx * 0.4, sim.vz * 0.4);
+        }
+
         // Lap & Checkpoint Progress
         if (raceLive) {
           sim.currentLapMs += dt * 1000;
@@ -1649,7 +1827,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [aiDifficulty, liveryId, runNonce, trackId]);
+  }, [aiDifficulty, liveryId, runNonce, timeOfDay, trackId, weather]);
 
   return <div ref={mountRef} className="w-full h-full" />;
 };
