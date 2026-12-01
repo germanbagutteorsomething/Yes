@@ -14,6 +14,8 @@ export type DriftTrackId =
 
 export type DriftLiveryId = 'emerald-gt' | 'solar-flare' | 'cobalt-carbon' | 'crimson-spec';
 
+export type DriftAiDifficulty = 'club' | 'pro' | 'legend';
+
 export type DriftCameraMode = 'chase' | 'cockpit' | 'drift' | 'hood';
 
 export type DriftBiome =
@@ -128,6 +130,7 @@ export interface StoredDriftTrackRecord {
 export interface StoredDriftProgress {
   selectedTrackId: DriftTrackId;
   selectedLiveryId: DriftLiveryId;
+  selectedAiDifficulty?: DriftAiDifficulty;
   records: Partial<Record<DriftTrackId, StoredDriftTrackRecord>>;
 }
 
@@ -147,6 +150,18 @@ export interface DriftRacerBlip {
   z: number;
   isPlayer?: boolean;
   color: string;
+  name?: string;
+  isBoosting?: boolean;
+}
+
+export interface DriftStandingEntry {
+  id: string;
+  name: string;
+  color: string;
+  position: number;
+  isPlayer: boolean;
+  gapSec: number;
+  isBoosting?: boolean;
 }
 
 export interface DriftHudSnapshot {
@@ -175,6 +190,7 @@ export interface DriftHudSnapshot {
   ghostX: number | null;
   ghostZ: number | null;
   rivals: DriftRacerBlip[];
+  standings: DriftStandingEntry[];
   offTrack: boolean;
   calloutText: string;
   calloutTone: 'apex' | 'nitro' | 'draft' | 'pass' | 'lap';
@@ -188,6 +204,7 @@ export interface DriftRunSummary {
   driftScore: number;
   position: number;
   totalCars: number;
+  standings: DriftStandingEntry[];
   isNewBestRace: boolean;
   isNewBestLap: boolean;
   xpEarned: number;

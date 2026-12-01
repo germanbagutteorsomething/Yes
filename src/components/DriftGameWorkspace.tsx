@@ -26,6 +26,7 @@ import { DriftViewport } from '../drift/DriftViewport';
 import { useFullscreen } from '../hooks/useFullscreen';
 import {
   DRIFT_LIVERIES,
+  type DriftAiDifficulty,
   type DriftCameraMode,
   type DriftGhostSample,
   type DriftHudSnapshot,
@@ -33,6 +34,7 @@ import {
   type DriftLiveryId,
   type DriftPhase,
   type DriftRunSummary,
+  type DriftStandingEntry,
   type DriftTrackId,
   type StoredDriftProgress,
 } from '../types/drift';
@@ -76,6 +78,7 @@ const INITIAL_HUD: DriftHudSnapshot = {
   ghostX: null,
   ghostZ: null,
   rivals: [],
+  standings: [],
   offTrack: false,
   calloutText: '',
   calloutTone: 'apex',
@@ -112,6 +115,9 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const [progress, setProgress] = useState<StoredDriftProgress>(() => loadDriftProgress());
   const [trackId, setTrackId] = useState<DriftTrackId>(() => loadDriftProgress().selectedTrackId);
   const [liveryId, setLiveryId] = useState<DriftLiveryId>(() => loadDriftProgress().selectedLiveryId);
+  const [aiDifficulty, setAiDifficulty] = useState<DriftAiDifficulty>(
+    () => loadDriftProgress().selectedAiDifficulty ?? 'pro'
+  );
   const [phase, setPhase] = useState<DriftPhase>('ready');
   const [cameraMode, setCameraMode] = useState<DriftCameraMode>('chase');
   const [runNonce, setRunNonce] = useState<number>(0);
@@ -278,6 +284,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       driftScore: number;
       position: number;
       totalCars: number;
+      standings: DriftStandingEntry[];
       ghostSamples: DriftGhostSample[];
     }) => {
       const saved = recordDriftRunResult({
@@ -303,6 +310,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         driftScore: result.driftScore,
         position: result.position,
         totalCars: result.totalCars,
+        standings: result.standings,
         isNewBestRace: saved.isNewBestRace,
         isNewBestLap: saved.isNewBestLap,
         xpEarned,
@@ -552,6 +560,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         <DriftViewport
           trackId={trackId}
           liveryId={liveryId}
+          aiDifficulty={aiDifficulty}
           phase={phase}
           cameraMode={cameraMode}
           runNonce={runNonce}
@@ -566,7 +575,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         {/* Live Telemetry Overlay (only when running) */}
         {phase === 'running' && (
           <>
-            {/* Top-Left: Position Badge, Lap & Timers */}
+            {/* Top-Left: Position Badge, Lap, Timers & Live Battle Standings */}
             <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1 rounded-xl bg-stone-950/88 border border-white/15 px-3 py-2 text-white">
               <div className="flex items-center gap-2.5">
                 <span
@@ -596,6 +605,30 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   </span>
                 )}
               </div>
+              {hud.standings.length > 0 && (
+                <div className="hidden sm:flex flex-col gap-0.5 mt-1 pt-1 border-t border-white/10 text-[10px] font-mono tabular-nums">
+                  {hud.standings.map((st) => (
+                    <div
+                      key={st.id}
+                      className={`flex items-center justify-between gap-4 ${
+                        st.isPlayer ? 'text-emerald-300 font-bold' : 'text-stone-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span className="w-4 text-stone-400">P{st.position}</span>
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: st.color }}
+                        />
+                        <span className="truncate">{st.name}</span>
+                      </span>
+                      <span className="text-stone-400 shrink-0">
+                        {st.position === 1 ? 'LEAD' : `+${st.gapSec.toFixed(1)}s`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Top-Right: Circuit Minimap SVG with AI Rivals & Ghost */}
@@ -1025,6 +1058,33 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 </div>
 
                 <div className="space-y-1.5 shrink-0">
+                  <div className="text-xs font-semibold text-stone-300">AI Rivals Pace</div>
+                  <div className="flex items-center gap-1.5">
+                    {([
+                      { id: 'club', label: 'Club' },
+                      { id: 'pro', label: 'GT Pro' },
+                      { id: 'legend', label: 'Legend' },
+                    ] as const).map((tier) => (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() => {
+                          setAiDifficulty(tier.id);
+                          setProgress(saveDriftSelection({ selectedAiDifficulty: tier.id }));
+                        }}
+                        className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                          aiDifficulty === tier.id
+                            ? 'border-amber-400 bg-amber-950/50 text-amber-300'
+                            : 'border-stone-700 bg-stone-800/60 text-stone-300 hover:bg-stone-800'
+                        }`}
+                      >
+                        {tier.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 shrink-0">
                   <div className="text-xs font-semibold text-stone-300">Start Camera</div>
                   <div className="flex items-center gap-1.5">
                     {(['chase', 'cockpit', 'drift', 'hood'] as const).map((mode) => (
@@ -1032,7 +1092,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                         key={mode}
                         type="button"
                         onClick={() => setCameraMode(mode)}
-                        className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                        className={`rounded-lg border px-2.5 py-2 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
                           cameraMode === mode
                             ? 'border-emerald-500 bg-emerald-950/50 text-emerald-300'
                             : 'border-stone-700 bg-stone-800/60 text-stone-300 hover:bg-stone-800'
@@ -1146,6 +1206,31 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   </div>
                 </div>
               </div>
+
+              {summary.standings.length > 0 && (
+                <div className="rounded-lg border border-stone-700 bg-stone-800/60 divide-y divide-stone-700/60 text-xs font-mono tabular-nums">
+                  {summary.standings.map((st) => (
+                    <div
+                      key={st.id}
+                      className={`flex items-center justify-between px-3 py-1.5 ${
+                        st.isPlayer ? 'text-emerald-300 font-bold bg-emerald-950/35' : 'text-stone-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <span className="w-5 text-stone-400">P{st.position}</span>
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: st.color }}
+                        />
+                        <span>{st.name}</span>
+                      </span>
+                      <span className="text-stone-400">
+                        {st.position === 1 ? 'WINNER' : `+${st.gapSec.toFixed(1)}s`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-950/50 border border-emerald-700/40 py-2 text-xs font-semibold text-emerald-300">
                 <Sparkles className="w-3.5 h-3.5" />

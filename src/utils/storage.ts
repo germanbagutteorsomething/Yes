@@ -15,6 +15,7 @@ import {
   type StoredHeistProgress,
 } from '../types/heist';
 import type {
+  DriftAiDifficulty,
   DriftGhostSample,
   DriftLiveryId,
   DriftTrackId,
@@ -467,12 +468,14 @@ export function loadDriftProgress(): StoredDriftProgress {
   const fallback: StoredDriftProgress = {
     selectedTrackId: 'coastal-twilight',
     selectedLiveryId: 'emerald-gt',
+    selectedAiDifficulty: 'pro',
     records: {},
   };
   const raw = safeReadJson<Partial<StoredDriftProgress>>(DRIFT_PROGRESS_KEY, fallback);
   return {
     selectedTrackId: raw.selectedTrackId ?? 'coastal-twilight',
     selectedLiveryId: raw.selectedLiveryId ?? 'emerald-gt',
+    selectedAiDifficulty: raw.selectedAiDifficulty ?? 'pro',
     records: raw.records && typeof raw.records === 'object' ? raw.records : {},
   };
 }
@@ -480,12 +483,14 @@ export function loadDriftProgress(): StoredDriftProgress {
 export function saveDriftSelection(updates: {
   selectedTrackId?: DriftTrackId;
   selectedLiveryId?: DriftLiveryId;
+  selectedAiDifficulty?: DriftAiDifficulty;
 }): StoredDriftProgress {
   const cur = loadDriftProgress();
   const next: StoredDriftProgress = {
     ...cur,
     selectedTrackId: updates.selectedTrackId ?? cur.selectedTrackId,
     selectedLiveryId: updates.selectedLiveryId ?? cur.selectedLiveryId,
+    selectedAiDifficulty: updates.selectedAiDifficulty ?? cur.selectedAiDifficulty ?? 'pro',
   };
   safeWriteJson(DRIFT_PROGRESS_KEY, next);
   return next;

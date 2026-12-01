@@ -12,6 +12,7 @@ import {
 } from '../data/driftTracks';
 import {
   DRIFT_LIVERIES,
+  type DriftAiDifficulty,
   type DriftCameraMode,
   type DriftGhostSample,
   type DriftHudSnapshot,
@@ -19,6 +20,7 @@ import {
   type DriftLiveryId,
   type DriftPhase,
   type DriftRacerBlip,
+  type DriftStandingEntry,
   type DriftTrackId,
 } from '../types/drift';
 import { driftAudio } from '../utils/driftAudio';
@@ -34,6 +36,7 @@ import {
 interface DriftViewportProps {
   trackId: DriftTrackId;
   liveryId: DriftLiveryId;
+  aiDifficulty: DriftAiDifficulty;
   phase: DriftPhase;
   cameraMode: DriftCameraMode;
   runNonce: number;
@@ -48,20 +51,45 @@ interface DriftViewportProps {
     driftScore: number;
     position: number;
     totalCars: number;
+    standings: DriftStandingEntry[];
     ghostSamples: DriftGhostSample[];
   }) => void;
 }
 
+interface AiDriverProfile {
+  name: string;
+  aggression: number;
+  apexSkill: number;
+  defense: number;
+}
+
+const AI_DRIVER_PROFILES: Record<DriftLiveryId, AiDriverProfile> = {
+  'emerald-gt': { name: 'S. Lind', aggression: 0.78, apexSkill: 0.92, defense: 0.9 },
+  'solar-flare': { name: 'L. Vance', aggression: 0.94, apexSkill: 0.88, defense: 0.74 },
+  'cobalt-carbon': { name: 'K. Sato', aggression: 0.72, apexSkill: 0.98, defense: 0.84 },
+  'crimson-spec': { name: 'M. Rossi', aggression: 0.88, apexSkill: 0.86, defense: 0.68 },
+};
+
 interface RivalState {
+  id: string;
+  name: string;
   rig: DriftCarRig;
   color: string;
   t: number;
   lap: number;
   baseSpeed: number;
+  aggression: number;
+  apexSkill: number;
+  defense: number;
   preferredOffset: number;
   currentLane: number;
+  passSide: number;
+  laneCommitTimer: number;
   bumpOffset: number;
   padBoost: number;
+  nitro: number;
+  usingNitro: boolean;
+  isDrafting: boolean;
   x: number;
   y: number;
   z: number;
@@ -92,6 +120,7 @@ const _dummy = new THREE.Object3D();
 export const DriftViewport: React.FC<DriftViewportProps> = ({
   trackId,
   liveryId,
+  aiDifficulty,
   phase,
   cameraMode,
   runNonce,
@@ -406,8 +435,20 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     const p0 = pts[0];
     const startYaw = Math.atan2(p0.tx, p0.tz);
 
+    const diffBaseSpeeds =
+      aiDifficulty === 'legend'
+        ? [64.2, 61.8, 59.4]
+        : aiDifficulty === 'club'
+          ? [51.8, 49.4, 47.0]
+          : [59.0, 56.2, 53.6];
+    const diffCornerMin = aiDifficulty === 'legend' ? 0.68 : aiDifficulty === 'club' ? 0.56 : 0.63;
+    const diffRubberMin = aiDifficulty === 'legend' ? 0.96 : aiDifficulty === 'club' ? 0.87 : 0.92;
+    const diffRubberMax = aiDifficulty === 'legend' ? 1.15 : aiDifficulty === 'club' ? 1.05 : 1.11;
+    const diffNitroThresh = aiDifficulty === 'legend' ? 30 : aiDifficulty === 'club' ? 62 : 44;
+
     const rivals: RivalState[] = rivalLiveries.map((rl, rIdx) => {
       const rig = buildDriftCarRig(rl, false, false);
+      const profile = AI_DRIVER_PROFILES[rl.id];
       const startT = 0.006 + rIdx * 0.0065;
       const idx = Math.floor(startT * N) % N;
       const pt = pts[idx];
@@ -421,15 +462,25 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       rig.root.rotation.y = yaw;
       scene.add(rig.root);
       return {
+        id: rl.id,
+        name: profile.name,
         rig,
         color: rl.accentHex,
         t: startT,
         lap: 1,
-        baseSpeed: [58.5, 55.5, 52.5][rIdx] ?? 55,
+        baseSpeed: diffBaseSpeeds[rIdx] ?? 56,
+        aggression: profile.aggression,
+        apexSkill: profile.apexSkill,
+        defense: profile.defense,
         preferredOffset,
         currentLane: preferredOffset,
+        passSide: rIdx % 2 === 0 ? -1 : 1,
+        laneCommitTimer: 0,
         bumpOffset: 0,
         padBoost: 0,
+        nitro: 75,
+        usingNitro: false,
+        isDrafting: false,
         x,
         y,
         z,
@@ -440,6 +491,25 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         isBraking: false,
       };
     });
+
+    const standingsBuf: DriftStandingEntry[] = [
+      { id: 'player', name: 'You', color: livery.accentHex, position: 4, isPlayer: true, gapSec: 0 },
+      ...rivals.map((rv, idx) => ({
+        id: rv.id,
+        name: rv.name,
+        color: rv.color,
+        position: idx + 1,
+        isPlayer: false,
+        gapSec: 0,
+        isBoosting: false,
+      })),
+    ];
+    const progEntries: Array<{ idx: number; prog: number }> = [
+      { idx: -1, prog: 0 },
+      { idx: 0, prog: 0 },
+      { idx: 1, prog: 0 },
+      { idx: 2, prog: 0 },
+    ];
 
     // Post-processing Composer (disabled on software WebGL)
     let composer: EffectComposer | null = null;
@@ -784,95 +854,166 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           }
         }
 
-        // Smart Tactical AI Rivals: Racing-line Apexing, Braking, Traffic Overtaking & Pickup Seeking
+        // Smart Tactical AI Rivals: Out-In-Out Apexing, Slipstream Hunting, Blocking, Nitro Strategy & Separation
         const playerProgress =
           (sim.lap - 1) + (sim.furthestCheckpoint === 0 && curT > 0.85 ? curT - 1 : curT);
 
         let aheadRivals = 0;
         const rivalBlips: DriftRacerBlip[] = [];
+        let overtakerName = '';
 
         for (let rIdx = 0; rIdx < rivals.length; rIdx++) {
           const rv = rivals[rIdx];
           if (raceLive) {
             if (rv.padBoost > 0) rv.padBoost = Math.max(0, rv.padBoost - dt);
+            if (rv.laneCommitTimer > 0) rv.laneCommitTimer = Math.max(0, rv.laneCommitTimer - dt);
 
             const pIdx = Math.floor(rv.t * N) % N;
+            const pPrev = pts[(pIdx - 5 + N) % N];
             const pNow = pts[pIdx];
             const pNear = pts[(pIdx + 5) % N];
-            const pFar = pts[(pIdx + 14) % N];
+            const pMid = pts[(pIdx + 12) % N];
+            const pFar = pts[(pIdx + 20) % N];
 
             const nearCross = pNow.tx * pNear.tz - pNow.tz * pNear.tx;
-            const farCross = pNear.tx * pFar.tz - pNear.tz * pFar.tx;
+            const midCross = pNear.tx * pMid.tz - pNear.tz * pMid.tx;
+            const prevCross = pPrev.tx * pNow.tz - pPrev.tz * pNow.tx;
             const nearSharp = 1 - (pNow.tx * pNear.tx + pNow.tz * pNear.tz);
-            const farSharp = 1 - (pNear.tx * pFar.tx + pNear.tz * pFar.tz);
+            const midSharp = 1 - (pNear.tx * pMid.tx + pNear.tz * pMid.tz);
+            const farSharp = 1 - (pMid.tx * pFar.tx + pMid.tz * pFar.tz);
+            const prevSharp = 1 - (pPrev.tx * pNow.tx + pPrev.tz * pNow.tz);
 
-            // 1. Optimal Racing Line (swing outside before entry, clip inside apex at corner)
-            let desiredLane = rv.preferredOffset * 0.45;
-            if (nearSharp > 0.025) {
-              // Inside apex clipping
+            // 1. Out-In-Out GT3 Racing Line (setup wide -> clip inside apex -> track out on exit)
+            let desiredLane = rv.preferredOffset * 0.35;
+            if (nearSharp > 0.018) {
               const insideDir = nearCross >= 0 ? 1 : -1;
-              desiredLane = insideDir * (hw * 0.56);
-            } else if (farSharp > 0.03) {
-              // Outside turn-in setup
-              const insideDirFar = farCross >= 0 ? 1 : -1;
-              desiredLane = -insideDirFar * (hw * 0.5);
+              desiredLane = insideDir * (hw * 0.62 * rv.apexSkill);
+            } else if (midSharp > 0.022) {
+              const insideDirMid = midCross >= 0 ? 1 : -1;
+              desiredLane = -insideDirMid * (hw * 0.56);
+            } else if (prevSharp > 0.022) {
+              const insideDirPrev = prevCross >= 0 ? 1 : -1;
+              desiredLane = -insideDirPrev * (hw * 0.52);
             }
 
-            // 2. Active Nitro Cell & Boost Pad awareness
+            // 2. Active Nitro Cell & Boost Pad awareness (steer for cells ahead, collect on contact)
             for (const cell of world.nitroCellMeshes) {
               if (cell.cooldown <= 0) {
-                const dCell = Math.hypot(cell.x - rv.x, cell.z - rv.z);
-                if (dCell < 24) {
-                  const cellProj = (cell.x - pNow.x) * pNow.nx + (cell.z - pNow.z) * pNow.nz;
-                  desiredLane = THREE.MathUtils.clamp(cellProj, -(hw - 2.2), hw - 2.2);
+                const dxC = cell.x - rv.x;
+                const dzC = cell.z - rv.z;
+                const distC = Math.hypot(dxC, dzC);
+                if (distC < 3.2) {
+                  cell.cooldown = 5.0;
+                  cell.group.visible = false;
+                  rv.nitro = Math.min(100, rv.nitro + 30);
                   break;
+                }
+                const fwdC = dxC * pNow.tx + dzC * pNow.tz;
+                if (fwdC > 2 && fwdC < 26) {
+                  const cellProj = (cell.x - pNow.x) * pNow.nx + (cell.z - pNow.z) * pNow.nz;
+                  if (Math.abs(cellProj) < hw - 1.5) {
+                    desiredLane = THREE.MathUtils.clamp(cellProj, -(hw - 2.0), hw - 2.0);
+                    break;
+                  }
                 }
               }
             }
             for (const pad of world.boostPadPoints) {
               if (Math.hypot(rv.x - pad.x, rv.z - pad.z) < 4.2 && rv.padBoost <= 0.1) {
-                rv.padBoost = 1.05;
+                rv.padBoost = 1.08;
+                rv.nitro = Math.min(100, rv.nitro + 18);
               }
             }
 
-            // 3. Traffic Avoidance & Active Overtaking against player and other rivals
+            // 3. Slipstream Drafting, Committed Overtakes & Inside-Line Defensive Blocking
+            let draftingNow = false;
             let overtakeBoost = 1.0;
-            const checkTraffic = (otherT: number, otherLane: number) => {
+
+            const evaluateCarInteraction = (otherT: number, otherLane: number, otherSpeed: number, isPlayerCar: boolean) => {
               let dtAhead = otherT - rv.t;
-              if (dtAhead < 0) dtAhead += 1;
-              const distAhead = dtAhead * totalLength;
-              if (distAhead > 1.8 && distAhead < 22) {
-                const latGap = desiredLane - otherLane;
-                if (Math.abs(latGap) < 3.5) {
-                  // Pick side with wider clear track corridor
-                  const passRight = otherLane > 0 ? otherLane - 4.4 : otherLane + 4.4;
-                  desiredLane = THREE.MathUtils.clamp(passRight, -(hw - 2.1), hw - 2.1);
-                  overtakeBoost = 1.06;
+              if (dtAhead > 0.5) dtAhead -= 1;
+              if (dtAhead < -0.5) dtAhead += 1;
+              const distSigned = dtAhead * totalLength;
+
+              // Car ahead: tuck into slipstream first, then pull out decisively to pass
+              if (distSigned > 2.0 && distSigned < 28) {
+                const latDiff = Math.abs(otherLane - rv.currentLane);
+                if (distSigned > 11.5 && nearSharp < 0.022 && latDiff < 3.4) {
+                  // Slipstream tuck directly behind lead car
+                  desiredLane = THREE.MathUtils.clamp(otherLane, -(hw - 2.0), hw - 2.0);
+                  draftingNow = true;
+                  overtakeBoost = Math.max(overtakeBoost, 1.1);
+                } else if (distSigned <= 14.5 && (rv.speed > otherSpeed - 2.5 || rv.aggression > 0.78)) {
+                  // Pull out to pass on the side with more room
+                  if (rv.laneCommitTimer <= 0) {
+                    const leftSpace = (hw - 1.8) + otherLane;
+                    const rightSpace = (hw - 1.8) - otherLane;
+                    rv.passSide = rightSpace >= leftSpace ? 1 : -1;
+                    rv.laneCommitTimer = 1.1;
+                  }
+                  const passTarget = otherLane + rv.passSide * 3.9;
+                  desiredLane = THREE.MathUtils.clamp(passTarget, -(hw - 1.85), hw - 1.85);
+                  overtakeBoost = Math.max(overtakeBoost, 1.06 + rv.aggression * 0.04);
+                }
+              }
+
+              // Player closing behind rival: hold defensive inside line if aggressive defender
+              if (isPlayerCar && distSigned < -2.2 && distSigned > -18 && totalSpeed > rv.speed - 2) {
+                if (midSharp > 0.018) {
+                  const insideDirMid = midCross >= 0 ? 1 : -1;
+                  desiredLane = THREE.MathUtils.clamp(
+                    insideDirMid * (hw * 0.44 * rv.defense),
+                    -(hw - 2.1),
+                    hw - 2.1
+                  );
+                } else if (rv.defense > 0.78 && Math.abs(otherLane - rv.currentLane) < 4.5) {
+                  // Subtle mirror defense (capped safely inside road)
+                  desiredLane = THREE.MathUtils.clamp(otherLane * 0.65, -(hw * 0.55), hw * 0.55);
                 }
               }
             };
-            checkTraffic(curT, playerLateralOffset);
+
+            evaluateCarInteraction(curT, playerLateralOffset, totalSpeed, true);
             for (let oIdx = 0; oIdx < rivals.length; oIdx++) {
-              if (oIdx !== rIdx) checkTraffic(rivals[oIdx].t, rivals[oIdx].currentLane);
+              if (oIdx !== rIdx) {
+                evaluateCarInteraction(rivals[oIdx].t, rivals[oIdx].currentLane, rivals[oIdx].speed, false);
+              }
+            }
+            rv.isDrafting = draftingNow;
+
+            // 4. Tactical AI Nitro Tank Management
+            if (rv.usingNitro) {
+              rv.nitro = Math.max(0, rv.nitro - 26 * dt);
+              if (rv.nitro <= 4 || nearSharp > 0.032) {
+                rv.usingNitro = false;
+              }
+            } else {
+              rv.nitro = Math.min(100, rv.nitro + (draftingNow ? 16 : 7.5) * dt);
+              const clearStraight = nearSharp < 0.015 && midSharp < 0.02;
+              const passingSprint = overtakeBoost > 1.05 && rv.nitro >= 26 && nearSharp < 0.025;
+              if ((clearStraight && rv.nitro >= diffNitroThresh) || passingSprint) {
+                rv.usingNitro = true;
+              }
             }
 
             // Smooth lateral steering into target racing/overtake lane
-            desiredLane = THREE.MathUtils.clamp(desiredLane + rv.bumpOffset, -(hw - 2.0), hw - 2.0);
-            rv.currentLane = THREE.MathUtils.damp(rv.currentLane, desiredLane, 4.2, dt);
-            rv.bumpOffset = THREE.MathUtils.damp(rv.bumpOffset, 0, 2.8, dt);
+            desiredLane = THREE.MathUtils.clamp(desiredLane + rv.bumpOffset, -(hw - 1.85), hw - 1.85);
+            rv.currentLane = THREE.MathUtils.damp(rv.currentLane, desiredLane, 4.8, dt);
+            rv.bumpOffset = THREE.MathUtils.damp(rv.bumpOffset, 0, 3.0, dt);
 
-            // 4. Predictive Corner Braking + Fair Pack Pacing + Boosts
-            const combinedSharp = Math.max(nearSharp * 1.4, farSharp * 1.1);
-            const cornerFactor = Math.max(0.62, 1 - combinedSharp * 2.4);
+            // 5. Predictive Multi-Horizon Braking + Fair Pack Pacing + Boosts
+            const combinedSharp = Math.max(nearSharp * 1.45, midSharp * 1.15, farSharp * 0.72);
+            const cornerFactor = Math.max(diffCornerMin, 1 - combinedSharp * (2.5 - rv.apexSkill * 0.4));
 
             const rivalProgress = (rv.lap - 1) + rv.t;
             const gap = playerProgress - rivalProgress;
-            const rubberBand = THREE.MathUtils.clamp(1 + gap * 0.24, 0.91, 1.11);
-            const padMult = rv.padBoost > 0 ? 1.24 : 1.0;
+            const rubberBand = THREE.MathUtils.clamp(1 + gap * 0.25, diffRubberMin, diffRubberMax);
+            const padMult = rv.padBoost > 0 ? 1.24 : rv.usingNitro ? 1.2 : 1.0;
 
             const targetSpd = rv.baseSpeed * cornerFactor * rubberBand * overtakeBoost * padMult;
-            rv.isBraking = targetSpd < rv.speed - 2.2;
-            rv.speed = THREE.MathUtils.damp(rv.speed, targetSpd, rv.isBraking ? 4.5 : 1.4, dt);
+            rv.isBraking = targetSpd < rv.speed - 2.1;
+            const accelRate = rv.usingNitro || rv.padBoost > 0 ? 2.4 : 1.55;
+            rv.speed = THREE.MathUtils.damp(rv.speed, targetSpd, rv.isBraking ? 4.8 : accelRate, dt);
 
             rv.t += (rv.speed * dt) / totalLength;
             if (rv.t >= 1) {
@@ -906,8 +1047,11 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
               dt
             );
 
-            // Crisp GT cornering attitude with slight load transfer on tight hairpins
-            const driftSlip = nearSharp > 0.045 ? Math.sign(nearCross) * Math.min(0.1, nearSharp * 0.9) : 0;
+            // Crisp GT cornering attitude with slight load transfer + smoke on tight hairpins
+            const driftSlip = nearSharp > 0.04 ? Math.sign(nearCross) * Math.min(0.12, nearSharp * 1.05) : 0;
+            if (nearSharp > 0.048 && rv.speed > 34 && Math.random() < (isSoftwareGl ? 0.15 : 0.35)) {
+              spawnSmoke(rv.x, rv.y, rv.z, ptx * rv.speed, ptz * rv.speed);
+            }
             const targetYaw = Math.atan2(ptx, ptz) + driftSlip;
             let yawDiff = targetYaw - rv.yaw;
             while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
@@ -919,15 +1063,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             for (const sp of rv.rig.frontSteerPivots) sp.rotation.y = yawDiff * 1.9;
             rv.rig.bodyPivot.rotation.z = THREE.MathUtils.damp(
               rv.rig.bodyPivot.rotation.z,
-              -yawDiff * 0.4,
+              -yawDiff * 0.42,
               8,
               dt
             );
             rv.rig.brakeMat.emissiveIntensity = rv.isBraking ? 1.05 : 0.32;
-            const flameOn = rv.padBoost > 0 || (nearSharp < 0.015 && rv.speed > 46);
+            const flameOn = rv.padBoost > 0 || rv.usingNitro;
             for (const fl of rv.rig.flames) {
               fl.visible = flameOn;
-              if (flameOn) fl.scale.y = 0.75 + Math.random() * 0.35;
+              if (flameOn) fl.scale.y = 0.8 + Math.random() * 0.45;
             }
           }
 
@@ -953,19 +1097,93 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             }
           }
 
+          const rivalProgress = (rv.lap - 1) + rv.t;
+          if (rivalProgress > playerProgress) {
+            aheadRivals += 1;
+            if (!overtakerName && rivalProgress - playerProgress < 0.012) {
+              overtakerName = rv.name;
+            }
+          }
+          rivalBlips.push({
+            x: rv.x,
+            z: rv.z,
+            color: rv.color,
+            name: rv.name,
+            isBoosting: rv.usingNitro || rv.padBoost > 0,
+          });
+        }
+
+        // Rival-vs-Rival bumper separation so AI pack battles cleanly side-by-side
+        for (let a = 0; a < rivals.length; a++) {
+          for (let b = a + 1; b < rivals.length; b++) {
+            const ra = rivals[a];
+            const rb = rivals[b];
+            const dx = ra.x - rb.x;
+            const dz = ra.z - rb.z;
+            const d = Math.hypot(dx, dz);
+            if (d > 0.01 && d < 2.65) {
+              const push = (2.65 - d) * 0.5;
+              const ptA = pts[Math.floor(ra.t * N) % N];
+              const latSign = (dx * ptA.nx + dz * ptA.nz) >= 0 ? 1 : -1;
+              ra.bumpOffset += latSign * push * 0.85;
+              rb.bumpOffset -= latSign * push * 0.85;
+              ra.x += (dx / d) * push * 0.5;
+              ra.z += (dz / d) * push * 0.5;
+              rb.x -= (dx / d) * push * 0.5;
+              rb.z -= (dz / d) * push * 0.5;
+            }
+          }
+        }
+
+        for (let rIdx = 0; rIdx < rivals.length; rIdx++) {
+          const rv = rivals[rIdx];
           rv.rig.root.position.set(rv.x, rv.y, rv.z);
           rv.rig.root.rotation.order = 'YXZ';
           rv.rig.root.rotation.y = rv.yaw;
           rv.rig.root.rotation.x = rv.pitch;
+        }
 
-          const rivalProgress = (rv.lap - 1) + rv.t;
-          if (rivalProgress > playerProgress) aheadRivals += 1;
-          rivalBlips.push({ x: rv.x, z: rv.z, color: rv.color });
+        // Compute live sorted race classification & gaps
+        progEntries[0].idx = -1;
+        progEntries[0].prog = playerProgress;
+        for (let i = 0; i < rivals.length; i++) {
+          progEntries[i + 1].idx = i;
+          progEntries[i + 1].prog = (rivals[i].lap - 1) + rivals[i].t;
+        }
+        progEntries.sort((a, b) => b.prog - a.prog);
+        const leadProg = progEntries[0].prog;
+        for (let s = 0; s < progEntries.length; s++) {
+          const entry = progEntries[s];
+          const gapMeters = Math.max(0, (leadProg - entry.prog) * totalLength);
+          const gapSec = Number((gapMeters / 54).toFixed(1));
+          const target = standingsBuf[s];
+          if (entry.idx === -1) {
+            target.id = 'player';
+            target.name = 'You';
+            target.color = livery.accentHex;
+            target.position = s + 1;
+            target.isPlayer = true;
+            target.gapSec = gapSec;
+            target.isBoosting = usingNitro || sim.padBoostTimer > 0;
+          } else {
+            const rv = rivals[entry.idx];
+            target.id = rv.id;
+            target.name = rv.name;
+            target.color = rv.color;
+            target.position = s + 1;
+            target.isPlayer = false;
+            target.gapSec = gapSec;
+            target.isBoosting = rv.usingNitro || rv.padBoost > 0;
+          }
         }
 
         sim.position = 1 + aheadRivals;
-        if (raceLive && sim.position < sim.prevPosition && sim.totalRaceMs > 1800) {
-          triggerCallout(`OVERTAKE · P${sim.position}!`, 'pass');
+        if (raceLive && sim.totalRaceMs > 1800) {
+          if (sim.position < sim.prevPosition) {
+            triggerCallout(`OVERTAKE · P${sim.position}!`, 'pass');
+          } else if (sim.position > sim.prevPosition && overtakerName) {
+            triggerCallout(`PASSED BY ${overtakerName.toUpperCase()}`, 'apex');
+          }
         }
         sim.prevPosition = sim.position;
 
@@ -1088,6 +1306,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
                 driftScore: finalDrift,
                 position: sim.position,
                 totalCars: 1 + rivals.length,
+                standings: standingsBuf.map((s) => ({ ...s })),
                 ghostSamples: sim.ghostSamples,
               });
             } else {
@@ -1369,6 +1588,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             ghostX: gx,
             ghostZ: gz,
             rivals: rivalBlips,
+            standings: standingsBuf.map((s) => ({ ...s })),
             offTrack,
             calloutText: sim.calloutCooldown > 0 ? sim.calloutText : '',
             calloutTone: sim.calloutTone,
@@ -1429,7 +1649,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [liveryId, runNonce, trackId]);
+  }, [aiDifficulty, liveryId, runNonce, trackId]);
 
   return <div ref={mountRef} className="w-full h-full" />;
 };
