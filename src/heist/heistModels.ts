@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import type { HeistCopClass, HeistVehicleId, HeistWeaponId, PayNSpraySite } from '../types/heist';
+import type {
+  BlackMarketVanSite,
+  CityBuilding,
+  EscapeBoatSite,
+  ParkTreeSpawn,
+  StuntRampSpawn,
+} from './cityLayout';
 import {
   BLOCK_CENTERS,
   METRO_LOOP_HALF,
   METRO_TRACK_Y,
   STREET_COORDS,
-  type CityBuilding,
-  type ParkTreeSpawn,
 } from './cityLayout';
 
 export const CITY_GROUND_SPAN = 288; // maps [-144, +144]
@@ -600,6 +605,8 @@ export interface CopOfficerRig {
   group: THREE.Group;
   leftLeg: THREE.Mesh;
   rightLeg: THREE.Mesh;
+  gunGroup: THREE.Mesh;
+  shieldGroup: THREE.Group | null;
   laserLine: THREE.Line | null;
 }
 
@@ -607,28 +614,34 @@ export function buildCopOfficerMesh(copClass: HeistCopClass): CopOfficerRig {
   const isSwat = copClass === 'swat';
   const isShield = copClass === 'shield';
   const isSniper = copClass === 'sniper';
+  const isJuggernaut = copClass === 'juggernaut';
 
   const group = new THREE.Group();
-  addContactShadow(group, isShield ? 0.68 : 0.56, isShield ? 0.68 : 0.56);
+  if (isJuggernaut) {
+    group.scale.setScalar(1.3);
+  }
+  addContactShadow(group, isJuggernaut ? 0.85 : isShield ? 0.68 : 0.56, isJuggernaut ? 0.85 : isShield ? 0.68 : 0.56);
 
-  const uniformColor = isSwat
+  const uniformColor = isJuggernaut
+    ? 0x111827
+    : isSwat
     ? 0x0f172a
     : isShield
     ? 0x1e293b
     : isSniper
     ? 0x18181b
     : 0x1d4ed8;
-  const vestColor = isSwat ? 0x334155 : isShield ? 0x0f172a : 0x1e293b;
+  const vestColor = isJuggernaut ? 0x450a0a : isSwat ? 0x334155 : isShield ? 0x0f172a : 0x1e293b;
 
   const uniformMat = new THREE.MeshStandardMaterial({
     color: uniformColor,
-    roughness: 0.62,
-    metalness: 0.2,
+    roughness: isJuggernaut ? 0.42 : 0.62,
+    metalness: isJuggernaut ? 0.68 : 0.2,
   });
   const vestMat = new THREE.MeshStandardMaterial({
     color: vestColor,
-    roughness: 0.44,
-    metalness: 0.42,
+    roughness: 0.38,
+    metalness: isJuggernaut ? 0.72 : 0.42,
   });
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xdeb89a,
@@ -647,19 +660,19 @@ export function buildCopOfficerMesh(copClass: HeistCopClass): CopOfficerRig {
   group.add(rightLeg);
 
   const torso = new THREE.Mesh(
-    new THREE.CylinderGeometry(isSwat || isShield ? 0.32 : 0.27, 0.24, 0.66, 12),
+    new THREE.CylinderGeometry(isJuggernaut ? 0.38 : isSwat || isShield ? 0.32 : 0.27, 0.24, 0.66, 12),
     uniformMat
   );
-  torso.scale.set(1.12, 1, 0.78);
+  torso.scale.set(isJuggernaut ? 1.24 : 1.12, 1, isJuggernaut ? 0.92 : 0.78);
   torso.position.set(0, 0.96, 0);
   torso.castShadow = true;
   group.add(torso);
 
   const armor = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.33, 0.29, 0.42, 12),
+    new THREE.CylinderGeometry(isJuggernaut ? 0.4 : 0.33, 0.29, 0.46, 12),
     vestMat
   );
-  armor.scale.set(1.12, 1, 0.84);
+  armor.scale.set(isJuggernaut ? 1.26 : 1.12, 1, isJuggernaut ? 0.96 : 0.84);
   armor.position.set(0, 1.0, 0);
   group.add(armor);
 
@@ -670,17 +683,35 @@ export function buildCopOfficerMesh(copClass: HeistCopClass): CopOfficerRig {
   group.add(head);
 
   const helmet = new THREE.Mesh(
-    new THREE.SphereGeometry(0.225, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    new THREE.SphereGeometry(isJuggernaut ? 0.25 : 0.225, 12, 10, 0, Math.PI * 2, 0, isJuggernaut ? Math.PI * 0.82 : Math.PI * 0.58),
     new THREE.MeshStandardMaterial({
-      color: isSwat || isShield ? 0x020617 : isSniper ? 0x14532d : 0x1e3a8a,
+      color: isJuggernaut ? 0x18181b : isSwat || isShield ? 0x020617 : isSniper ? 0x14532d : 0x1e3a8a,
       roughness: 0.28,
-      metalness: 0.52,
+      metalness: 0.58,
     })
   );
   helmet.position.set(0, 1.52, 0);
   group.add(helmet);
 
-  if (isSwat) {
+  if (isJuggernaut) {
+    // Crimson glowing visor slit + heavy shoulder pauldrons + ammo backpack
+    const jVisor = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.06, 0.12),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(3.0, 0.25, 0.25) })
+    );
+    jVisor.position.set(0, 1.52, 0.21);
+    group.add(jVisor);
+
+    for (const sx of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.24, 0.34), vestMat);
+      pauldron.position.set(sx * 0.44, 1.24, 0);
+      group.add(pauldron);
+    }
+
+    const ammoPack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.26), vestMat);
+    ammoPack.position.set(0, 1.05, -0.32);
+    group.add(ammoPack);
+  } else if (isSwat) {
     const visor = new THREE.Mesh(
       new THREE.CylinderGeometry(0.21, 0.21, 0.08, 12, 1, false, -0.7, 1.4),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(0.35, 1.7, 2.8) })
@@ -696,32 +727,40 @@ export function buildCopOfficerMesh(copClass: HeistCopClass): CopOfficerRig {
       lens.position.set(gx, 1.54, 0.2);
       group.add(lens);
     }
-  } else if (isShield) {
-    // Heavy Curved Ballistic Riot Shield with transparent viewport
+  }
+
+  let shieldGroup: THREE.Group | null = null;
+  if (isShield) {
+    shieldGroup = new THREE.Group();
     const shieldFrame = new THREE.Mesh(
       new THREE.CylinderGeometry(0.55, 0.55, 1.28, 12, 1, false, -0.65, 1.3),
       new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.8 })
     );
     shieldFrame.position.set(-0.08, 0.94, 0.14);
-    group.add(shieldFrame);
+    shieldGroup.add(shieldFrame);
 
     const shieldSlot = new THREE.Mesh(
       new THREE.BoxGeometry(0.48, 0.16, 0.08),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(0.5, 1.6, 2.5) })
     );
     shieldSlot.position.set(-0.08, 1.32, 0.66);
-    group.add(shieldSlot);
+    shieldGroup.add(shieldSlot);
+    group.add(shieldGroup);
   }
 
-  // Sculpted cylindrical weapon barrel
-  const barrelLen = isSniper ? 0.98 : isSwat ? 0.68 : 0.48;
-  const gun = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.032, 0.038, barrelLen, 8),
-    new THREE.MeshStandardMaterial({ color: 0x3f3f46, roughness: 0.24, metalness: 0.9 })
+  // Sculpted cylindrical weapon barrel (or Rotary Minigun for Juggernaut)
+  const barrelLen = isJuggernaut ? 0.95 : isSniper ? 0.98 : isSwat ? 0.68 : 0.48;
+  const gunGroup = new THREE.Mesh(
+    new THREE.CylinderGeometry(isJuggernaut ? 0.085 : 0.032, isJuggernaut ? 0.095 : 0.038, barrelLen, 8),
+    new THREE.MeshStandardMaterial({
+      color: isJuggernaut ? 0x52525b : 0x3f3f46,
+      roughness: 0.24,
+      metalness: 0.9,
+    })
   );
-  gun.rotation.x = Math.PI / 2;
-  gun.position.set(0.28, 1.08, 0.38 + barrelLen * 0.3);
-  group.add(gun);
+  gunGroup.rotation.x = Math.PI / 2;
+  gunGroup.position.set(isJuggernaut ? 0.38 : 0.28, isJuggernaut ? 0.98 : 1.08, 0.38 + barrelLen * 0.3);
+  group.add(gunGroup);
 
   let laserLine: THREE.Line | null = null;
   if (isSniper) {
@@ -737,7 +776,7 @@ export function buildCopOfficerMesh(copClass: HeistCopClass): CopOfficerRig {
     group.add(laserLine);
   }
 
-  return { group, leftLeg, rightLeg, laserLine };
+  return { group, leftLeg, rightLeg, gunGroup, shieldGroup, laserLine };
 }
 
 export interface GetawayCarRig {
@@ -1959,4 +1998,277 @@ export function buildDistrictEnvironmentProps(
   }
 
   return waterMesh;
+}
+
+export function buildStuntRampMesh(ramp: StuntRampSpawn): THREE.Group {
+  const group = new THREE.Group();
+  group.position.set(ramp.x, 0, ramp.z);
+  group.rotation.y = ramp.yaw;
+
+  const shape = new THREE.Shape();
+  const halfL = ramp.length * 0.5;
+  shape.moveTo(-halfL, 0);
+  shape.lineTo(halfL, 0);
+  shape.lineTo(halfL, ramp.height);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: ramp.width,
+    bevelEnabled: false,
+  });
+  geo.translate(0, 0, -ramp.width * 0.5);
+  geo.rotateY(-Math.PI / 2);
+  geo.computeVertexNormals();
+
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.52,
+    metalness: 0.55,
+  });
+  const mesh = new THREE.Mesh(geo, deckMat);
+  mesh.receiveShadow = true;
+  group.add(mesh);
+
+  const railMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 2.0, 2.8) });
+  const slopeLen = Math.hypot(ramp.length, ramp.height);
+  const slopeAngle = Math.atan2(ramp.height, ramp.length);
+  for (const sx of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, slopeLen), railMat);
+    rail.position.set(sx * (ramp.width * 0.48), ramp.height * 0.5 + 0.06, 0);
+    rail.rotation.x = -slopeAngle;
+    group.add(rail);
+  }
+
+  const chevronMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.8, 0.2) });
+  for (const f of [0.22, 0.55, 0.85]) {
+    const zPos = -halfL + ramp.length * f;
+    const yPos = ramp.height * f + 0.04;
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(ramp.width * 0.55, 0.05, 0.35), chevronMat);
+    bar.position.set(0, yPos, zPos);
+    bar.rotation.x = -slopeAngle;
+    group.add(bar);
+  }
+
+  return group;
+}
+
+export interface EscapeBoatRig {
+  group: THREE.Group;
+  boatHull: THREE.Group;
+  dockRing: THREE.Mesh;
+  beaconBeam: THREE.Mesh;
+}
+
+export function buildEscapeBoatRig(site: EscapeBoatSite): EscapeBoatRig {
+  const group = new THREE.Group();
+
+  const dockMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.82 });
+  const dockDeck = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.36, 7.6), dockMat);
+  dockDeck.position.set(site.dockX, 0.18, site.dockZ);
+  group.add(dockDeck);
+
+  const dockRing = new THREE.Mesh(
+    new THREE.RingGeometry(3.1, 3.65, 32),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.2, 2.3, 1.3),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    })
+  );
+  dockRing.rotation.x = -Math.PI / 2;
+  dockRing.position.set(site.dockX - 0.6, 0.38, site.dockZ);
+  group.add(dockRing);
+
+  const beaconBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 1.65, 22, 16, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  beaconBeam.position.set(site.dockX - 0.6, 11, site.dockZ);
+  beaconBeam.visible = false;
+  group.add(beaconBeam);
+
+  const boatHull = new THREE.Group();
+  boatHull.position.set(site.boatX, -0.05, site.boatZ);
+  boatHull.rotation.y = site.yaw;
+
+  const hullMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0f172a,
+    roughness: 0.18,
+    metalness: 0.62,
+    clearcoat: 0.9,
+  });
+  const trimMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 2.2, 1.4) });
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x0c4a6e,
+    roughness: 0.08,
+    metalness: 0.9,
+  });
+
+  const base = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.95, 7.2), hullMat);
+  base.position.y = 0.45;
+  boatHull.add(base);
+
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(1.42, 2.4, 4), hullMat);
+  bow.rotation.x = Math.PI / 2;
+  bow.rotation.z = Math.PI / 4;
+  bow.scale.set(1.25, 0.75, 1);
+  bow.position.set(0, 0.5, 4.5);
+  boatHull.add(bow);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.75, 2.4), glassMat);
+  cabin.position.set(0, 1.15, 0.4);
+  boatHull.add(cabin);
+
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.14, 6.8), trimMat);
+  stripe.position.set(0, 0.85, 0);
+  boatHull.add(stripe);
+
+  for (const sx of [-0.55, 0.55]) {
+    const motor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.72, 0.5), hullMat);
+    motor.position.set(sx, 0.55, -3.7);
+    boatHull.add(motor);
+  }
+
+  group.add(boatHull);
+  return { group, boatHull, dockRing, beaconBeam };
+}
+
+export interface BlackMarketVanRig {
+  group: THREE.Group;
+  holoCrate: THREE.Mesh;
+  ring: THREE.Mesh;
+}
+
+export function buildBlackMarketVanMesh(site: BlackMarketVanSite): BlackMarketVanRig {
+  const group = new THREE.Group();
+  group.position.set(site.x, 0, site.z);
+  group.rotation.y = site.yaw;
+
+  const vanMat = new THREE.MeshPhysicalMaterial({
+    color: 0x090d16,
+    roughness: 0.28,
+    metalness: 0.72,
+    clearcoat: 0.6,
+  });
+  const cyanMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 2.1, 2.8) });
+  const crateMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
+
+  const body = new THREE.Mesh(createExtrudedCarBody(4.7, 2.18, 1.15, true), vanMat);
+  body.position.y = 0.36;
+  group.add(body);
+
+  const awning = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.12, 3.2), vanMat);
+  awning.position.set(1.6, 2.05, -0.2);
+  awning.rotation.z = -0.22;
+  group.add(awning);
+
+  const neonStrip = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 3.3), cyanMat);
+  neonStrip.position.set(2.22, 1.92, -0.2);
+  group.add(neonStrip);
+
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.58, 1.5), crateMat);
+  crate.position.set(1.45, 0.29, -0.2);
+  group.add(crate);
+
+  const holoCrate = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.55, 0),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2.3, 2.9), wireframe: true })
+  );
+  holoCrate.position.set(0, 3.1, 0);
+  group.add(holoCrate);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(4.4, 4.9, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.05;
+  group.add(ring);
+
+  return { group, holoCrate, ring };
+}
+
+export function buildTrafficCarMesh(colorHex: number, isTaxi: boolean): GetawayCarRig {
+  const rig = buildGetawayCarMesh('coupe', isTaxi ? 0xfacc15 : colorHex);
+  if (isTaxi) {
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.22, 0.34),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.1, 0.45) })
+    );
+    sign.position.set(0, 1.56, -0.15);
+    rig.bodyShell.add(sign);
+  }
+  return rig;
+}
+
+export function buildSmokeCloudMesh(): THREE.Group {
+  const group = new THREE.Group();
+  const smokeMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.95,
+    transparent: true,
+    opacity: 0.58,
+    depthWrite: false,
+  });
+  const puffs: Array<[number, number, number, number]> = [
+    [0, 1.3, 0, 2.6],
+    [2.1, 1.1, 1.4, 2.1],
+    [-2.0, 1.2, 1.2, 2.2],
+    [1.4, 1.0, -2.0, 2.0],
+    [-1.8, 1.3, -1.6, 2.1],
+    [0.2, 2.5, 0.3, 1.8],
+  ];
+  for (const [px, py, pz, r] of puffs) {
+    const sph = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), smokeMat);
+    sph.position.set(px, py, pz);
+    group.add(sph);
+  }
+  return group;
+}
+
+export function buildEmpRingMesh(): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.09, 8, 32),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.35, 2.4, 3.4),
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    })
+  );
+  mesh.rotation.x = Math.PI / 2;
+  mesh.position.y = 0.35;
+  return mesh;
+}
+
+export function buildC4SatchelMesh(): THREE.Group {
+  const group = new THREE.Group();
+  const pack = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 0.22, 0.32),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.6 })
+  );
+  pack.position.y = 0.12;
+  group.add(pack);
+  const led = new THREE.Mesh(
+    new THREE.SphereGeometry(0.08, 8, 8),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.35, 0.2) })
+  );
+  led.position.set(0, 0.24, 0);
+  group.add(led);
+  return group;
 }

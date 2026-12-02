@@ -583,6 +583,109 @@ class DriftAudioEngine {
       osc.stop(t + 0.15);
     });
   }
+
+  public playDrsEngage(enabled: boolean) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.masterGain ?? ctx.destination;
+    const now = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    sub.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.24);
+    sub.frequency.setValueAtTime(170, now);
+    sub.frequency.exponentialRampToValueAtTime(490, now + 0.24);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 2400;
+
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+    osc.connect(lp);
+    sub.connect(lp);
+    lp.connect(gain);
+    gain.connect(out);
+
+    osc.start(now);
+    sub.start(now);
+    osc.stop(now + 0.36);
+    sub.stop(now + 0.36);
+  }
+
+  public playPitStop(enabled: boolean) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.masterGain ?? ctx.destination;
+    const now = ctx.currentTime;
+
+    // Quick pneumatic wheel-gun pulse + bright release chord
+    [0, 0.09].forEach((offset) => {
+      const t = now + offset;
+      const noise = ctx.createBufferSource();
+      noise.buffer = this.getNoiseBuffer(ctx);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1350, t);
+      bp.Q.value = 2.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.1, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+      noise.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      noise.start(t);
+      noise.stop(t + 0.075);
+    });
+
+    [523.25, 783.99, 1046.5].forEach((f, idx) => {
+      const t = now + 0.16 + idx * 0.045;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t);
+      g.gain.setValueAtTime(0.085, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+      osc.connect(g);
+      g.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.24);
+    });
+  }
+
+  public playElimination(enabled: boolean) {
+    if (!enabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const out = this.masterGain ?? ctx.destination;
+    const now = ctx.currentTime;
+
+    [330, 220].forEach((f, idx) => {
+      const t = now + idx * 0.11;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.68, t + 0.14);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 1100;
+      g.gain.setValueAtTime(0.095, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(out);
+      osc.start(t);
+      osc.stop(t + 0.18);
+    });
+  }
 }
 
 export const driftAudio = new DriftAudioEngine();

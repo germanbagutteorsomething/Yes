@@ -399,5 +399,156 @@ service cloud.firestore {
         && resource.data.status == 'open'
         && resource.data.hostUid == request.auth.uid;
     }
+
+    function isValidDriftRoom(data) {
+      return data.keys().hasAll([
+          'id', 'status', 'visibility', 'trackId', 'laps',
+          'hostUid', 'hostName', 'hostLiveryId', 'hostCarClass',
+          'guestUid', 'guestName', 'guestLiveryId', 'guestCarClass',
+          'webrtcOffer', 'webrtcAnswer', 'hostCandidates', 'guestCandidates',
+          'hostTelemetry', 'guestTelemetry', 'winnerUid', 'winnerName',
+          'endReason', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'status', 'visibility', 'trackId', 'laps',
+          'hostUid', 'hostName', 'hostLiveryId', 'hostCarClass',
+          'guestUid', 'guestName', 'guestLiveryId', 'guestCarClass',
+          'webrtcOffer', 'webrtcAnswer', 'hostCandidates', 'guestCandidates',
+          'hostTelemetry', 'guestTelemetry', 'winnerUid', 'winnerName',
+          'endReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.status in ['open', 'active', 'finished', 'aborted']
+        && data.visibility in ['public', 'link']
+        && data.trackId is string && data.trackId.size() >= 1 && data.trackId.size() <= 32
+        && data.laps is int && data.laps >= 1 && data.laps <= 10
+        && isValidUid(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40
+        && data.hostLiveryId is string && data.hostLiveryId.size() >= 1 && data.hostLiveryId.size() <= 32
+        && data.hostCarClass is string && data.hostCarClass.size() >= 1 && data.hostCarClass.size() <= 32
+        && data.guestUid is string && data.guestUid.size() <= 128
+        && data.guestName is string && data.guestName.size() <= 40
+        && data.guestLiveryId is string && data.guestLiveryId.size() <= 32
+        && data.guestCarClass is string && data.guestCarClass.size() <= 32
+        && data.webrtcOffer is string && data.webrtcOffer.size() <= 8192
+        && data.webrtcAnswer is string && data.webrtcAnswer.size() <= 8192
+        && data.hostCandidates is list && data.hostCandidates.size() <= 30
+        && (data.hostCandidates.size() == 0 || (data.hostCandidates[0] is string && data.hostCandidates[0].size() <= 512))
+        && data.guestCandidates is list && data.guestCandidates.size() <= 30
+        && (data.guestCandidates.size() == 0 || (data.guestCandidates[0] is string && data.guestCandidates[0].size() <= 512))
+        && data.hostTelemetry is string && data.hostTelemetry.size() <= 256
+        && data.guestTelemetry is string && data.guestTelemetry.size() <= 256
+        && data.winnerUid is string && data.winnerUid.size() <= 128
+        && data.winnerName is string && data.winnerName.size() <= 40
+        && data.endReason is string && data.endReason.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasImmutableDriftFields() {
+      return incoming().id == existing().id
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName
+        && incoming().hostLiveryId == existing().hostLiveryId
+        && incoming().hostCarClass == existing().hostCarClass
+        && incoming().trackId == existing().trackId
+        && incoming().laps == existing().laps
+        && incoming().visibility == existing().visibility
+        && incoming().createdAt == existing().createdAt;
+    }
+
+    function isDriftParticipant() {
+      return request.auth.uid == existing().hostUid || request.auth.uid == existing().guestUid;
+    }
+
+    function isDriftJoinAction() {
+      return existing().status == 'open'
+        && existing().guestUid == ''
+        && request.auth.uid != existing().hostUid
+        && incoming().status == 'active'
+        && incoming().guestUid == request.auth.uid
+        && incoming().guestName.size() >= 1
+        && incoming().guestLiveryId.size() >= 1
+        && incoming().guestCarClass.size() >= 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'guestUid', 'guestName', 'guestLiveryId', 'guestCarClass', 'status', 'webrtcAnswer', 'guestCandidates', 'updatedAt'
+        ]);
+    }
+
+    function isDriftHostSyncAction() {
+      return existing().status == 'active'
+        && request.auth.uid == existing().hostUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'webrtcOffer', 'hostCandidates', 'hostTelemetry', 'updatedAt'
+        ]);
+    }
+
+    function isDriftGuestSyncAction() {
+      return existing().status == 'active'
+        && request.auth.uid == existing().guestUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'webrtcAnswer', 'guestCandidates', 'guestTelemetry', 'updatedAt'
+        ]);
+    }
+
+    function isDriftFinishAction() {
+      return existing().status == 'active'
+        && isDriftParticipant()
+        && incoming().status in ['finished', 'aborted']
+        && incoming().winnerName.size() <= 40
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'winnerUid', 'winnerName', 'endReason', 'updatedAt'
+        ]);
+    }
+
+    match /driftRooms/{roomId} {
+      allow get: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && (
+          resource.data.status == 'open'
+          || resource.data.visibility == 'public'
+          || resource.data.hostUid == request.auth.uid
+          || resource.data.guestUid == request.auth.uid
+        );
+
+      allow list: if isAuthorizedPlayer()
+        && (
+          (resource.data.visibility == 'public' && resource.data.status == 'open')
+          || resource.data.hostUid == request.auth.uid
+          || resource.data.guestUid == request.auth.uid
+        );
+
+      allow create: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && isValidDriftRoom(incoming())
+        && incoming().id == roomId
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == ''
+        && incoming().guestName == ''
+        && incoming().guestLiveryId == ''
+        && incoming().guestCarClass == ''
+        && incoming().status == 'open'
+        && incoming().webrtcAnswer == ''
+        && incoming().guestCandidates.size() == 0
+        && incoming().guestTelemetry == ''
+        && incoming().winnerUid == ''
+        && incoming().winnerName == ''
+        && incoming().endReason == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && isValidDriftRoom(incoming())
+        && !(existing().status in ['finished', 'aborted'])
+        && hasImmutableDriftFields()
+        && incoming().updatedAt == request.time
+        && (isDriftJoinAction() || isDriftHostSyncAction() || isDriftGuestSyncAction() || isDriftFinishAction());
+
+      allow delete: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && resource.data.status == 'open'
+        && resource.data.hostUid == request.auth.uid;
+    }
   }
 }

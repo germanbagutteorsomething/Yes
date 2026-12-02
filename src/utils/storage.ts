@@ -16,6 +16,8 @@ import {
 } from '../types/heist';
 import type {
   DriftAiDifficulty,
+  DriftCarClassId,
+  DriftGameMode,
   DriftGhostSample,
   DriftLiveryId,
   DriftTimeOfDay,
@@ -479,9 +481,12 @@ export function loadDriftProgress(): StoredDriftProgress {
   const fallback: StoredDriftProgress = {
     selectedTrackId: 'coastal-twilight',
     selectedLiveryId: 'emerald-gt',
+    selectedCarClass: 'gt3',
+    selectedGameMode: 'race',
     selectedAiDifficulty: 'pro',
     selectedWeather: 'clear',
     selectedTimeOfDay: 'auto',
+    championshipWins: 0,
     touchConfig: { ...DEFAULT_DRIFT_TOUCH_CONFIG },
     records: {},
   };
@@ -506,9 +511,15 @@ export function loadDriftProgress(): StoredDriftProgress {
   return {
     selectedTrackId: raw.selectedTrackId ?? 'coastal-twilight',
     selectedLiveryId: raw.selectedLiveryId ?? 'emerald-gt',
+    selectedCarClass: raw.selectedCarClass ?? 'gt3',
+    selectedGameMode: raw.selectedGameMode ?? 'race',
     selectedAiDifficulty: raw.selectedAiDifficulty ?? 'pro',
     selectedWeather: raw.selectedWeather ?? 'clear',
     selectedTimeOfDay: raw.selectedTimeOfDay ?? 'auto',
+    championshipWins:
+      typeof raw.championshipWins === 'number' && Number.isFinite(raw.championshipWins)
+        ? raw.championshipWins
+        : 0,
     touchConfig,
     records: raw.records && typeof raw.records === 'object' ? raw.records : {},
   };
@@ -517,6 +528,8 @@ export function loadDriftProgress(): StoredDriftProgress {
 export function saveDriftSelection(updates: {
   selectedTrackId?: DriftTrackId;
   selectedLiveryId?: DriftLiveryId;
+  selectedCarClass?: DriftCarClassId;
+  selectedGameMode?: DriftGameMode;
   selectedAiDifficulty?: DriftAiDifficulty;
   selectedWeather?: DriftWeatherMode;
   selectedTimeOfDay?: DriftTimeOfDay;
@@ -527,6 +540,8 @@ export function saveDriftSelection(updates: {
     ...cur,
     selectedTrackId: updates.selectedTrackId ?? cur.selectedTrackId,
     selectedLiveryId: updates.selectedLiveryId ?? cur.selectedLiveryId,
+    selectedCarClass: updates.selectedCarClass ?? cur.selectedCarClass ?? 'gt3',
+    selectedGameMode: updates.selectedGameMode ?? cur.selectedGameMode ?? 'race',
     selectedAiDifficulty: updates.selectedAiDifficulty ?? cur.selectedAiDifficulty ?? 'pro',
     selectedWeather: updates.selectedWeather ?? cur.selectedWeather ?? 'clear',
     selectedTimeOfDay: updates.selectedTimeOfDay ?? cur.selectedTimeOfDay ?? 'auto',
@@ -542,6 +557,7 @@ export function recordDriftRunResult(params: {
   bestLapMs: number;
   driftScore: number;
   ghostSamples: DriftGhostSample[];
+  wonChampionship?: boolean;
 }): {
   progress: StoredDriftProgress;
   isNewBestRace: boolean;
@@ -551,11 +567,12 @@ export function recordDriftRunResult(params: {
   const prev = cur.records[params.trackId];
   const prevBestRace = prev?.bestRaceMs ?? 0;
   const prevBestLap = prev?.bestLapMs ?? 0;
-  const isNewBestRace = prevBestRace === 0 || params.totalRaceMs < prevBestRace;
-  const isNewBestLap = prevBestLap === 0 || params.bestLapMs < prevBestLap;
+  const isNewBestRace = params.totalRaceMs > 0 && (prevBestRace === 0 || params.totalRaceMs < prevBestRace);
+  const isNewBestLap = params.bestLapMs > 0 && (prevBestLap === 0 || params.bestLapMs < prevBestLap);
 
   const next: StoredDriftProgress = {
     ...cur,
+    championshipWins: (cur.championshipWins ?? 0) + (params.wonChampionship ? 1 : 0),
     records: {
       ...cur.records,
       [params.trackId]: {

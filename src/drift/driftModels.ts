@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {
+  DriftCarClassId,
   DriftCurbStyle,
   DriftLiverySpec,
   DriftTrackDef,
@@ -481,10 +482,18 @@ function createSculptedFlankLoftGeometry(side: -1 | 1): THREE.BufferGeometry {
 export function buildDriftCarRig(
   livery: DriftLiverySpec,
   isGhost = false,
-  includeCockpit = false
+  includeCockpit = false,
+  carClass: DriftCarClassId = 'gt3'
 ): DriftCarRig {
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
+  if (carClass === 'rally') {
+    bodyPivot.position.y = 0.09;
+  } else if (carClass === 'hyper') {
+    bodyPivot.position.y = -0.035;
+  } else if (carClass === 'drift') {
+    bodyPivot.position.y = -0.02;
+  }
   root.add(bodyPivot);
   const disposables: Array<{ dispose: () => void }> = [];
 
@@ -830,7 +839,11 @@ export function buildDriftCarRig(
     bodyPivot.add(skirt);
   }
 
-  // 8. True Cambered Airfoil GT3 Rear Wing + Curved Swan-Neck Pylons
+  // 8. Class-Specific Rear Aero (GT3 Wing, Hyper Twin-Deck DRS, Rally Roof Spoiler, Drift Tall Swan Wing)
+  const wingZ = carClass === 'rally' ? -1.78 : carClass === 'drift' ? -2.36 : -2.26;
+  const wingY = carClass === 'rally' ? 1.32 : carClass === 'drift' ? 1.56 : 1.38;
+  const wingSpan = carClass === 'rally' ? 1.56 : carClass === 'drift' ? 2.42 : 2.24;
+
   const airfoil = new THREE.Shape();
   airfoil.moveTo(0.24, 0.01);
   airfoil.bezierCurveTo(0.08, 0.075, -0.14, 0.045, -0.32, 0.07);
@@ -839,19 +852,31 @@ export function buildDriftCarRig(
   airfoil.closePath();
 
   const wingGeo = new THREE.ExtrudeGeometry(airfoil, {
-    depth: 2.24,
+    depth: wingSpan,
     curveSegments: 16,
     bevelEnabled: true,
     bevelThickness: 0.015,
     bevelSize: 0.01,
     bevelSegments: 2,
   });
-  wingGeo.translate(0, 0, -1.12);
+  wingGeo.translate(0, 0, -wingSpan * 0.5);
   wingGeo.rotateY(-Math.PI / 2);
   const wingMesh = new THREE.Mesh(wingGeo, carbonMat);
-  wingMesh.position.set(0, 1.38, -2.26);
+  wingMesh.position.set(0, wingY, wingZ);
   wingMesh.castShadow = !isGhost;
   bodyPivot.add(wingMesh);
+
+  if (carClass === 'hyper') {
+    const upperDeck = new THREE.Mesh(wingGeo, accentMat);
+    upperDeck.position.set(0, wingY + 0.16, wingZ - 0.08);
+    upperDeck.rotation.x = 0.08;
+    upperDeck.scale.set(0.96, 0.8, 0.85);
+    bodyPivot.add(upperDeck);
+
+    const drsActuator = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.14), alloyMat);
+    drsActuator.position.set(0, wingY + 0.08, wingZ - 0.04);
+    bodyPivot.add(drsActuator);
+  }
 
   const endplateShape = new THREE.Shape();
   endplateShape.moveTo(-0.38, -0.14);
@@ -869,18 +894,19 @@ export function buildDriftCarRig(
   });
   endplateGeo.translate(0, 0, -0.016);
   endplateGeo.rotateY(-Math.PI / 2);
-  for (const sx of [-1.14, 1.14]) {
+  const epHalf = wingSpan * 0.51;
+  for (const sx of [-epHalf, epHalf]) {
     const ep = new THREE.Mesh(endplateGeo, accentMat);
-    ep.position.set(sx, 1.38, -2.28);
+    ep.position.set(sx, wingY, wingZ - 0.02);
     bodyPivot.add(ep);
   }
 
   for (const sx of [-0.48, 0.48]) {
     const pylonCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sx, 0.9, -2.02),
-      new THREE.Vector3(sx, 1.24, -2.14),
-      new THREE.Vector3(sx, 1.44, -2.22),
-      new THREE.Vector3(sx, 1.4, -2.28),
+      new THREE.Vector3(sx, 0.9, wingZ + 0.24),
+      new THREE.Vector3(sx, (0.9 + wingY) * 0.56, wingZ + 0.12),
+      new THREE.Vector3(sx, wingY + 0.05, wingZ + 0.04),
+      new THREE.Vector3(sx, wingY, wingZ - 0.02),
     ]);
     const pylon = new THREE.Mesh(
       new THREE.TubeGeometry(pylonCurve, 14, 0.028, 6, false),
@@ -888,6 +914,44 @@ export function buildDriftCarRig(
     );
     pylon.scale.set(0.48, 1, 1);
     bodyPivot.add(pylon);
+  }
+
+  // Class-specific front/wheel extras
+  if (carClass === 'rally') {
+    const fogBar = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.08, 0.12), carbonMat);
+    fogBar.position.set(0, 0.56, 2.46);
+    bodyPivot.add(fogBar);
+    const fogPodGeo = new THREE.CylinderGeometry(0.085, 0.095, 0.12, 12);
+    fogPodGeo.rotateX(Math.PI / 2);
+    const fogLensGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.03, 12);
+    fogLensGeo.rotateX(Math.PI / 2);
+    for (const fx of [-0.42, -0.15, 0.15, 0.42]) {
+      const pod = new THREE.Mesh(fogPodGeo, carbonMat);
+      pod.position.set(fx, 0.62, 2.48);
+      bodyPivot.add(pod);
+      const lens = new THREE.Mesh(fogLensGeo, headMat);
+      lens.position.set(fx, 0.62, 2.53);
+      bodyPivot.add(lens);
+    }
+    const flapGeo = new THREE.BoxGeometry(0.36, 0.24, 0.04);
+    for (const [fx, fz] of [
+      [-1.04, 1.0],
+      [1.04, 1.0],
+      [-1.06, -1.84],
+      [1.06, -1.84],
+    ]) {
+      const flap = new THREE.Mesh(flapGeo, accentMat);
+      flap.position.set(fx, 0.14, fz);
+      bodyPivot.add(flap);
+    }
+    disposables.push(fogPodGeo, fogLensGeo, flapGeo);
+  } else if (carClass === 'drift') {
+    const towGeo = new THREE.TorusGeometry(0.08, 0.022, 8, 14);
+    const towHook = new THREE.Mesh(towGeo, accentMat);
+    towHook.rotation.x = Math.PI / 2;
+    towHook.position.set(0.45, 0.26, 2.54);
+    bodyPivot.add(towHook);
+    disposables.push(towGeo);
   }
 
   // 9. Rear Aero Diffuser Strakes + Lathe-Turned Double-Wall Titanium Exhausts
@@ -1867,6 +1931,45 @@ export function buildDriftEnvironment(
   towerGlass.position.set(-(hw + 12.5), 11.3, 5);
   gantry.add(towerGlass);
   disposables.push(pitBuildingGeo, pitRoofGeo, controlTowerGeo, towerGlassGeo);
+
+  // Illuminated Pit Lane Service Bay on the paddock inside shoulder (t near 0, lateral <= -(hw - 3.6))
+  const pitLaneX = -(hw - 2.0);
+  const pitBayMat = new THREE.MeshStandardMaterial({
+    color: 0x064e3b,
+    emissive: 0x10b981,
+    emissiveIntensity: 0.65,
+    roughness: 0.35,
+  });
+  const pitStripeMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x0ea5e9,
+    emissiveIntensity: 0.85,
+    roughness: 0.3,
+  });
+  const pitBayGeo = new THREE.PlaneGeometry(3.2, 30);
+  pitBayGeo.rotateX(-Math.PI / 2);
+  const pitBay = new THREE.Mesh(pitBayGeo, pitBayMat);
+  pitBay.position.set(pitLaneX, 0.042, -5);
+  gantry.add(pitBay);
+
+  const pitLineGeo = new THREE.BoxGeometry(0.18, 0.04, 30);
+  const pitLine = new THREE.Mesh(pitLineGeo, pitStripeMat);
+  pitLine.position.set(-(hw - 3.65), 0.045, -5);
+  gantry.add(pitLine);
+
+  const pitLightGeo = new THREE.BoxGeometry(0.35, 0.35, 0.35);
+  for (const pz of [-15, -5, 5]) {
+    const pitPost = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.6, 8), trussMat);
+    pitPost.position.set(-(hw + 0.6), 1.8, pz);
+    gantry.add(pitPost);
+    const pitArm = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 0.14), trussMat);
+    pitArm.position.set(-(hw - 0.6), 3.55, pz);
+    gantry.add(pitArm);
+    const pitLamp = new THREE.Mesh(pitLightGeo, pitStripeMat);
+    pitLamp.position.set(pitLaneX, 3.42, pz);
+    gantry.add(pitLamp);
+  }
+  disposables.push(pitBayMat, pitStripeMat, pitBayGeo, pitLineGeo, pitLightGeo);
 
   scene.add(gantry);
 

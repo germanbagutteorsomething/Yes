@@ -6,7 +6,110 @@ export type HeistPhase = 'ready' | 'playing' | 'paused' | 'busted';
 
 export type HeistCameraMode = 'chase' | 'first-person' | 'tactical';
 
-export type HeistCopClass = 'patrol' | 'shield' | 'sniper' | 'swat';
+export type HeistCopClass = 'patrol' | 'shield' | 'sniper' | 'swat' | 'juggernaut';
+
+export type HeistGadgetId = 'emp' | 'smoke' | 'c4';
+
+export interface HeistGadgetSpec {
+  id: HeistGadgetId;
+  name: string;
+  shortName: string;
+  maxCharges: number;
+  rechargeSec: number;
+  accentHex: string;
+  hint: string;
+}
+
+export const HEIST_GADGET_ORDER: HeistGadgetId[] = ['emp', 'smoke', 'c4'];
+
+export const HEIST_GADGETS: Record<HeistGadgetId, HeistGadgetSpec> = {
+  emp: {
+    id: 'emp',
+    name: 'EMP Pulse',
+    shortName: 'EMP',
+    maxCharges: 2,
+    rechargeSec: 17,
+    accentHex: '#38bdf8',
+    hint: 'Stalls cop cars 4.5s & strips Riot Shields',
+  },
+  smoke: {
+    id: 'smoke',
+    name: 'Smoke Screen',
+    shortName: 'Smoke',
+    maxCharges: 2,
+    rechargeSec: 15,
+    accentHex: '#94a3b8',
+    hint: 'Breaks Sniper/Chopper lock & cuts cop aim',
+  },
+  c4: {
+    id: 'c4',
+    name: 'C4 Satchel',
+    shortName: 'C4',
+    maxCharges: 2,
+    rechargeSec: 19,
+    accentHex: '#f97316',
+    hint: 'Throw & press [X] again to detonate',
+  },
+};
+
+export type BlackMarketItemId =
+  | 'armor-pack'
+  | 'heavy-ammo'
+  | 'gadget-pack'
+  | 'bulletproof-tires'
+  | 'double-cash';
+
+export interface BlackMarketItemSpec {
+  id: BlackMarketItemId;
+  label: string;
+  shortLabel: string;
+  cost: number;
+  desc: string;
+  accentHex: string;
+}
+
+export const BLACK_MARKET_ITEMS: BlackMarketItemSpec[] = [
+  {
+    id: 'armor-pack',
+    label: 'Trauma & Kevlar',
+    shortLabel: 'HP+Armor',
+    cost: 350,
+    desc: 'Full HP + Full Armor',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'heavy-ammo',
+    label: 'Heavy Arsenal Drop',
+    shortLabel: 'Guns/Ammo',
+    cost: 450,
+    desc: 'Unlock next gun + full ammo',
+    accentHex: '#facc15',
+  },
+  {
+    id: 'gadget-pack',
+    label: 'Tactical Gadgets',
+    shortLabel: 'Gadgets',
+    cost: 300,
+    desc: 'Refill EMP, Smoke & C4',
+    accentHex: '#a78bfa',
+  },
+  {
+    id: 'bulletproof-tires',
+    label: 'Run-Flat + Repair',
+    shortLabel: 'Armor Tires',
+    cost: 500,
+    desc: '45s spike immunity + car repair',
+    accentHex: '#34d399',
+  },
+  {
+    id: 'double-cash',
+    label: '2x Black Cash',
+    shortLabel: '2x Cash',
+    cost: 700,
+    desc: '45s double loot & bounties',
+    accentHex: '#f43f5e',
+  },
+];
 
 export interface HeistWeaponSpec {
   id: HeistWeaponId;
@@ -261,6 +364,12 @@ export interface HeistWeaponStateSnapshot {
   reloadPct: number;
 }
 
+export interface HeistGadgetStateSnapshot {
+  charges: number;
+  maxCharges: number;
+  rechargePct: number;
+}
+
 export type HeistContractKind = 'bank-heist' | 'metro-train' | 'armored-convoy' | 'casino-vault';
 
 export interface HeistUpgrades {
@@ -319,6 +428,7 @@ export interface HeistHudSnapshot {
   vehicleMaxHp: number;
   vehicleSpeedKmh: number;
   isDrifting: boolean;
+  isAirborne: boolean;
   cameraMode: HeistCameraMode;
   pointerLocked: boolean;
   isAiming: boolean;
@@ -334,6 +444,15 @@ export interface HeistHudSnapshot {
   escapeTimerSec: number;
   drillSurgeWindow: boolean;
   drillNeedlePct: number;
+  activeGadgetId: HeistGadgetId;
+  gadgets: Record<HeistGadgetId, HeistGadgetStateSnapshot>;
+  c4Planted: boolean;
+  inSmokeCover: boolean;
+  nearBlackMarket: boolean;
+  bulletproofTiresSec: number;
+  doubleCashSec: number;
+  juggernautActive: boolean;
+  juggernautHpPct: number;
   activeWeaponId: HeistWeaponId;
   weapons: Record<HeistWeaponId, HeistWeaponStateSnapshot>;
   activeHeist: {
@@ -360,9 +479,12 @@ export interface HeistHudSnapshot {
   playerYaw: number;
   minimapCops: Array<{ x: number; z: number; isVehicle: boolean; copClass?: HeistCopClass }>;
   minimapCars: Array<{ x: number; z: number }>;
+  minimapTraffic: Array<{ x: number; z: number }>;
   minimapPickups: Array<{ x: number; z: number; kind: 'medkit' | 'armor' | 'weapon' | 'cash' | 'gold' }>;
   minimapRoadblocks: Array<{ x: number; z: number }>;
   minimapPayNSprays: Array<{ x: number; z: number }>;
+  minimapBoat: { x: number; z: number } | null;
+  minimapBlackMarket: { x: number; z: number } | null;
   minimapTrain: { x: number; z: number } | null;
 }
 
@@ -392,6 +514,10 @@ export interface HeistInputState {
   reloadQueued: boolean;
   surgeQueued: boolean;
   rerollJobQueued: boolean;
+  gadgetDeployQueued: boolean;
+  gadgetCycleQueued: boolean;
+  gadgetSelectQueued: HeistGadgetId | null;
+  blackMarketBuyQueued: BlackMarketItemId | null;
   weaponQueued: HeistWeaponId | null;
 }
 

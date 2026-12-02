@@ -309,6 +309,7 @@ export default function App() {
   const [requestedSkiMapId, setRequestedSkiMapId] = useState<SkiMapId | null>(null);
   const [requestedSkiNonce, setRequestedSkiNonce] = useState<number>(0);
   const [requestedPoolRoomCode, setRequestedPoolRoomCode] = useState<string | null>(null);
+  const [requestedDriftRoomCode, setRequestedDriftRoomCode] = useState<string | null>(null);
   const [arcadeState, setArcadeState] = useState(() => loadArcadeState());
   const [boardUnlockNotice, setBoardUnlockNotice] = useState<string | null>(null);
 
@@ -436,6 +437,14 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const roomParam = params.get('room');
     const poolRoomParam = params.get('poolRoom');
+    const driftRoomParam = params.get('driftRoom');
+    if (driftRoomParam) {
+      const cleanDrift = sanitizeRoomCode(driftRoomParam);
+      if (cleanDrift.length >= 4) {
+        setRequestedDriftRoomCode(cleanDrift);
+        setActiveGame('drift');
+      }
+    }
     if (poolRoomParam) {
       const cleanPool = sanitizeRoomCode(poolRoomParam);
       if (cleanPool.length >= 4) {
@@ -2744,6 +2753,8 @@ export default function App() {
             soundEnabled={soundEnabled}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+            initialDriftRoomCode={requestedDriftRoomCode}
+            onClearInitialDriftRoomCode={() => setRequestedDriftRoomCode(null)}
           />
         )}
 

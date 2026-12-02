@@ -56,6 +56,30 @@ export interface ExplosiveBarrelSpawn {
   z: number;
 }
 
+export interface StuntRampSpawn {
+  id: string;
+  x: number;
+  z: number;
+  yaw: number;
+  width: number;
+  length: number;
+  height: number;
+}
+
+export interface EscapeBoatSite {
+  dockX: number;
+  dockZ: number;
+  boatX: number;
+  boatZ: number;
+  yaw: number;
+}
+
+export interface BlackMarketVanSite {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
 // City runs from -136 to +136 in X and Z (East edge x > 136 is Metro Harbor ocean).
 // Wide avenues sit cleanly at [-116, -58, 0, +58, +116] (~16m corridor width, exact 58m grid spacing).
 export const CITY_HALF_BOUND = 136;
@@ -81,6 +105,9 @@ export function generateCityLayout(): {
   parkedCars: ParkedCarSpawn[];
   trees: ParkTreeSpawn[];
   barrels: ExplosiveBarrelSpawn[];
+  stuntRamps: StuntRampSpawn[];
+  escapeBoat: EscapeBoatSite;
+  blackMarketVan: BlackMarketVanSite;
 } {
   const buildings: CityBuilding[] = [];
   const trees: ParkTreeSpawn[] = [];
@@ -386,7 +413,44 @@ export function generateCityLayout(): {
     { id: 'bar-14', x: 110, z: -8 },
   ];
 
-  return { buildings, lamps, heistSites, payNSprays, parkedCars, trees, barrels };
+  // 6 Stunt Jump Ramps placed cleanly on wide avenues & harbor lanes
+  const stuntRamps: StuntRampSpawn[] = [
+    { id: 'ramp-park-n', x: 0, z: -26, yaw: 0, width: 4.8, length: 8.5, height: 2.3 },
+    { id: 'ramp-mid-e', x: 58, z: 24, yaw: Math.PI, width: 4.8, length: 8.5, height: 2.4 },
+    { id: 'ramp-west-s', x: -58, z: 30, yaw: 0, width: 4.8, length: 8.5, height: 2.4 },
+    { id: 'ramp-harbor', x: 116, z: -34, yaw: Math.PI / 2, width: 5.0, length: 9.0, height: 2.6 },
+    { id: 'ramp-neon', x: 18, z: 116, yaw: -Math.PI / 2, width: 4.8, length: 8.5, height: 2.4 },
+    { id: 'ramp-bank', x: -20, z: -116, yaw: Math.PI / 2, width: 4.8, length: 8.5, height: 2.3 },
+  ];
+
+  // East Harbor Extraction Speedboat Dock (High-risk +75% escape extraction!)
+  const escapeBoat: EscapeBoatSite = {
+    dockX: 132.5,
+    dockZ: 16,
+    boatX: 138.6,
+    boatZ: 16,
+    yaw: 0,
+  };
+
+  // Black Market Supply Van parked cleanly in Central Metro Park West shoulder
+  const blackMarketVan: BlackMarketVanSite = {
+    x: -47.5,
+    z: -29,
+    yaw: Math.PI / 2,
+  };
+
+  return {
+    buildings,
+    lamps,
+    heistSites,
+    payNSprays,
+    parkedCars,
+    trees,
+    barrels,
+    stuntRamps,
+    escapeBoat,
+    blackMarketVan,
+  };
 }
 
 export function resolveCircleCityCollision(

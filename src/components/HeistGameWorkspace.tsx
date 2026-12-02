@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Anchor,
   Camera,
   Car,
   ChevronLeft,
@@ -10,6 +11,7 @@ import {
   Heart,
   Maximize2,
   Minimize2,
+  Package,
   Pause,
   Play,
   RotateCcw,
@@ -24,13 +26,18 @@ import {
 import { useFullscreen } from '../hooks/useFullscreen';
 import { HeistViewport } from '../heist/HeistViewport';
 import {
+  BLACK_MARKET_ITEMS,
   HEIST_CAR_UNLOCK_COSTS,
+  HEIST_GADGET_ORDER,
+  HEIST_GADGETS,
   HEIST_UPGRADE_COSTS,
   HEIST_UPGRADE_MAX_LEVEL,
   HEIST_VEHICLE_SPECS,
   HEIST_WEAPON_ORDER,
   HEIST_WEAPONS,
+  type BlackMarketItemId,
   type HeistCameraMode,
+  type HeistGadgetId,
   type HeistHudSnapshot,
   type HeistInputState,
   type HeistPhase,
@@ -77,6 +84,7 @@ const INITIAL_HUD: HeistHudSnapshot = {
   vehicleMaxHp: 100,
   vehicleSpeedKmh: 0,
   isDrifting: false,
+  isAirborne: false,
   cameraMode: 'chase',
   pointerLocked: false,
   isAiming: false,
@@ -92,6 +100,19 @@ const INITIAL_HUD: HeistHudSnapshot = {
   escapeTimerSec: 0,
   drillSurgeWindow: false,
   drillNeedlePct: 12,
+  activeGadgetId: 'emp',
+  gadgets: {
+    emp: { charges: 2, maxCharges: 2, rechargePct: 100 },
+    smoke: { charges: 2, maxCharges: 2, rechargePct: 100 },
+    c4: { charges: 2, maxCharges: 2, rechargePct: 100 },
+  },
+  c4Planted: false,
+  inSmokeCover: false,
+  nearBlackMarket: false,
+  bulletproofTiresSec: 0,
+  doubleCashSec: 0,
+  juggernautActive: false,
+  juggernautHpPct: 0,
   activeWeaponId: 'pistol',
   weapons: {
     pistol: { unlocked: true, mag: 14, reserve: -1, reloading: false, reloadPct: 0 },
@@ -111,9 +132,12 @@ const INITIAL_HUD: HeistHudSnapshot = {
   playerYaw: 0,
   minimapCops: [],
   minimapCars: [],
+  minimapTraffic: [],
   minimapPickups: [],
   minimapRoadblocks: [],
   minimapPayNSprays: [],
+  minimapBoat: null,
+  minimapBlackMarket: null,
   minimapTrain: null,
 };
 
@@ -173,6 +197,10 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     surgeQueued: false,
     rerollJobQueued: false,
     weaponQueued: null,
+    gadgetDeployQueued: false,
+    gadgetCycleQueued: false,
+    gadgetSelectQueued: null,
+    blackMarketBuyQueued: null,
   });
 
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
@@ -364,6 +392,12 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     : null;
   const trainRadarPos = hud.minimapTrain
     ? toRadar(hud.minimapTrain.x, hud.minimapTrain.z)
+    : null;
+  const boatRadarPos = hud.minimapBoat
+    ? toRadar(hud.minimapBoat.x, hud.minimapBoat.z)
+    : null;
+  const bmRadarPos = hud.minimapBlackMarket
+    ? toRadar(hud.minimapBlackMarket.x, hud.minimapBlackMarket.z)
     : null;
   const playerRadarDeg = 180 - (hud.playerYaw * 180) / Math.PI;
 
@@ -847,6 +881,30 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                       );
                     })}
 
+                    {/* Harbor Extraction Boat */}
+                    {boatRadarPos && (
+                      <polygon
+                        points={`${boatRadarPos.x},${boatRadarPos.y - 3.6} ${boatRadarPos.x + 3.6},${boatRadarPos.y} ${boatRadarPos.x},${boatRadarPos.y + 3.6} ${boatRadarPos.x - 3.6},${boatRadarPos.y}`}
+                        fill="#22d3ee"
+                        stroke="#083344"
+                        strokeWidth="0.8"
+                      />
+                    )}
+
+                    {/* Black Market Van */}
+                    {bmRadarPos && !bmRadarPos.clamped && (
+                      <rect
+                        x={bmRadarPos.x - 2.4}
+                        y={bmRadarPos.y - 2.4}
+                        width="4.8"
+                        height="4.8"
+                        rx="1"
+                        fill="#06b6d4"
+                        stroke="#ecfeff"
+                        strokeWidth="0.7"
+                      />
+                    )}
+
                     {/* Moving Metro Express Train */}
                     {trainRadarPos && !trainRadarPos.clamped && (
                       <rect
@@ -857,6 +915,22 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                         fill="#38bdf8"
                       />
                     )}
+
+                    {/* Cruising City Traffic */}
+                    {hud.minimapTraffic.map((tc, idx) => {
+                      const pt = toRadar(tc.x, tc.z);
+                      if (pt.clamped) return null;
+                      return (
+                        <rect
+                          key={`tc-${idx}`}
+                          x={pt.x - 1.2}
+                          y={pt.y - 1.2}
+                          width="2.4"
+                          height="2.4"
+                          fill="#94a3b8"
+                        />
+                      );
+                    })}
 
                     {/* Parked Getaway Cars */}
                     {hud.minimapCars.map((c, idx) => {
@@ -905,10 +979,20 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                           key={`cop-${idx}`}
                           cx={pt.x}
                           cy={pt.y}
-                          r={cop.isVehicle ? '3' : cop.copClass === 'sniper' ? '2.4' : '1.9'}
+                          r={
+                            cop.isVehicle
+                              ? '3'
+                              : cop.copClass === 'juggernaut'
+                              ? '3.5'
+                              : cop.copClass === 'sniper'
+                              ? '2.4'
+                              : '1.9'
+                          }
                           fill={
                             cop.isVehicle
                               ? '#3b82f6'
+                              : cop.copClass === 'juggernaut'
+                              ? '#f43f5e'
                               : cop.copClass === 'sniper'
                               ? '#e879f9'
                               : cop.copClass === 'shield'
@@ -962,6 +1046,32 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                       ? `Pay-n-Spray ${Math.ceil(hud.payNSprayCooldownSec)}s`
                       : `Pay-n-Spray ${hud.nearestPayNSprayMeters}m`}
                   </div>
+                  {hud.activeHeist?.stage === 'escape' && (
+                    <div className="inline-flex items-center gap-1 rounded-md border border-cyan-500/50 bg-stone-950/90 px-2 py-0.5 font-mono text-[10px] text-cyan-300">
+                      <Anchor className="w-3 h-3" aria-hidden="true" />
+                      <span>East Boat +75%</span>
+                    </div>
+                  )}
+                  {hud.inSmokeCover && (
+                    <div className="rounded-md border border-slate-400/60 bg-slate-900/90 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-200">
+                      SMOKE COVER
+                    </div>
+                  )}
+                  {hud.isAirborne && (
+                    <div className="rounded-md border border-sky-400/70 bg-sky-950/90 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+                      AIRBORNE
+                    </div>
+                  )}
+                  {hud.bulletproofTiresSec > 0 && (
+                    <div className="rounded-md border border-cyan-400/60 bg-cyan-950/90 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-300 tabular-nums">
+                      RUN-FLAT {Math.ceil(hud.bulletproofTiresSec)}s
+                    </div>
+                  )}
+                  {hud.doubleCashSec > 0 && (
+                    <div className="rounded-md border border-emerald-400/70 bg-emerald-950/90 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-300 tabular-nums">
+                      2X CASH {Math.ceil(hud.doubleCashSec)}s
+                    </div>
+                  )}
                   {hud.activeReloadBoostSec > 0 && (
                     <div className="rounded-md border border-amber-400/60 bg-amber-950/90 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300 tabular-nums">
                       +25% DMG ({hud.activeReloadBoostSec.toFixed(1)}s)
@@ -976,9 +1086,24 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Center Event Callout */}
-            {visibleCallout && (
-              <div className="mx-auto self-center">
+            {/* Center Event Callouts, Juggernaut Boss Bar & Black Market Van Bar */}
+            <div className="mx-auto flex flex-col items-center gap-2 self-center max-w-full">
+              {hud.juggernautActive && (
+                <div className="rounded-lg border border-rose-500/75 bg-stone-950/95 px-3 py-1.5 w-64 text-white shadow-md">
+                  <div className="flex items-center justify-between font-mono text-[10px] font-bold text-rose-400 tabular-nums">
+                    <span>HEAVY JUGGERNAUT</span>
+                    <span>{hud.juggernautHpPct}%</span>
+                  </div>
+                  <div className="mt-1 h-1.5 w-full rounded-xs bg-stone-800 overflow-hidden">
+                    <div
+                      className="h-full bg-rose-500 transition-all duration-75"
+                      style={{ width: `${hud.juggernautHpPct}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {visibleCallout && (
                 <div
                   className={`rounded-lg border px-3.5 py-1.5 text-xs sm:text-sm font-bold shadow-md ${
                     hud.calloutTone === 'heat'
@@ -992,8 +1117,47 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 >
                   {visibleCallout}
                 </div>
-              </div>
-            )}
+              )}
+
+              {hud.nearBlackMarket && phase === 'playing' && (
+                <div className="pointer-events-auto rounded-lg border border-cyan-500/70 bg-stone-950/95 px-3 py-2 text-white shadow-xl max-w-md">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold text-cyan-300">
+                      <Package className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>BLACK MARKET VAN · TAP TO BUY</span>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-emerald-400 tabular-nums">
+                      ${hud.cash.toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1">
+                    {BLACK_MARKET_ITEMS.map((item) => {
+                      const canAfford = hud.cash >= item.cost;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => {
+                            inputRef.current.blackMarketBuyQueued = item.id as BlackMarketItemId;
+                          }}
+                          className={`rounded border px-2 py-1 text-left transition-colors ${
+                            canAfford
+                              ? 'border-cyan-500/60 bg-stone-900 hover:bg-cyan-950/60 text-white'
+                              : 'border-stone-800 bg-stone-950 text-stone-600 cursor-not-allowed'
+                          }`}
+                        >
+                          <div className="font-mono text-[10px] font-bold text-emerald-400 tabular-nums">
+                            ${item.cost}
+                          </div>
+                          <div className="text-[10px] font-semibold truncate">{item.label}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {/* Bottom HUD Row */}
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1089,42 +1253,88 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* Bottom-Right: 6-Slot Arsenal Bar */}
-              <div className="pointer-events-auto grid grid-cols-3 sm:grid-cols-6 gap-1">
-                {HEIST_WEAPON_ORDER.map((wid) => {
-                  const spec = HEIST_WEAPONS[wid];
-                  const st = hud.weapons[wid];
-                  const active = hud.activeWeaponId === wid;
-                  return (
-                    <button
-                      key={wid}
-                      type="button"
-                      disabled={!st?.unlocked}
-                      onClick={() => selectWeapon(wid)}
-                      className={`rounded-lg border px-2 py-1.5 text-left transition-colors min-w-[66px] ${
-                        !st?.unlocked
-                          ? 'border-stone-800 bg-stone-950/75 text-stone-600 cursor-not-allowed'
-                          : active
-                          ? 'border-amber-400 bg-stone-900/95 text-white'
-                          : 'border-stone-700 bg-stone-950/90 text-stone-300 hover:border-stone-500'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-[10px] font-mono">
-                        <span className="text-stone-400">[{spec.keyLabel}]</span>
-                        {st?.unlocked && (
-                          <span className="font-bold tabular-nums" style={{ color: spec.accentHex }}>
-                            {st.reloading
-                              ? 'RLD'
-                              : `${st.mag}/${st.reserve < 0 ? '∞' : st.reserve}`}
+              {/* Bottom-Right: Crew Gadgets + 6-Slot Arsenal Bar */}
+              <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+                <div className="flex flex-wrap items-center gap-1">
+                  {HEIST_GADGET_ORDER.map((gid) => {
+                    const gSpec = HEIST_GADGETS[gid];
+                    const gSt = hud.gadgets[gid];
+                    const active = hud.activeGadgetId === gid;
+                    return (
+                      <button
+                        key={gid}
+                        type="button"
+                        onClick={() => {
+                          inputRef.current.gadgetSelectQueued = gid as HeistGadgetId;
+                        }}
+                        className={`rounded-md border px-2 py-1 text-left transition-colors ${
+                          active
+                            ? 'border-cyan-400 bg-stone-900/95 text-white'
+                            : 'border-stone-700 bg-stone-950/90 text-stone-300 hover:border-stone-500'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 font-mono text-[10px] tabular-nums">
+                          <span className="font-bold" style={{ color: gSpec.accentHex }}>
+                            {gSpec.shortName}
                           </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] font-semibold truncate mt-0.5">
-                        {spec.shortName}
-                      </div>
-                    </button>
-                  );
-                })}
+                          <span className="text-stone-300">
+                            {gSt.charges}/{gSt.maxCharges}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      inputRef.current.gadgetDeployQueued = true;
+                    }}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[10px] font-bold whitespace-nowrap transition-colors ${
+                      hud.c4Planted && hud.activeGadgetId === 'c4'
+                        ? 'border-rose-400 bg-rose-600 text-white hover:bg-rose-500'
+                        : 'border-cyan-500/70 bg-cyan-950/90 text-cyan-200 hover:bg-cyan-900'
+                    }`}
+                  >
+                    {hud.c4Planted && hud.activeGadgetId === 'c4' ? 'DETONATE [X]' : 'DEPLOY [X]'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
+                  {HEIST_WEAPON_ORDER.map((wid) => {
+                    const spec = HEIST_WEAPONS[wid];
+                    const st = hud.weapons[wid];
+                    const active = hud.activeWeaponId === wid;
+                    return (
+                      <button
+                        key={wid}
+                        type="button"
+                        disabled={!st?.unlocked}
+                        onClick={() => selectWeapon(wid)}
+                        className={`rounded-lg border px-2 py-1.5 text-left transition-colors min-w-[66px] ${
+                          !st?.unlocked
+                            ? 'border-stone-800 bg-stone-950/75 text-stone-600 cursor-not-allowed'
+                            : active
+                            ? 'border-amber-400 bg-stone-900/95 text-white'
+                            : 'border-stone-700 bg-stone-950/90 text-stone-300 hover:border-stone-500'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono">
+                          <span className="text-stone-400">[{spec.keyLabel}]</span>
+                          {st?.unlocked && (
+                            <span className="font-bold tabular-nums" style={{ color: spec.accentHex }}>
+                              {st.reloading
+                                ? 'RLD'
+                                : `${st.mag}/${st.reserve < 0 ? '∞' : st.reserve}`}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] font-semibold truncate mt-0.5">
+                          {spec.shortName}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
@@ -1250,6 +1460,15 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    inputRef.current.gadgetDeployQueued = true;
+                  }}
+                  className="h-11 px-2.5 rounded-lg border border-cyan-500/70 bg-stone-900/90 text-[11px] font-bold text-cyan-300 select-none"
+                >
+                  {hud.c4Planted && hud.activeGadgetId === 'c4' ? 'DET' : 'GADG'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     inputRef.current.reloadQueued = true;
                   }}
                   className="h-11 w-11 rounded-lg border border-stone-600 bg-stone-900/90 text-[11px] font-bold text-stone-200 select-none"
@@ -1287,15 +1506,15 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
             <div className="w-full max-w-md rounded-xl border border-stone-700 bg-stone-900 p-6 text-white shadow-2xl space-y-5">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-xs font-mono text-amber-400">
-                  <span>METRO HEIST 3D · REMASTERED</span>
+                  <span>METRO HEIST 3D · TACTICAL EDITION</span>
                   <span aria-hidden="true">·</span>
-                  <span>2-STAGE ESCAPES</span>
+                  <span>BOAT &amp; STUNT ESCAPES</span>
                 </div>
                 <h2 className="font-display text-2xl font-bold tracking-tight">Metro Heist 3D</h2>
                 <p className="text-xs sm:text-sm text-stone-300 leading-relaxed">
-                  Explore 4 districts with elevated Metro rail &amp; Harbor docks. Breach vaults,
-                  deliver loot to Pay-n-Spray bays for a +50% escape bonus, and outsmart Riot Shield,
-                  Sniper &amp; SWAT squads.
+                  Hijack cruising city traffic, launch off 6 stunt ramps, visit the Black Market Van,
+                  and escape to Pay-n-Spray (+50%) or the East Harbor Boat (+75%) against flanking
+                  SWAT, Shield, Sniper &amp; Juggernaut squads.
                 </p>
               </div>
 
@@ -1322,8 +1541,8 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
 
               <div className="rounded-lg border border-stone-800 bg-stone-950/90 p-3 text-xs text-stone-300 space-y-1 font-mono">
                 <div><span className="text-white font-bold">WASD</span> Move / Drive · <span className="text-white font-bold">Shift</span> Sprint / Nitro · <span className="text-white font-bold">Space</span> Jump / Drift</div>
-                <div><span className="text-white font-bold">Left-Click</span> Shoot · <span className="text-white font-bold">Right-Click</span> ADS Zoom · <span className="text-white font-bold">V</span> Camera</div>
-                <div><span className="text-white font-bold">E</span> Car · <span className="text-white font-bold">F</span> Drill Surge · <span className="text-white font-bold">G</span> Next Job · <span className="text-white font-bold">R</span> Reload · <span className="text-white font-bold">1–6</span> Guns</div>
+                <div><span className="text-white font-bold">Left-Click</span> Shoot · <span className="text-white font-bold">Right-Click</span> ADS Zoom · <span className="text-white font-bold">X / B</span> Gadget</div>
+                <div><span className="text-white font-bold">E</span> Drive/Hijack · <span className="text-white font-bold">F</span> Surge · <span className="text-white font-bold">G</span> Next Job · <span className="text-white font-bold">R</span> Reload · <span className="text-white font-bold">1–6</span> Guns</div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">

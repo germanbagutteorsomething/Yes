@@ -1,26 +1,36 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Camera,
+  Check,
   ChevronLeft,
   CloudLightning,
   CloudRain,
+  Copy,
   Flag,
   Flame,
   Gamepad2,
   Gauge,
+  Globe,
   Maximize2,
   Minimize2,
   Moon,
   Pause,
   Play,
+  Radio,
   RotateCcw,
+  Share2,
+  Shield,
   Sliders,
   Sparkles,
   Sun,
   Sunset,
   Timer,
   Trophy,
+  Users,
+  Wifi,
   Wind,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import {
@@ -31,13 +41,18 @@ import {
 import { DriftViewport } from '../drift/DriftViewport';
 import { useFullscreen } from '../hooks/useFullscreen';
 import {
+  DRIFT_CAR_CLASSES,
   DRIFT_LIVERIES,
+  getDriftCarClassById,
   type DriftAiDifficulty,
   type DriftCameraMode,
+  type DriftCarClassId,
+  type DriftGameMode,
   type DriftGhostSample,
   type DriftHudSnapshot,
   type DriftInputState,
   type DriftLiveryId,
+  type DriftPeerPacket,
   type DriftPhase,
   type DriftRunSummary,
   type DriftStandingEntry,
@@ -45,6 +60,7 @@ import {
   type DriftTouchConfig,
   type DriftTrackId,
   type DriftWeatherMode,
+  type OnlineDriftRoom,
   type StoredDriftProgress,
 } from '../types/drift';
 import { recordDailyProgress } from '../utils/arcadeProgress';
@@ -55,11 +71,60 @@ import {
   recordDriftRunResult,
   saveDriftSelection,
 } from '../utils/storage';
+import { auth, signInGuestAnonymously } from '../firebase';
+import {
+  loadUserNickname,
+  saveUserNickname,
+  sanitizeNickname,
+  sanitizeRoomCode,
+} from '../engine/onlineChessService';
+import {
+  buildDriftInviteUrl,
+  cancelDriftRoom,
+  createDriftRoom,
+  fetchDriftRoomById,
+  finishDriftRace,
+  joinDriftRoom,
+  subscribeDriftRoom,
+  subscribePublicDriftRooms,
+  updateDriftRoomSignaling,
+  DriftPeerSession,
+  type WebRtcConnectionState,
+} from '../engine/onlineDriftService';
 
 interface DriftGameWorkspaceProps {
   soundEnabled: boolean;
   onBackToHub?: () => void;
   onStatsChange?: () => void;
+  initialDriftRoomCode?: string | null;
+  onClearInitialDriftRoomCode?: () => void;
+}
+
+interface CupStandingDriver {
+  id: string;
+  name: string;
+  color: string;
+  isPlayer: boolean;
+  points: number;
+}
+
+interface CupState {
+  active: boolean;
+  round: number;
+  trackIds: DriftTrackId[];
+  standings: CupStandingDriver[];
+}
+
+const CUP_POINTS_TABLE = [25, 18, 15, 12];
+
+function pickCupTracks(startTrackId: DriftTrackId): DriftTrackId[] {
+  const idx = Math.max(0, DRIFT_TRACKS.findIndex((t) => t.id === startTrackId));
+  const len = DRIFT_TRACKS.length;
+  return [
+    DRIFT_TRACKS[idx].id,
+    DRIFT_TRACKS[(idx + 4) % len].id,
+    DRIFT_TRACKS[(idx + 8) % len].id,
+  ];
 }
 
 const INITIAL_HUD: DriftHudSnapshot = {
@@ -69,6 +134,15 @@ const INITIAL_HUD: DriftHudSnapshot = {
   nitroPct: 100,
   isDrifting: false,
   isDrafting: false,
+  slipstreamPct: 0,
+  drsActive: false,
+  tireWearPct: 100,
+  aeroHealthPct: 100,
+  inPitLane: false,
+  pitProgressPct: 0,
+  pitStopsMade: 0,
+  eliminationCountdownSec: 24,
+  eliminatedCount: 0,
   inApexZone: false,
   activeDriftPts: 0,
   driftMultiplier: 1,
@@ -121,10 +195,18 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   soundEnabled,
   onBackToHub,
   onStatsChange,
+  initialDriftRoomCode,
+  onClearInitialDriftRoomCode,
 }) => {
   const [progress, setProgress] = useState<StoredDriftProgress>(() => loadDriftProgress());
   const [trackId, setTrackId] = useState<DriftTrackId>(() => loadDriftProgress().selectedTrackId);
   const [liveryId, setLiveryId] = useState<DriftLiveryId>(() => loadDriftProgress().selectedLiveryId);
+  const [carClass, setCarClass] = useState<DriftCarClassId>(
+    () => loadDriftProgress().selectedCarClass ?? 'gt3'
+  );
+  const [gameMode, setGameMode] = useState<DriftGameMode>(
+    () => loadDriftProgress().selectedGameMode ?? 'race'
+  );
   const [aiDifficulty, setAiDifficulty] = useState<DriftAiDifficulty>(
     () => loadDriftProgress().selectedAiDifficulty ?? 'pro'
   );
@@ -137,6 +219,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const [touchConfig, setTouchConfig] = useState<DriftTouchConfig>(
     () => loadDriftProgress().touchConfig ?? { ...DEFAULT_DRIFT_TOUCH_CONFIG }
   );
+  const [cupState, setCupState] = useState<CupState | null>(null);
   const [controlsModalOpen, setControlsModalOpen] = useState<boolean>(false);
   const [phase, setPhase] = useState<DriftPhase>('ready');
   const [cameraMode, setCameraMode] = useState<DriftCameraMode>('chase');
@@ -148,6 +231,26 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   );
   const [autoGas, setAutoGas] = useState<boolean>(true);
   const [steerKnobVisual, setSteerKnobVisual] = useState<number>(0);
+
+  // Online Multiplayer State
+  const [activeOnlineRoom, setActiveOnlineRoom] = useState<OnlineDriftRoom | null>(null);
+  const [publicRooms, setPublicRooms] = useState<OnlineDriftRoom[]>([]);
+  const [showOnlineModal, setShowOnlineModal] = useState<boolean>(false);
+  const [onlineNickname, setOnlineNickname] = useState<string>('ApexRacer');
+  const [roomCodeInput, setRoomCodeInput] = useState<string>('');
+  const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineCreating, setOnlineCreating] = useState<boolean>(false);
+  const [onlineJoining, setOnlineJoining] = useState<boolean>(false);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [webrtcState, setWebrtcState] = useState<WebRtcConnectionState>('new');
+  const [webrtcPingMs, setWebrtcPingMs] = useState<number>(0);
+  const [multiplayerVisibility, setMultiplayerVisibility] = useState<'public' | 'link'>('public');
+  const [multiplayerLaps, setMultiplayerLaps] = useState<number>(2);
+
+  const onlinePeerPacketRef = useRef<DriftPeerPacket | null>(null);
+  const peerSessionRef = useRef<DriftPeerSession | null>(null);
+
+  const activeCarClass = useMemo(() => getDriftCarClassById(carClass), [carClass]);
 
   const updateTouchConfig = useCallback((patch: Partial<DriftTouchConfig>) => {
     setTouchConfig((prev) => {
@@ -202,6 +305,281 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         .join(' ') + ' Z';
     return { d, mapX, mapZ };
   }, [activeTrack]);
+
+  const onlinePeerProfile = useMemo(() => {
+    if (!activeOnlineRoom) return null;
+    const currentUser = auth.currentUser;
+    const isHost = currentUser ? activeOnlineRoom.hostUid === currentUser.uid : true;
+    if (isHost) {
+      return {
+        name: activeOnlineRoom.guestName || 'Waiting for Rival...',
+        liveryId: (activeOnlineRoom.guestLiveryId || 'solar-flare') as DriftLiveryId,
+        carClass: (activeOnlineRoom.guestCarClass || 'gt3') as DriftCarClassId,
+        isHost: true,
+      };
+    } else {
+      return {
+        name: activeOnlineRoom.hostName || 'Host Driver',
+        liveryId: (activeOnlineRoom.hostLiveryId || 'emerald-gt') as DriftLiveryId,
+        carClass: (activeOnlineRoom.hostCarClass || 'gt3') as DriftCarClassId,
+        isHost: false,
+      };
+    }
+  }, [activeOnlineRoom]);
+
+  const setupPeerSession = useCallback(async (roomId: string, isHost: boolean) => {
+    if (peerSessionRef.current) {
+      peerSessionRef.current.destroy();
+      peerSessionRef.current = null;
+    }
+    const session = new DriftPeerSession(roomId, isHost, {
+      onStateChange: (state, pingMs) => {
+        setWebrtcState(state);
+        setWebrtcPingMs(pingMs);
+      },
+      onRemotePacket: (pkt) => {
+        onlinePeerPacketRef.current = pkt;
+      },
+    });
+    peerSessionRef.current = session;
+    await session.initialize();
+  }, []);
+
+  const handleSendPeerTelemetry = useCallback((pkt: DriftPeerPacket) => {
+    if (peerSessionRef.current) {
+      peerSessionRef.current.sendTelemetry(pkt);
+    }
+  }, []);
+
+  // Load user nickname on mount
+  useEffect(() => {
+    let active = true;
+    const initAuthNick = async () => {
+      let user = auth.currentUser;
+      if (!user) {
+        try {
+          user = await signInGuestAnonymously();
+        } catch {
+          // Continue
+        }
+      }
+      if (user && active) {
+        try {
+          const nick = await loadUserNickname(user);
+          if (nick) setOnlineNickname(nick);
+        } catch {
+          // Continue
+        }
+      }
+    };
+    initAuthNick();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Handle invite links (?driftRoom=APEX842) or initial props
+  useEffect(() => {
+    const rawCode =
+      initialDriftRoomCode ||
+      (typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('driftRoom')
+        : null);
+    if (!rawCode) return;
+    const clean = sanitizeRoomCode(rawCode);
+    if (clean.length < 4) return;
+
+    fetchDriftRoomById(clean)
+      .then(async (room) => {
+        if (!room) {
+          setOnlineError(`Room ${clean} was not found or has closed.`);
+          setShowOnlineModal(true);
+          onClearInitialDriftRoomCode?.();
+          return;
+        }
+        let user = auth.currentUser;
+        if (!user) user = await signInGuestAnonymously();
+        const nick = await loadUserNickname(user);
+        setOnlineNickname(nick);
+        if (room.status === 'open' && room.hostUid !== user.uid) {
+          const joined = await joinDriftRoom({
+            roomId: room.id,
+            user,
+            nickname: nick,
+            liveryId,
+            carClass,
+          });
+          setActiveOnlineRoom(joined);
+          setTrackId(joined.trackId);
+          setMultiplayerLaps(joined.laps);
+          setGameMode('multiplayer');
+          setPhase('running');
+          setRunNonce((n) => n + 1);
+          await setupPeerSession(joined.id, false);
+          driftAudio.playCountdown(soundEnabled, 3);
+        } else {
+          setActiveOnlineRoom(room);
+          setTrackId(room.trackId);
+          setMultiplayerLaps(room.laps);
+          setGameMode('multiplayer');
+          setPhase('ready');
+          await setupPeerSession(room.id, room.hostUid === user.uid);
+        }
+        onClearInitialDriftRoomCode?.();
+      })
+      .catch((err) => {
+        setOnlineError(err instanceof Error ? err.message : 'Unable to join room.');
+        setShowOnlineModal(true);
+      });
+  }, [carClass, initialDriftRoomCode, liveryId, onClearInitialDriftRoomCode, setupPeerSession, soundEnabled]);
+
+  // Subscribe to public lobbies when modal is open
+  useEffect(() => {
+    if (!showOnlineModal) return;
+    const unsub = subscribePublicDriftRooms((rooms) => {
+      setPublicRooms(rooms);
+    });
+    return () => unsub();
+  }, [showOnlineModal]);
+
+  // Subscribe to active online room
+  useEffect(() => {
+    if (!activeOnlineRoom?.id) return;
+    const currentRoomId = activeOnlineRoom.id;
+    const unsub = subscribeDriftRoom(currentRoomId, async (room) => {
+      setActiveOnlineRoom(room);
+      if (room.trackId && room.trackId !== trackId) {
+        setTrackId(room.trackId);
+      }
+      if (room.laps && room.laps !== multiplayerLaps) {
+        setMultiplayerLaps(room.laps);
+      }
+
+      const currentUser = auth.currentUser;
+      const isHost = currentUser ? room.hostUid === currentUser.uid : true;
+
+      if (isHost && room.webrtcAnswer && peerSessionRef.current) {
+        await peerSessionRef.current.handleGuestAnswer(room.webrtcAnswer);
+      }
+      if (!isHost && room.webrtcOffer && peerSessionRef.current) {
+        const answer = await peerSessionRef.current.handleHostOffer(room.webrtcOffer);
+        if (answer) {
+          await updateDriftRoomSignaling({
+            roomId: room.id,
+            isHost: false,
+            answer,
+          });
+        }
+      }
+      if (peerSessionRef.current) {
+        const remoteCandidates = isHost ? room.guestCandidates : room.hostCandidates;
+        if (remoteCandidates && remoteCandidates.length > 0) {
+          await peerSessionRef.current.addRemoteCandidates(remoteCandidates);
+        }
+        const fallbackTel = isHost ? room.guestTelemetry : room.hostTelemetry;
+        if (fallbackTel) {
+          peerSessionRef.current.receiveFallbackTelemetry(fallbackTel);
+        }
+      }
+
+      // If room became active and host was waiting, start race countdown!
+      if (room.status === 'active' && phase === 'ready') {
+        setPhase('running');
+        setRunNonce((n) => n + 1);
+        driftAudio.playCountdown(soundEnabled, 3);
+      }
+    });
+
+    return () => unsub();
+  }, [activeOnlineRoom?.id, multiplayerLaps, phase, soundEnabled, trackId]);
+
+  const handleLeaveOnlineRoom = useCallback(async () => {
+    if (activeOnlineRoom) {
+      const currentUser = auth.currentUser;
+      if (
+        currentUser &&
+        activeOnlineRoom.hostUid === currentUser.uid &&
+        activeOnlineRoom.status === 'open'
+      ) {
+        cancelDriftRoom(activeOnlineRoom.id).catch(() => {});
+      }
+    }
+    if (peerSessionRef.current) {
+      peerSessionRef.current.destroy();
+      peerSessionRef.current = null;
+    }
+    onlinePeerPacketRef.current = null;
+    setActiveOnlineRoom(null);
+    setWebrtcState('new');
+    setWebrtcPingMs(0);
+    setGameMode('race');
+    setPhase('ready');
+  }, [activeOnlineRoom]);
+
+  const handleCreateOnlineRoom = async () => {
+    setOnlineError(null);
+    setOnlineCreating(true);
+    try {
+      let user = auth.currentUser;
+      if (!user) user = await signInGuestAnonymously();
+      const nick = sanitizeNickname(onlineNickname, user.displayName || 'Driver');
+      await saveUserNickname(user, nick);
+      const room = await createDriftRoom({
+        user,
+        nickname: nick,
+        trackId,
+        laps: multiplayerLaps,
+        liveryId,
+        carClass,
+        visibility: multiplayerVisibility,
+      });
+      setActiveOnlineRoom(room);
+      setGameMode('multiplayer');
+      setPhase('ready');
+      setShowOnlineModal(false);
+      await setupPeerSession(room.id, true);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Failed to create room.');
+    } finally {
+      setOnlineCreating(false);
+    }
+  };
+
+  const handleJoinOnlineRoom = async (codeToJoin?: string) => {
+    const code = sanitizeRoomCode(codeToJoin || roomCodeInput);
+    if (code.length < 4) {
+      setOnlineError('Please enter a valid 4-6 character room code.');
+      return;
+    }
+    setOnlineError(null);
+    setOnlineJoining(true);
+    try {
+      let user = auth.currentUser;
+      if (!user) user = await signInGuestAnonymously();
+      const nick = sanitizeNickname(onlineNickname, user.displayName || 'Rival');
+      await saveUserNickname(user, nick);
+      const room = await joinDriftRoom({
+        roomId: code,
+        user,
+        nickname: nick,
+        liveryId,
+        carClass,
+      });
+      setActiveOnlineRoom(room);
+      setTrackId(room.trackId);
+      setMultiplayerLaps(room.laps);
+      setGameMode('multiplayer');
+      setPhase('running');
+      setRunNonce((n) => n + 1);
+      setShowOnlineModal(false);
+      await setupPeerSession(room.id, false);
+      driftAudio.playCountdown(soundEnabled, 3);
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Unable to join racing room.');
+    } finally {
+      setOnlineJoining(false);
+    }
+  };
 
   // Sync Auto-Gas for Touch Mode
   useEffect(() => {
@@ -298,12 +676,43 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const startRace = useCallback(() => {
     driftAudio.unlock(soundEnabled);
     setSummary(null);
-    setHud({ ...INITIAL_HUD, bestLapMs: trackRecord?.bestLapMs ?? 0 });
+    let nextTrackId = trackId;
+    if (gameMode === 'championship') {
+      const cupTracks = pickCupTracks(trackId);
+      nextTrackId = cupTracks[0];
+      setTrackId(nextTrackId);
+      setCupState({
+        active: true,
+        round: 0,
+        trackIds: cupTracks,
+        standings: [],
+      });
+    } else {
+      setCupState(null);
+    }
+    const nextRec = progress.records[nextTrackId];
+    setHud({ ...INITIAL_HUD, bestLapMs: nextRec?.bestLapMs ?? 0 });
     inputRef.current.steerAxis = 0;
     setSteerKnobVisual(0);
     setRunNonce((n) => n + 1);
     setPhase('running');
-  }, [soundEnabled, trackRecord?.bestLapMs]);
+  }, [gameMode, progress.records, soundEnabled, trackId]);
+
+  const startNextCupRace = useCallback(() => {
+    if (!cupState || !cupState.active || cupState.round >= 2) return;
+    driftAudio.unlock(soundEnabled);
+    const nextRound = cupState.round + 1;
+    const nextTrackId = cupState.trackIds[nextRound] ?? trackId;
+    setTrackId(nextTrackId);
+    setCupState((prev) => (prev ? { ...prev, round: nextRound } : null));
+    setSummary(null);
+    const nextRec = progress.records[nextTrackId];
+    setHud({ ...INITIAL_HUD, bestLapMs: nextRec?.bestLapMs ?? 0 });
+    inputRef.current.steerAxis = 0;
+    setSteerKnobVisual(0);
+    setRunNonce((n) => n + 1);
+    setPhase('running');
+  }, [cupState, progress.records, soundEnabled, trackId]);
 
   const handleRaceFinished = useCallback(
     (result: {
@@ -314,17 +723,55 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       totalCars: number;
       standings: DriftStandingEntry[];
       ghostSamples: DriftGhostSample[];
+      playerEliminated?: boolean;
+      pitStopsMade: number;
     }) => {
+      let wonCup = false;
+      if (gameMode === 'championship' && cupState && cupState.active) {
+        const ptsMap = new Map<string, CupStandingDriver>();
+        for (const prevDriver of cupState.standings) {
+          ptsMap.set(prevDriver.id, { ...prevDriver });
+        }
+        result.standings.forEach((st, idx) => {
+          const racePts = CUP_POINTS_TABLE[idx] ?? 8;
+          const existing = ptsMap.get(st.id);
+          if (existing) {
+            existing.points += racePts;
+          } else {
+            ptsMap.set(st.id, {
+              id: st.id,
+              name: st.name,
+              color: st.color,
+              isPlayer: st.isPlayer,
+              points: racePts,
+            });
+          }
+        });
+        const sortedCup = Array.from(ptsMap.values()).sort((a, b) => b.points - a.points);
+        wonCup = cupState.round >= 2 && Boolean(sortedCup[0]?.isPlayer);
+        setCupState((prev) => (prev ? { ...prev, standings: sortedCup } : null));
+      }
+
       const saved = recordDriftRunResult({
         trackId,
-        totalRaceMs: result.totalRaceMs,
+        totalRaceMs: result.playerEliminated ? 0 : result.totalRaceMs,
         bestLapMs: result.bestLapMs,
         driftScore: result.driftScore,
         ghostSamples: result.ghostSamples,
+        wonChampionship: wonCup,
       });
       setProgress(saved.progress);
-      const podiumBonus = result.position === 1 ? 30 : result.position === 2 ? 20 : result.position === 3 ? 10 : 0;
-      const xpEarned = 30 + podiumBonus + Math.min(45, Math.floor(result.driftScore / 250));
+      const podiumBonus = result.playerEliminated
+        ? 0
+        : result.position === 1
+          ? 30
+          : result.position === 2
+            ? 20
+            : result.position === 3
+              ? 10
+              : 0;
+      const cupBonus = wonCup ? 60 : 0;
+      const xpEarned = 30 + podiumBonus + cupBonus + Math.min(45, Math.floor(result.driftScore / 250));
       recordDailyProgress({
         addDriftRaces: 1,
         driftScore: result.driftScore,
@@ -333,6 +780,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       onStatsChange?.();
       setSummary({
         trackId,
+        gameMode,
+        carClass,
         totalRaceMs: result.totalRaceMs,
         bestLapMs: result.bestLapMs,
         driftScore: result.driftScore,
@@ -341,11 +790,13 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         standings: result.standings,
         isNewBestRace: saved.isNewBestRace,
         isNewBestLap: saved.isNewBestLap,
+        playerEliminated: result.playerEliminated,
+        pitStopsMade: result.pitStopsMade,
         xpEarned,
       });
       setPhase('finished');
     },
-    [onStatsChange, trackId]
+    [carClass, cupState, gameMode, onStatsChange, trackId]
   );
 
   const cycleCamera = () => {
@@ -531,6 +982,19 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
             <button
               type="button"
+              onClick={() => setShowOnlineModal(true)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeOnlineRoom
+                  ? 'border-emerald-500 bg-emerald-950/60 text-emerald-300'
+                  : 'border-sky-600/50 bg-sky-950/30 text-sky-300 hover:bg-sky-900/40'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>{activeOnlineRoom ? `Online Room (${activeOnlineRoom.id})` : 'Online Lobbies'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setControlsModalOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-2 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors whitespace-nowrap shrink-0"
             >
@@ -597,6 +1061,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
         <DriftViewport
           trackId={trackId}
           liveryId={liveryId}
+          carClass={carClass}
+          gameMode={gameMode}
           aiDifficulty={aiDifficulty}
           weather={weather}
           timeOfDay={timeOfDay}
@@ -610,6 +1076,11 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
           inputRef={inputRef}
           onHudUpdate={setHud}
           onRaceFinished={handleRaceFinished}
+          isMultiplayer={gameMode === 'multiplayer'}
+          multiplayerLaps={multiplayerLaps}
+          onlinePeerProfile={onlinePeerProfile}
+          onlinePeerPacketRef={onlinePeerPacketRef}
+          onSendPeerTelemetry={handleSendPeerTelemetry}
         />
 
         {/* Live Telemetry Overlay (only when running) */}
@@ -618,11 +1089,13 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
             {/* Top-Left: Position Badge, Lap, Timers & Live Battle Standings */}
             <div className="pointer-events-none absolute top-3 left-3 flex flex-col gap-1 rounded-xl bg-stone-950/88 border border-white/15 px-3 py-2 text-white">
               <div className="flex items-center gap-2.5">
-                <span
-                  className={`rounded-md px-2 py-0.5 font-mono text-xs font-black tabular-nums ${positionColorClass}`}
-                >
-                  P{hud.position}/{hud.totalCars}
-                </span>
+                {gameMode !== 'time-attack' && (
+                  <span
+                    className={`rounded-md px-2 py-0.5 font-mono text-xs font-black tabular-nums ${positionColorClass}`}
+                  >
+                    P{hud.position}/{hud.totalCars}
+                  </span>
+                )}
                 <div className="flex items-center gap-1 text-xs font-bold text-emerald-400">
                   <Flag className="w-3.5 h-3.5" />
                   <span>
@@ -632,6 +1105,26 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 <span className="font-mono text-xs text-stone-300 tabular-nums">
                   {formatRaceMs(hud.totalRaceMs)}
                 </span>
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-mono text-stone-300">
+                <span className="rounded bg-stone-800 px-1.5 py-0.5 text-sky-300 font-bold">
+                  {activeCarClass.name}
+                </span>
+                {gameMode === 'championship' && cupState?.active && (
+                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-300 font-bold">
+                    GP CUP R{cupState.round + 1}/3
+                  </span>
+                )}
+                {gameMode === 'elimination' && (
+                  <span className="rounded bg-rose-500/25 px-1.5 py-0.5 text-rose-300 font-bold">
+                    ELIMINATION
+                  </span>
+                )}
+                {gameMode === 'time-attack' && (
+                  <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-cyan-300 font-bold">
+                    TIME ATTACK
+                  </span>
+                )}
               </div>
               <div className="flex items-center gap-3 text-[11px] font-mono text-stone-400 tabular-nums">
                 <span>Lap: {formatRaceMs(hud.currentLapMs)}</span>
@@ -645,17 +1138,23 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   </span>
                 )}
               </div>
-              {hud.standings.length > 0 && (
+              {hud.standings.length > 0 && gameMode !== 'time-attack' && (
                 <div className="hidden sm:flex flex-col gap-0.5 mt-1 pt-1 border-t border-white/10 text-[10px] font-mono tabular-nums">
                   {hud.standings.map((st) => (
                     <div
                       key={st.id}
                       className={`flex items-center justify-between gap-4 ${
-                        st.isPlayer ? 'text-emerald-300 font-bold' : 'text-stone-300'
+                        st.eliminated
+                          ? 'text-stone-500 line-through'
+                          : st.isPlayer
+                            ? 'text-emerald-300 font-bold'
+                            : 'text-stone-300'
                       }`}
                     >
                       <span className="flex items-center gap-1.5 truncate">
-                        <span className="w-4 text-stone-400">P{st.position}</span>
+                        <span className="w-4 text-stone-400">
+                          {st.eliminated ? 'OUT' : `P${st.position}`}
+                        </span>
                         <span
                           className="h-2 w-2 rounded-full shrink-0"
                           style={{ backgroundColor: st.color }}
@@ -663,7 +1162,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                         <span className="truncate">{st.name}</span>
                       </span>
                       <span className="text-stone-400 shrink-0">
-                        {st.position === 1 ? 'LEAD' : `+${st.gapSec.toFixed(1)}s`}
+                        {st.eliminated ? 'KO' : st.position === 1 ? 'LEAD' : `+${st.gapSec.toFixed(1)}s`}
                       </span>
                     </div>
                   ))}
@@ -805,18 +1304,66 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   </div>
                 )}
 
-                {hud.isDrafting && (
+                {gameMode === 'elimination' && hud.eliminationCountdownSec > 0 && (
+                  <div
+                    className={`rounded-lg bg-stone-950/92 border px-3 py-1 text-xs font-mono font-black tabular-nums ${
+                      hud.eliminationCountdownSec <= 5
+                        ? 'border-rose-500 text-rose-300'
+                        : 'border-amber-400/50 text-amber-300'
+                    }`}
+                  >
+                    KNOCKOUT IN {hud.eliminationCountdownSec}s
+                  </div>
+                )}
+
+                {(hud.inPitLane || hud.pitProgressPct > 0) && (
+                  <div className="rounded-lg bg-stone-950/92 border border-emerald-400/70 px-3.5 py-1.5 min-w-[190px]">
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono font-bold text-emerald-300 mb-1">
+                      <span className="inline-flex items-center gap-1">
+                        <Wrench className="w-3 h-3" />
+                        <span>PIT SERVICE</span>
+                      </span>
+                      <span>{hud.pitProgressPct}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-xs bg-stone-800 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-400 transition-[width] duration-75"
+                        style={{ width: `${hud.pitProgressPct}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {hud.drsActive ? (
+                  <div className="inline-flex items-center gap-1 rounded-md bg-stone-950/92 border border-cyan-400 px-3 py-0.5 text-[11px] font-black text-cyan-300">
+                    <Wind className="w-3.5 h-3.5" />
+                    <span>DRS OVERDRIVE +24%</span>
+                  </div>
+                ) : hud.slipstreamPct > 8 ? (
+                  <div className="rounded-md bg-stone-950/90 border border-cyan-400/50 px-3 py-1 min-w-[160px]">
+                    <div className="flex items-center justify-between text-[10px] font-mono font-bold text-cyan-300 mb-0.5">
+                      <span>SLIPSTREAM → DRS</span>
+                      <span>{hud.slipstreamPct}%</span>
+                    </div>
+                    <div className="h-1 w-full rounded-xs bg-stone-800 overflow-hidden">
+                      <div
+                        className="h-full bg-cyan-400 transition-[width] duration-75"
+                        style={{ width: `${hud.slipstreamPct}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : hud.isDrafting ? (
                   <div className="inline-flex items-center gap-1 rounded-md bg-stone-950/88 border border-cyan-400/50 px-2.5 py-0.5 text-[11px] font-bold text-cyan-300">
                     <Wind className="w-3.5 h-3.5" />
                     <span>SLIPSTREAM +14%</span>
                   </div>
-                )}
+                ) : null}
               </div>
             )}
 
-            {/* Digital Speedometer & Nitro (raised neatly above Touch Pad when touchMode is active) */}
+            {/* Digital Speedometer, Nitro, Tire Wear & Aero Health */}
             <div
-              className={`pointer-events-none absolute left-3 rounded-xl bg-stone-950/88 border border-white/15 px-3.5 py-2 text-white min-w-[164px] space-y-1.5 ${
+              className={`pointer-events-none absolute left-3 rounded-xl bg-stone-950/88 border border-white/15 px-3.5 py-2 text-white min-w-[178px] space-y-1.5 ${
                 touchMode ? 'bottom-[136px] sm:bottom-[142px]' : 'bottom-3'
               }`}
             >
@@ -848,6 +1395,69 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                     />
                   </div>
                   <span className="tabular-nums">{hud.nitroPct}%</span>
+                </div>
+
+                {/* Tire Grip & Aero Integrity (visit Pit Lane shoulder beside gantry to service) */}
+                <div className="grid grid-cols-2 gap-2 pt-0.5 text-[9px] font-mono tabular-nums">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between text-stone-300">
+                      <span>TIRES</span>
+                      <span
+                        className={
+                          hud.tireWearPct < 45
+                            ? 'text-rose-400 font-bold'
+                            : hud.tireWearPct < 70
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                        }
+                      >
+                        {hud.tireWearPct}%
+                      </span>
+                    </div>
+                    <div className="h-1 w-full rounded-xs bg-stone-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-[width] duration-150 ${
+                          hud.tireWearPct < 45
+                            ? 'bg-rose-500'
+                            : hud.tireWearPct < 70
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400'
+                        }`}
+                        style={{ width: `${hud.tireWearPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="flex items-center justify-between text-stone-300">
+                      <span className="inline-flex items-center gap-0.5">
+                        <Shield className="w-2.5 h-2.5" />
+                        <span>AERO</span>
+                      </span>
+                      <span
+                        className={
+                          hud.aeroHealthPct < 55
+                            ? 'text-rose-400 font-bold'
+                            : hud.aeroHealthPct < 80
+                              ? 'text-amber-300'
+                              : 'text-sky-300'
+                        }
+                      >
+                        {hud.aeroHealthPct}%
+                      </span>
+                    </div>
+                    <div className="h-1 w-full rounded-xs bg-stone-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-[width] duration-150 ${
+                          hud.aeroHealthPct < 55
+                            ? 'bg-rose-500'
+                            : hud.aeroHealthPct < 80
+                              ? 'bg-amber-400'
+                              : 'bg-sky-400'
+                        }`}
+                        style={{ width: `${hud.aeroHealthPct}%` }}
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1117,10 +1727,78 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 })}
               </div>
 
-              {/* Car Livery Swatches + Camera Mode Quick Toggle */}
+              {/* Race Format & Car Class Spec Selectors */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-stone-300">
+                    <span>Race Format</span>
+                    {(progress.championshipWins ?? 0) > 0 && (
+                      <span className="font-mono text-[10px] text-amber-400 font-bold">
+                        {progress.championshipWins} GP Cup{(progress.championshipWins ?? 0) > 1 ? 's' : ''} Won
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5">
+                    {([
+                      { id: 'race', label: 'Circuit Race', sub: 'Grid vs 3 AI' },
+                      { id: 'championship', label: '3-Race GP Cup', sub: 'Points Series' },
+                      { id: 'elimination', label: 'Elimination', sub: '22s Knockout' },
+                      { id: 'time-attack', label: 'Time Attack', sub: 'Solo vs Ghost' },
+                      { id: 'multiplayer', label: 'Online P2P 1v1', sub: 'WebRTC Room' },
+                    ] as const).map((gm) => (
+                      <button
+                        key={gm.id}
+                        type="button"
+                        onClick={() => {
+                          if (gm.id === 'multiplayer') {
+                            setShowOnlineModal(true);
+                          } else {
+                            setGameMode(gm.id);
+                            setProgress(saveDriftSelection({ selectedGameMode: gm.id }));
+                          }
+                        }}
+                        className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                          gameMode === gm.id
+                            ? 'border-emerald-500 bg-emerald-950/55 text-white'
+                            : 'border-stone-700 bg-stone-800/65 text-stone-300 hover:bg-stone-800'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold truncate">{gm.label}</div>
+                        <div className="text-[9px] text-stone-400 truncate">{gm.sub}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="text-xs font-semibold text-stone-300">Vehicle Class</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {DRIFT_CAR_CLASSES.map((cc) => (
+                      <button
+                        key={cc.id}
+                        type="button"
+                        onClick={() => {
+                          setCarClass(cc.id);
+                          setProgress(saveDriftSelection({ selectedCarClass: cc.id }));
+                        }}
+                        className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                          carClass === cc.id
+                            ? 'border-sky-400 bg-sky-950/55 text-white'
+                            : 'border-stone-700 bg-stone-800/65 text-stone-300 hover:bg-stone-800'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold truncate">{cc.name}</div>
+                        <div className="text-[9px] text-stone-400 line-clamp-1">{cc.tagline}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Car Livery Swatches + AI Pace + Camera */}
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div className="flex-1 space-y-1.5">
-                  <div className="text-xs font-semibold text-stone-300">GT3 Supercar Livery</div>
+                  <div className="text-xs font-semibold text-stone-300">Team Livery</div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {DRIFT_LIVERIES.map((liv) => {
                       const active = liv.id === liveryId;
@@ -1271,7 +1949,15 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-3 px-4 text-sm font-bold text-white hover:bg-emerald-500 transition-colors"
                 >
                   <Play className="w-4 h-4" />
-                  <span>Start {activeTrack.laps}-Lap Race ({activeTrack.name})</span>
+                  <span>
+                    {gameMode === 'championship'
+                      ? `Start 3-Race GP Cup (${activeTrack.name})`
+                      : gameMode === 'elimination'
+                        ? `Start Elimination (${activeTrack.name})`
+                        : gameMode === 'time-attack'
+                          ? `Start Time Attack (${activeTrack.name})`
+                          : `Start ${activeTrack.laps}-Lap Race (${activeTrack.name})`}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -1300,7 +1986,10 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               </button>
               <button
                 type="button"
-                onClick={startRace}
+                onClick={() => {
+                  setRunNonce((n) => n + 1);
+                  setPhase('running');
+                }}
                 className="w-full rounded-lg border border-stone-700 bg-stone-800 py-2.5 text-xs font-semibold text-stone-200 hover:bg-stone-700"
               >
                 Restart Circuit
@@ -1316,25 +2005,38 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Finish Podium Summary Modal */}
+        {/* Finish Podium / Cup Standings Summary Modal */}
         {phase === 'finished' && summary && (
           <div className="absolute inset-0 flex items-center justify-center bg-stone-950/85 p-4">
-            <div className="w-full max-w-md rounded-2xl border border-emerald-500/40 bg-stone-900 p-6 text-white space-y-4 shadow-2xl">
+            <div className="w-full max-w-md max-h-full overflow-y-auto rounded-2xl border border-emerald-500/40 bg-stone-900 p-6 text-white space-y-4 shadow-2xl">
               <div className="text-center space-y-1">
                 <Trophy
                   className={`w-9 h-9 mx-auto ${
-                    summary.position === 1
-                      ? 'text-amber-400'
-                      : summary.position === 2
-                        ? 'text-stone-300'
-                        : 'text-amber-600'
+                    summary.playerEliminated
+                      ? 'text-rose-400'
+                      : summary.position === 1
+                        ? 'text-amber-400'
+                        : summary.position === 2
+                          ? 'text-stone-300'
+                          : 'text-amber-600'
                   }`}
                 />
                 <h2 className="font-display text-2xl font-bold">
-                  {formatOrdinalPlace(summary.position)} Place · Checkered Flag!
+                  {summary.playerEliminated
+                    ? `Knocked Out · ${formatOrdinalPlace(summary.position)} Place`
+                    : summary.gameMode === 'championship' && cupState?.active
+                      ? cupState.round >= 2
+                        ? cupState.standings[0]?.isPlayer
+                          ? 'Grand Prix Cup Champion!'
+                          : `Cup Complete · ${formatOrdinalPlace(summary.position)} in Final`
+                        : `Cup Round ${cupState.round + 1}/3 · ${formatOrdinalPlace(summary.position)} Place`
+                      : summary.gameMode === 'time-attack'
+                        ? 'Time Attack Complete!'
+                        : `${formatOrdinalPlace(summary.position)} Place · Checkered Flag!`}
                 </h2>
                 <p className="text-xs text-stone-400">
-                  {activeTrack.name} · Finished {summary.position} of {summary.totalCars} Cars
+                  {activeTrack.name} · {getDriftCarClassById(summary.carClass).name}
+                  {summary.pitStopsMade > 0 ? ` · ${summary.pitStopsMade} Pit Service` : ''}
                 </p>
               </div>
 
@@ -1370,9 +2072,12 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 </div>
               </div>
 
-              {summary.standings.length > 0 && (
-                <div className="rounded-lg border border-stone-700 bg-stone-800/60 divide-y divide-stone-700/60 text-xs font-mono tabular-nums">
-                  {summary.standings.map((st) => (
+              {summary.gameMode === 'championship' && cupState && cupState.standings.length > 0 ? (
+                <div className="rounded-lg border border-amber-500/35 bg-stone-800/60 divide-y divide-stone-700/60 text-xs font-mono tabular-nums">
+                  <div className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-amber-300 font-bold">
+                    Grand Prix Cup Standings (Round {cupState.round + 1}/3)
+                  </div>
+                  {cupState.standings.map((st, idx) => (
                     <div
                       key={st.id}
                       className={`flex items-center justify-between px-3 py-1.5 ${
@@ -1380,19 +2085,49 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       }`}
                     >
                       <span className="flex items-center gap-2">
-                        <span className="w-5 text-stone-400">P{st.position}</span>
+                        <span className="w-5 text-stone-400">#{idx + 1}</span>
                         <span
                           className="h-2.5 w-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: st.color }}
                         />
                         <span>{st.name}</span>
                       </span>
-                      <span className="text-stone-400">
-                        {st.position === 1 ? 'WINNER' : `+${st.gapSec.toFixed(1)}s`}
-                      </span>
+                      <span className="text-amber-300 font-bold">{st.points} pts</span>
                     </div>
                   ))}
                 </div>
+              ) : (
+                summary.standings.length > 0 &&
+                summary.gameMode !== 'time-attack' && (
+                  <div className="rounded-lg border border-stone-700 bg-stone-800/60 divide-y divide-stone-700/60 text-xs font-mono tabular-nums">
+                    {summary.standings.map((st) => (
+                      <div
+                        key={st.id}
+                        className={`flex items-center justify-between px-3 py-1.5 ${
+                          st.isPlayer ? 'text-emerald-300 font-bold bg-emerald-950/35' : 'text-stone-300'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span className="w-5 text-stone-400">
+                            {st.eliminated ? 'KO' : `P${st.position}`}
+                          </span>
+                          <span
+                            className="h-2.5 w-2.5 rounded-full shrink-0"
+                            style={{ backgroundColor: st.color }}
+                          />
+                          <span>{st.name}</span>
+                        </span>
+                        <span className="text-stone-400">
+                          {st.eliminated
+                            ? 'ELIMINATED'
+                            : st.position === 1
+                              ? 'WINNER'
+                              : `+${st.gapSec.toFixed(1)}s`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )
               )}
 
               <div className="flex items-center justify-center gap-1.5 rounded-lg bg-emerald-950/50 border border-emerald-700/40 py-2 text-xs font-semibold text-emerald-300">
@@ -1408,13 +2143,23 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 >
                   Change Circuit
                 </button>
-                <button
-                  type="button"
-                  onClick={startRace}
-                  className="rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
-                >
-                  Race Again
-                </button>
+                {summary.gameMode === 'championship' && cupState?.active && cupState.round < 2 ? (
+                  <button
+                    type="button"
+                    onClick={startNextCupRace}
+                    className="rounded-xl bg-amber-500 py-2.5 text-xs font-black text-stone-950 hover:bg-amber-400"
+                  >
+                    Next Cup Race ({cupState.round + 2}/3)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startRace}
+                    className="rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-500"
+                  >
+                    {summary.gameMode === 'championship' ? 'New 3-Race Cup' : 'Race Again'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1642,6 +2387,266 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   Enable Touch &amp; Save
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+        {/* Online Multiplayer Lobbies & Room Modal */}
+        {showOnlineModal && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-stone-950/88 p-4">
+            <div className="w-full max-w-lg max-h-full overflow-y-auto rounded-2xl border border-stone-700 bg-stone-900 p-5 text-white space-y-5 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <Users className="w-5 h-5 text-sky-400" />
+                  <h3 className="font-display text-lg font-bold">Apex GT Online Multiplayer (P2P WebRTC)</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOnlineModal(false)}
+                  className="rounded-lg border border-stone-700 bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-200 hover:bg-stone-700"
+                >
+                  Close
+                </button>
+              </div>
+
+              {onlineError && (
+                <div className="flex items-center gap-2 rounded-xl bg-rose-950/75 border border-rose-600/50 p-3 text-xs text-rose-200 font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                  <span>{onlineError}</span>
+                </div>
+              )}
+
+              {/* Driver Nickname */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-stone-300">Driver Callsign / Nickname</label>
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={onlineNickname}
+                  onChange={(e) => setOnlineNickname(e.target.value)}
+                  onBlur={async () => {
+                    const u = auth.currentUser;
+                    if (u) {
+                      const cleaned = sanitizeNickname(onlineNickname, u.displayName || 'Driver');
+                      setOnlineNickname(cleaned);
+                      await saveUserNickname(u, cleaned).catch(() => {});
+                    }
+                  }}
+                  placeholder="Enter your driver name..."
+                  className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3.5 py-2.5 text-xs text-white font-mono focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+
+              {/* Active Room Status / Control */}
+              {activeOnlineRoom ? (
+                <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
+                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                        Room Code: <span className="font-mono text-sm text-white px-2 py-0.5 rounded bg-stone-900 border border-emerald-500/30">{activeOnlineRoom.id}</span>
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-900 border border-stone-700 text-[10px] font-mono">
+                      <Wifi className={`w-3 h-3 ${webrtcState === 'connected' ? 'text-emerald-400' : 'text-amber-400'}`} />
+                      <span className="capitalize">{webrtcState}</span>
+                      {webrtcPingMs > 0 && <span className="text-stone-400">({webrtcPingMs}ms)</span>}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs font-mono text-stone-300">
+                    <div className="rounded-lg bg-stone-900 p-2.5 border border-stone-800">
+                      <div className="text-[10px] text-stone-400">Host Driver</div>
+                      <div className="font-bold text-white truncate">{activeOnlineRoom.hostName}</div>
+                    </div>
+                    <div className="rounded-lg bg-stone-900 p-2.5 border border-stone-800">
+                      <div className="text-[10px] text-stone-400">Guest Rival</div>
+                      <div className="font-bold text-white truncate">{activeOnlineRoom.guestName || 'Waiting for rival...'}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const invite = buildDriftInviteUrl(activeOnlineRoom.id);
+                        navigator.clipboard.writeText(invite).then(() => {
+                          setCopiedLink(true);
+                          setTimeout(() => setCopiedLink(false), 2500);
+                        });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-sky-600 transition-colors"
+                    >
+                      {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                      <span>{copiedLink ? 'Invite Link Copied!' : 'Copy Invite Link'}</span>
+                    </button>
+
+                    {activeOnlineRoom.status === 'open' ? (
+                      <div className="text-xs text-amber-300 font-semibold animate-pulse">
+                        Waiting for opponent to join room...
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGameMode('multiplayer');
+                          setPhase('running');
+                          setRunNonce((n) => n + 1);
+                          setShowOnlineModal(false);
+                          driftAudio.playCountdown(soundEnabled, 3);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-500 transition-colors"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>Launch 1v1 Race Now</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleLeaveOnlineRoom}
+                      className="ml-auto rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-900/50"
+                    >
+                      Leave Room
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {/* Create Room Section */}
+                  <div className="rounded-2xl border border-stone-800 bg-stone-950 p-4 space-y-3">
+                    <div className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Create New 1v1 Racing Room</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[10px] font-semibold text-stone-400">Track Circuit</label>
+                        <select
+                          value={trackId}
+                          onChange={(e) => setTrackId(e.target.value as DriftTrackId)}
+                          className="w-full mt-1 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs text-white"
+                        >
+                          {DRIFT_TRACKS.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name} ({t.location})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-semibold text-stone-400">Race Laps</label>
+                        <select
+                          value={multiplayerLaps}
+                          onChange={(e) => setMultiplayerLaps(Number(e.target.value) || 2)}
+                          className="w-full mt-1 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs text-white font-mono"
+                        >
+                          <option value={1}>1 Lap Sprint</option>
+                          <option value={2}>2 Laps Standard</option>
+                          <option value={3}>3 Laps Grand Prix</option>
+                          <option value={5}>5 Laps Endurance</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMultiplayerVisibility('public')}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                            multiplayerVisibility === 'public' ? 'border-sky-500 bg-sky-950/60 text-sky-300' : 'border-stone-700 bg-stone-900 text-stone-400'
+                          }`}
+                        >
+                          Public Lobby
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMultiplayerVisibility('link')}
+                          className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${
+                            multiplayerVisibility === 'link' ? 'border-sky-500 bg-sky-950/60 text-sky-300' : 'border-stone-700 bg-stone-900 text-stone-400'
+                          }`}
+                        >
+                          Invite Code Only
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={onlineCreating}
+                        onClick={handleCreateOnlineRoom}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors"
+                      >
+                        <Globe className="w-3.5 h-3.5" />
+                        <span>{onlineCreating ? 'Creating Room...' : 'Create P2P Room'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Join Room by Code */}
+                  <div className="rounded-2xl border border-stone-800 bg-stone-950 p-4 space-y-3">
+                    <div className="text-xs font-bold text-sky-400 flex items-center gap-1.5">
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Join with 6-Character Room Code</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        maxLength={8}
+                        value={roomCodeInput}
+                        onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                        placeholder="e.g. APEX84"
+                        className="flex-1 rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2.5 text-xs text-white font-mono uppercase tracking-widest focus:border-sky-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={onlineJoining || roomCodeInput.trim().length < 4}
+                        onClick={() => handleJoinOnlineRoom()}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50 transition-colors"
+                      >
+                        <span>{onlineJoining ? 'Joining...' : 'Join Room'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Public Lobbies List */}
+                  {publicRooms.length > 0 && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold text-stone-300 flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Open Public Racing Lobbies ({publicRooms.length})</span>
+                      </div>
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                        {publicRooms.map((rm) => {
+                          const tr = getDriftTrackById(rm.trackId);
+                          return (
+                            <div
+                              key={rm.id}
+                              className="flex items-center justify-between rounded-xl border border-stone-800 bg-stone-950 p-3 hover:border-stone-700 transition-colors"
+                            >
+                              <div className="space-y-0.5">
+                                <div className="text-xs font-bold text-white flex items-center gap-2">
+                                  <span>{tr.name}</span>
+                                  <span className="font-mono text-[10px] text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30">
+                                    {rm.id}
+                                  </span>
+                                </div>
+                                <div className="text-[10px] text-stone-400">
+                                  Host: {rm.hostName} · {rm.laps} Laps · {rm.hostCarClass.toUpperCase()}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleJoinOnlineRoom(rm.id)}
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                              >
+                                Join
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         )}

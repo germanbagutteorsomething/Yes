@@ -12,12 +12,16 @@ import {
 } from '../data/driftTracks';
 import {
   DRIFT_LIVERIES,
+  getDriftCarClassById,
   type DriftAiDifficulty,
   type DriftCameraMode,
+  type DriftCarClassId,
+  type DriftGameMode,
   type DriftGhostSample,
   type DriftHudSnapshot,
   type DriftInputState,
   type DriftLiveryId,
+  type DriftPeerPacket,
   type DriftPhase,
   type DriftRacerBlip,
   type DriftStandingEntry,
@@ -38,6 +42,8 @@ import {
 interface DriftViewportProps {
   trackId: DriftTrackId;
   liveryId: DriftLiveryId;
+  carClass: DriftCarClassId;
+  gameMode: DriftGameMode;
   aiDifficulty: DriftAiDifficulty;
   weather: DriftWeatherMode;
   timeOfDay: DriftTimeOfDay;
@@ -58,7 +64,63 @@ interface DriftViewportProps {
     totalCars: number;
     standings: DriftStandingEntry[];
     ghostSamples: DriftGhostSample[];
+    playerEliminated?: boolean;
+    pitStopsMade: number;
   }) => void;
+  isMultiplayer?: boolean;
+  multiplayerLaps?: number;
+  onlinePeerProfile?: {
+    name: string;
+    liveryId: DriftLiveryId;
+    carClass: DriftCarClassId;
+    isHost: boolean;
+  } | null;
+  onlinePeerPacketRef?: React.MutableRefObject<DriftPeerPacket | null>;
+  onSendPeerTelemetry?: (pkt: DriftPeerPacket) => void;
+}
+
+function createNametagSprite(name: string, colorHex: string): {
+  sprite: THREE.Sprite;
+  texture: THREE.CanvasTexture;
+  updateText: (text: string) => void;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d')!;
+
+  const render = (text: string) => {
+    ctx.clearRect(0, 0, 256, 64);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+    ctx.beginPath();
+    ctx.roundRect(4, 4, 248, 56, 12);
+    ctx.fill();
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = colorHex;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text.slice(0, 16), 128, 32);
+  };
+
+  render(name);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.LinearFilter;
+  const mat = new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(3.4, 0.85, 1);
+  sprite.position.set(0, 2.15, 0);
+
+  return {
+    sprite,
+    texture,
+    updateText: (text: string) => {
+      render(text);
+      texture.needsUpdate = true;
+    },
+  };
 }
 
 interface AiDriverProfile {
@@ -103,6 +165,7 @@ interface RivalState {
   speed: number;
   wheelRoll: number;
   isBraking: boolean;
+  eliminated: boolean;
 }
 
 interface ParticleSlot {
@@ -125,6 +188,8 @@ const _dummy = new THREE.Object3D();
 export const DriftViewport: React.FC<DriftViewportProps> = ({
   trackId,
   liveryId,
+  carClass,
+  gameMode,
   aiDifficulty,
   weather,
   timeOfDay,
@@ -138,6 +203,11 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
   inputRef,
   onHudUpdate,
   onRaceFinished,
+  isMultiplayer,
+  multiplayerLaps,
+  onlinePeerProfile,
+  onlinePeerPacketRef,
+  onSendPeerTelemetry,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
 
@@ -157,6 +227,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
   onHudRef.current = onHudUpdate;
   const onFinishRef = useRef(onRaceFinished);
   onFinishRef.current = onRaceFinished;
+  const onSendPeerTelemetryRef = useRef(onSendPeerTelemetry);
+  onSendPeerTelemetryRef.current = onSendPeerTelemetry;
+  const onlinePeerProfileRef = useRef(onlinePeerProfile);
+  onlinePeerProfileRef.current = onlinePeerProfile;
 
   useEffect(() => {
     const container = mountRef.current;
@@ -547,32 +621,69 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     };
 
     // Player Car (with full Cockpit Interior), Ghost & 3 Smart Tactical AI Rivals
-    const playerCar = buildDriftCarRig(livery, false, true);
+    const classSpec = getDriftCarClassById(carClass);
+    const isTimeAttack = gameMode === 'time-attack';
+    const isElimination = gameMode === 'elimination';
+    const isMultiplayerMode = gameMode === 'multiplayer' || Boolean(isMultiplayer);
+    const isHostPlayer = onlinePeerProfileRef.current?.isHost ?? true;
+    const targetLaps = (isMultiplayerMode && multiplayerLaps) ? multiplayerLaps : track.laps;
+
+    const playerCar = buildDriftCarRig(livery, false, true, carClass);
     playerCar.headMat.emissiveIntensity = headlightsOn ? 2.1 : 0.9;
     for (const beam of playerCar.headlightBeams) beam.visible = headlightsOn;
     scene.add(playerCar.root);
 
-    const ghostCar = buildDriftCarRig(livery, true, false);
+    const ghostCar = buildDriftCarRig(livery, true, false, carClass);
     ghostCar.root.visible = bestGhostRef.current.length > 1;
     scene.add(ghostCar.root);
 
-    const rivalLiveries = DRIFT_LIVERIES.filter((l) => l.id !== livery.id).slice(0, 3);
+    // Online Multiplayer Peer Car Rig
+    let peerRig: DriftCarRig | null = null;
+    let peerNametag: ReturnType<typeof createNametagSprite> | null = null;
+    const peerLiveryId = onlinePeerProfileRef.current?.liveryId ?? 'solar-flare';
+    const peerLivery = DRIFT_LIVERIES.find((l) => l.id === peerLiveryId) ?? DRIFT_LIVERIES[1];
+    const peerCarClass = onlinePeerProfileRef.current?.carClass ?? 'gt3';
+    const peerName = onlinePeerProfileRef.current?.name || 'Rival Driver';
+
     const p0 = pts[0];
     const startYaw = Math.atan2(p0.tx, p0.tz);
 
+    if (isMultiplayerMode) {
+      peerRig = buildDriftCarRig(peerLivery, false, false, peerCarClass);
+      peerRig.headMat.emissiveIntensity = headlightsOn ? 2.0 : 0.9;
+      for (const beam of peerRig.headlightBeams) beam.visible = headlightsOn;
+      peerNametag = createNametagSprite(peerName, peerLivery.accentHex);
+      peerRig.root.add(peerNametag.sprite);
+
+      const peerStartOffset = isHostPlayer ? -2.4 : 2.4;
+      const peerBackDist = isHostPlayer ? 8.2 : 3.8;
+      const peerStartX = p0.x - p0.tx * peerBackDist + p0.nx * peerStartOffset;
+      const peerStartY = p0.y;
+      const peerStartZ = p0.z - p0.tz * peerBackDist + p0.nz * peerStartOffset;
+      peerRig.root.position.set(peerStartX, peerStartY, peerStartZ);
+      peerRig.root.rotation.order = 'YXZ';
+      peerRig.root.rotation.y = startYaw;
+      scene.add(peerRig.root);
+    }
+
+    const rivalLiveries = (isTimeAttack || isMultiplayerMode)
+      ? []
+      : DRIFT_LIVERIES.filter((l) => l.id !== livery.id).slice(0, 3);
+
+    const classAiSpeedOffset = (classSpec.maxSpeed - 72) * 0.88;
     const diffBaseSpeeds =
       aiDifficulty === 'legend'
-        ? [64.2, 61.8, 59.4]
+        ? [64.2 + classAiSpeedOffset, 61.8 + classAiSpeedOffset, 59.4 + classAiSpeedOffset]
         : aiDifficulty === 'club'
-          ? [51.8, 49.4, 47.0]
-          : [59.0, 56.2, 53.6];
+          ? [51.8 + classAiSpeedOffset, 49.4 + classAiSpeedOffset, 47.0 + classAiSpeedOffset]
+          : [59.0 + classAiSpeedOffset, 56.2 + classAiSpeedOffset, 53.6 + classAiSpeedOffset];
     const diffCornerMin = aiDifficulty === 'legend' ? 0.68 : aiDifficulty === 'club' ? 0.56 : 0.63;
     const diffRubberMin = aiDifficulty === 'legend' ? 0.96 : aiDifficulty === 'club' ? 0.87 : 0.92;
     const diffRubberMax = aiDifficulty === 'legend' ? 1.15 : aiDifficulty === 'club' ? 1.05 : 1.11;
     const diffNitroThresh = aiDifficulty === 'legend' ? 30 : aiDifficulty === 'club' ? 62 : 44;
 
     const rivals: RivalState[] = rivalLiveries.map((rl, rIdx) => {
-      const rig = buildDriftCarRig(rl, false, false);
+      const rig = buildDriftCarRig(rl, false, false, carClass);
       rig.headMat.emissiveIntensity = headlightsOn ? 2.0 : 0.9;
       for (const beam of rig.headlightBeams) beam.visible = headlightsOn;
       const profile = AI_DRIVER_PROFILES[rl.id];
@@ -616,26 +727,45 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         speed: 0,
         wheelRoll: 0,
         isBraking: false,
+        eliminated: false,
       };
     });
 
-    const standingsBuf: DriftStandingEntry[] = [
-      { id: 'player', name: 'You', color: livery.accentHex, position: 4, isPlayer: true, gapSec: 0 },
-      ...rivals.map((rv, idx) => ({
-        id: rv.id,
-        name: rv.name,
-        color: rv.color,
-        position: idx + 1,
-        isPlayer: false,
-        gapSec: 0,
-        isBoosting: false,
-      })),
-    ];
+    const standingsBuf: DriftStandingEntry[] = isMultiplayerMode
+      ? [
+          {
+            id: 'player',
+            name: 'You',
+            color: livery.accentHex,
+            position: isHostPlayer ? 1 : 2,
+            isPlayer: true,
+            gapSec: 0,
+          },
+          {
+            id: 'peer',
+            name: peerName,
+            color: peerLivery.accentHex,
+            position: isHostPlayer ? 2 : 1,
+            isPlayer: false,
+            gapSec: 0,
+          },
+        ]
+      : [
+          { id: 'player', name: 'You', color: livery.accentHex, position: isTimeAttack ? 1 : 4, isPlayer: true, gapSec: 0 },
+          ...rivals.map((rv, idx) => ({
+            id: rv.id,
+            name: rv.name,
+            color: rv.color,
+            position: idx + 1,
+            isPlayer: false,
+            gapSec: 0,
+            isBoosting: false,
+            eliminated: false,
+          })),
+        ];
     const progEntries: Array<{ idx: number; prog: number }> = [
       { idx: -1, prog: 0 },
-      { idx: 0, prog: 0 },
-      { idx: 1, prog: 0 },
-      { idx: 2, prog: 0 },
+      ...rivals.map((_, i) => ({ idx: i, prog: 0 })),
     ];
 
     // Post-processing Composer (disabled on software WebGL)
@@ -658,10 +788,12 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     }
 
     // Physics & Race State
+    const playerStartOffset = isMultiplayerMode ? (isHostPlayer ? 2.4 : -2.4) : -2.8;
+    const playerBackDist = isMultiplayerMode ? (isHostPlayer ? 3.8 : 8.2) : 7.5;
     const sim = {
-      x: p0.x - p0.tx * 7.5 - p0.nx * 2.8,
+      x: p0.x - p0.tx * playerBackDist + p0.nx * playerStartOffset,
       y: p0.y,
-      z: p0.z - p0.tz * 7.5 - p0.nz * 2.8,
+      z: p0.z - p0.tz * playerBackDist + p0.nz * playerStartOffset,
       vx: 0,
       vz: 0,
       yaw: startYaw,
@@ -672,6 +804,16 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       bodyPitch: 0,
       nitro: 100,
       padBoostTimer: 0,
+      slipstreamPct: 0,
+      drsTimer: 0,
+      tireWearPct: 100,
+      aeroHealthPct: 100,
+      inPitLane: false,
+      pitProgress: 0,
+      pitCooldown: 0,
+      pitStopsMade: 0,
+      elimTimer: isElimination ? 24.0 : 0,
+      eliminatedCount: 0,
       isDrifting: false,
       isDrafting: false,
       inApexZone: false,
@@ -682,8 +824,8 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       lap: 1,
       furthestCheckpoint: 0,
       lastIdx: N - 3,
-      position: 4,
-      prevPosition: 4,
+      position: isTimeAttack ? 1 : 4,
+      prevPosition: isTimeAttack ? 1 : 4,
       countdownRemaining: phaseRef.current === 'running' ? 3.05 : 0,
       lastCountdownSec: phaseRef.current === 'running' ? 4 : 0,
       goFlashTimer: 0,
@@ -704,6 +846,27 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       apexCalloutCooldown: 0,
       draftCalloutCooldown: 0,
     };
+
+    const peerSim = {
+      x: peerRig ? peerRig.root.position.x : 0,
+      y: peerRig ? peerRig.root.position.y : 0,
+      z: peerRig ? peerRig.root.position.z : 0,
+      yaw: startYaw,
+      pitch: 0,
+      roll: 0,
+      speed: 0,
+      steerAngle: 0,
+      wheelRoll: 0,
+      isDrifting: false,
+      isBraking: false,
+      usingNitro: false,
+      t: isHostPlayer ? 0.001 : 0.005,
+      lap: 1,
+      finished: false,
+      totalRaceMs: 0,
+      hasPacket: false,
+    };
+    let telemetryAcc = 0;
 
     const triggerCallout = (text: string, tone: DriftHudSnapshot['calloutTone']) => {
       sim.calloutText = text;
@@ -897,11 +1060,18 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         if (sim.padBoostTimer > 0) {
           sim.padBoostTimer = Math.max(0, sim.padBoostTimer - dt);
         }
+        if (sim.drsTimer > 0) {
+          sim.drsTimer = Math.max(0, sim.drsTimer - dt);
+        }
+        if (sim.pitCooldown > 0) {
+          sim.pitCooldown = Math.max(0, sim.pitCooldown - dt);
+        }
 
-        // Slipstream Drafting Check against AI Rivals
+        // Slipstream Drafting & DRS Overtake Surge against active AI Rivals & Online Peer
         let draftingNow = false;
         if (raceLive && totalSpeed > 22) {
           for (const rv of rivals) {
+            if (rv.eliminated) continue;
             const dx = rv.x - sim.x;
             const dz = rv.z - sim.z;
             const aheadDist = dx * fx + dz * fz;
@@ -909,6 +1079,15 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             if (aheadDist > 5.5 && aheadDist < 28 && sideDist < 2.65) {
               draftingNow = true;
               break;
+            }
+          }
+          if (isMultiplayerMode && peerSim.hasPacket) {
+            const dx = peerSim.x - sim.x;
+            const dz = peerSim.z - sim.z;
+            const aheadDist = dx * fx + dz * fz;
+            const sideDist = Math.abs(dx * rx + dz * rz);
+            if (aheadDist > 5.5 && aheadDist < 28 && sideDist < 2.65) {
+              draftingNow = true;
             }
           }
         }
@@ -919,24 +1098,37 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         sim.isDrafting = draftingNow;
         if (draftingNow && raceLive) {
           sim.bankedDriftScore += Math.round(45 * dt);
+          if (sim.drsTimer <= 0) {
+            sim.slipstreamPct = Math.min(100, sim.slipstreamPct + 42 * dt);
+            if (sim.slipstreamPct >= 100) {
+              sim.slipstreamPct = 0;
+              sim.drsTimer = 3.2;
+              driftAudio.playDrsEngage(soundRef.current);
+              triggerCallout('DRS OVERTAKE SURGE! +24%', 'draft');
+            }
+          }
+        } else if (sim.drsTimer <= 0) {
+          sim.slipstreamPct = Math.max(0, sim.slipstreamPct - 9 * dt);
         }
 
         const usingNitro = raceLive && inp.nitro && sim.nitro > 2 && totalSpeed > 4;
         if (usingNitro) {
-          sim.nitro = Math.max(0, sim.nitro - 25 * dt);
+          sim.nitro = Math.max(0, sim.nitro - (25 / classSpec.nitroCapacityMul) * dt);
         } else {
           sim.nitro = Math.min(100, sim.nitro + (draftingNow ? 21 : 9) * dt);
         }
 
+        const aeroCapMult = 0.88 + 0.12 * (sim.aeroHealthPct / 100);
+        const drsActive = sim.drsTimer > 0;
         const boostMult =
-          usingNitro || sim.padBoostTimer > 0 ? 1.32 : draftingNow ? 1.14 : 1.0;
-        const maxSpd = 72 * boostMult;
+          usingNitro || sim.padBoostTimer > 0 ? 1.32 : drsActive ? 1.24 : draftingNow ? 1.14 : 1.0;
+        const maxSpd = classSpec.maxSpeed * aeroCapMult * boostMult;
 
         if (raceLive) {
           if (inp.throttle) {
-            // Progressive GT3 torque curve: smooth, controllable launch tapering gently near Vmax
+            // Progressive torque curve tuned by Car Class
             const speedFrac = Math.min(1, Math.max(0, fwdSpeed) / maxSpd);
-            const accel = 28 * (1.15 - 0.45 * speedFrac) * boostMult;
+            const accel = 28 * classSpec.accelMul * (1.15 - 0.45 * speedFrac) * boostMult;
             sim.vx += fx * accel * dt;
             sim.vz += fz * accel * dt;
           }
@@ -952,7 +1144,13 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
           const speedFactor = Math.min(1, totalSpeed / 10);
           const sign = fwdSpeed >= -0.5 ? 1 : -1;
-          const turnRate = (inp.handbrake ? 2.85 : 2.35) * steerInput * speedFactor * sign;
+          const turnRate =
+            (inp.handbrake
+              ? 2.85 * Math.min(1.24, classSpec.driftSlipMul)
+              : 2.35 * classSpec.gripMul) *
+            steerInput *
+            speedFactor *
+            sign;
           sim.yaw += turnRate * dt;
 
           const newFx = Math.sin(sim.yaw);
@@ -962,9 +1160,22 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
           const fComp = sim.vx * newFx + sim.vz * newFz;
           const lComp = sim.vx * newRx + sim.vz * newRz;
-          // High-grip GT circuit cornering by default; hold handbrake for tight-hairpin slide (slight wet slip)
-          const wetGripMul = isStorm ? 0.8 : isRain ? 0.86 : 1.0;
-          const latGrip = (inp.handbrake ? 3.1 : 10.8) * wetGripMul;
+          // Class + Tire Wear + Weather lateral grip
+          const wetGripMul = isStorm
+            ? carClass === 'rally'
+              ? 0.9
+              : 0.8
+            : isRain
+              ? carClass === 'rally'
+                ? 0.94
+                : 0.86
+              : 1.0;
+          const tireGripMult = 0.74 + 0.26 * (sim.tireWearPct / 100);
+          const handbrakeGrip = 3.1 / classSpec.driftSlipMul;
+          const latGrip =
+            (inp.handbrake ? handbrakeGrip : 10.8 * classSpec.gripMul) *
+            wetGripMul *
+            tireGripMult;
           const dampedLat = lComp * Math.exp(-latGrip * dt);
 
           const clampedFwd = Math.max(-22, Math.min(maxSpd, fComp));
@@ -979,12 +1190,17 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         sim.x += sim.vx * dt;
         sim.z += sim.vz * dt;
 
-        // Track Projection, 3D Elevation Follow & Guardrail Collision
+        // Track Projection, 3D Elevation Follow, Off-Track Drag, Pit Service & Guardrail Collision
         const proj = projectOntoTrack(pts, sim.x, sim.z);
         const curT = proj.closestIndex / N;
         const playerLateralOffset =
           (sim.x - proj.point.x) * proj.point.nx + (sim.z - proj.point.z) * proj.point.nz;
         const offTrack = proj.dist > hw + 0.6;
+        if (raceLive && offTrack) {
+          const offDrag = Math.exp(-(1 - classSpec.offTrackKeep) * 2.1 * dt);
+          sim.vx *= offDrag;
+          sim.vz *= offDrag;
+        }
         const targetGroundY = offTrack
           ? world.sampleTerrainHeight(sim.x, sim.z) + 0.06
           : proj.point.y;
@@ -996,6 +1212,34 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           ? 0
           : -Math.asin(THREE.MathUtils.clamp(carFacingSlope, -0.35, 0.35));
         sim.slopePitch = THREE.MathUtils.damp(sim.slopePitch, targetSlopePitch, 10, dt);
+
+        // Pit Lane Service Strip beside Paddock (inside left shoulder around start/finish)
+        const inPitNow =
+          raceLive &&
+          !offTrack &&
+          sim.pitCooldown <= 0 &&
+          playerLateralOffset <= -(hw - 3.6) &&
+          (curT >= 0.92 || curT <= 0.05);
+        sim.inPitLane = inPitNow;
+        if (inPitNow && totalSpeed > 1.5) {
+          sim.pitProgress = Math.min(1, sim.pitProgress + dt / 1.35);
+          if (totalSpeed > 44) {
+            sim.vx *= 0.96;
+            sim.vz *= 0.96;
+          }
+          if (sim.pitProgress >= 1) {
+            sim.tireWearPct = 100;
+            sim.aeroHealthPct = 100;
+            sim.nitro = Math.min(100, sim.nitro + 45);
+            sim.pitStopsMade += 1;
+            sim.pitProgress = 0;
+            sim.pitCooldown = 5.0;
+            driftAudio.playPitStop(soundRef.current);
+            triggerCallout('PIT SERVICE · TIRES & AERO 100%', 'pass');
+          }
+        } else {
+          sim.pitProgress = Math.max(0, sim.pitProgress - dt * 1.4);
+        }
 
         if (proj.dist > hw + 1.95) {
           const dx = sim.x - proj.point.x;
@@ -1014,6 +1258,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             if (vn > 7) {
               spawnSpark(sim.x, sim.y, sim.z, sim.vx, sim.vz);
               spawnSpark(sim.x, sim.y, sim.z, sim.vx, sim.vz);
+            }
+            if (vn > 10) {
+              const dmg = Math.min(16, (vn - 8) * 1.1) / classSpec.aeroArmorMul;
+              sim.aeroHealthPct = Math.max(35, sim.aeroHealthPct - dmg);
             }
             if (vn > 11) {
               driftAudio.playCrash(soundRef.current);
@@ -1034,6 +1282,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
         for (let rIdx = 0; rIdx < rivals.length; rIdx++) {
           const rv = rivals[rIdx];
+          if (rv.eliminated) continue;
           if (raceLive) {
             if (rv.padBoost > 0) rv.padBoost = Math.max(0, rv.padBoost - dt);
             if (rv.laneCommitTimer > 0) rv.laneCommitTimer = Math.max(0, rv.laneCommitTimer - dt);
@@ -1145,7 +1394,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
             evaluateCarInteraction(curT, playerLateralOffset, totalSpeed, true);
             for (let oIdx = 0; oIdx < rivals.length; oIdx++) {
-              if (oIdx !== rIdx) {
+              if (oIdx !== rIdx && !rivals[oIdx].eliminated) {
                 evaluateCarInteraction(rivals[oIdx].t, rivals[oIdx].currentLane, rivals[oIdx].speed, false);
               }
             }
@@ -1260,6 +1509,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             if (vn < 0) {
               sim.vx -= 1.45 * vn * nx;
               sim.vz -= 1.45 * vn * nz;
+              if (Math.abs(vn) > 7.5) {
+                const dmg = Math.min(10, (Math.abs(vn) - 6) * 0.9) / classSpec.aeroArmorMul;
+                sim.aeroHealthPct = Math.max(35, sim.aeroHealthPct - dmg);
+              }
               if (Math.abs(vn) > 4.5) {
                 driftAudio.playCrash(soundRef.current);
                 spawnSpark((sim.x + rv.x) * 0.5, (sim.y + rv.y) * 0.5, (sim.z + rv.z) * 0.5, sim.vx, sim.vz);
@@ -1283,9 +1536,128 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           });
         }
 
+        if (isMultiplayerMode && peerRig) {
+          const pkt = onlinePeerPacketRef?.current;
+          if (pkt) {
+            peerSim.hasPacket = true;
+            peerSim.x = THREE.MathUtils.damp(peerSim.x, pkt.x, 22, dt);
+            peerSim.y = THREE.MathUtils.damp(peerSim.y, pkt.y, 22, dt);
+            peerSim.z = THREE.MathUtils.damp(peerSim.z, pkt.z, 22, dt);
+
+            let dyaw = pkt.yaw - peerSim.yaw;
+            while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+            while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+            peerSim.yaw += dyaw * Math.min(1, 20 * dt);
+
+            peerSim.pitch = THREE.MathUtils.damp(peerSim.pitch, pkt.pitch, 16, dt);
+            peerSim.roll = THREE.MathUtils.damp(peerSim.roll, pkt.roll, 16, dt);
+            peerSim.speed = pkt.speed;
+            peerSim.steerAngle = THREE.MathUtils.damp(peerSim.steerAngle, pkt.steerAngle, 18, dt);
+            peerSim.wheelRoll += (pkt.speed / 2.0) * dt;
+            peerSim.isDrifting = pkt.isDrifting;
+            peerSim.isBraking = pkt.isBraking;
+            peerSim.usingNitro = pkt.usingNitro;
+            peerSim.t = pkt.t;
+            peerSim.lap = pkt.lap;
+            peerSim.finished = pkt.finished;
+            peerSim.totalRaceMs = pkt.totalRaceMs;
+
+            peerRig.root.position.set(peerSim.x, peerSim.y, peerSim.z);
+            peerRig.root.rotation.order = 'YXZ';
+            peerRig.root.rotation.set(peerSim.pitch, peerSim.yaw, peerSim.roll);
+
+            for (const w of peerRig.wheels) {
+              w.rotation.x = peerSim.wheelRoll;
+            }
+            for (const sp of peerRig.frontSteerPivots) {
+              sp.rotation.y = peerSim.steerAngle;
+            }
+            peerRig.brakeMat.emissiveIntensity = pkt.isBraking ? 2.8 : 0.4;
+            for (const fl of peerRig.flames) {
+              fl.visible = pkt.usingNitro;
+              if (pkt.usingNitro) fl.scale.y = 0.8 + Math.random() * 0.45;
+            }
+            if (pkt.isDrifting && pkt.speed > 24 && Math.random() < 0.4) {
+              spawnSmoke(peerSim.x, peerSim.y, peerSim.z, Math.sin(peerSim.yaw) * peerSim.speed, Math.cos(peerSim.yaw) * peerSim.speed);
+            }
+          }
+
+          // Car-to-car bumper collision check with remote peer
+          const cdx = sim.x - peerSim.x;
+          const cdz = sim.z - peerSim.z;
+          const cdist = Math.hypot(cdx, cdz);
+          if (cdist > 0.01 && cdist < 2.7) {
+            const nx = cdx / cdist;
+            const nz = cdz / cdist;
+            const overlap = 2.7 - cdist;
+            sim.x += nx * overlap * 0.7;
+            sim.z += nz * overlap * 0.7;
+            const vn = sim.vx * nx + sim.vz * nz;
+            if (vn < 0) {
+              sim.vx -= 1.45 * vn * nx;
+              sim.vz -= 1.45 * vn * nz;
+              if (Math.abs(vn) > 7.5) {
+                const dmg = Math.min(10, (Math.abs(vn) - 6) * 0.9) / classSpec.aeroArmorMul;
+                sim.aeroHealthPct = Math.max(35, sim.aeroHealthPct - dmg);
+              }
+              if (Math.abs(vn) > 4.5) {
+                driftAudio.playCrash(soundRef.current);
+                spawnSpark((sim.x + peerSim.x) * 0.5, (sim.y + peerSim.y) * 0.5, (sim.z + peerSim.z) * 0.5, sim.vx, sim.vz);
+              }
+            }
+          }
+
+          const peerProg = (peerSim.lap - 1) + peerSim.t;
+          if (peerProg > playerProgress) {
+            aheadRivals = 1;
+            overtakerName = peerName;
+          }
+
+          rivalBlips.push({
+            x: peerSim.x,
+            z: peerSim.z,
+            color: peerLivery.accentHex,
+            name: peerName,
+            isBoosting: peerSim.usingNitro,
+          });
+
+          // Telemetry transmission to peer (30Hz)
+          if (onSendPeerTelemetryRef.current && (phaseRef.current === 'running' || phaseRef.current === 'ready')) {
+            telemetryAcc += dt;
+            if (telemetryAcc >= 0.033) {
+              telemetryAcc = 0;
+              const pktPayload: DriftPeerPacket = {
+                x: Number(sim.x.toFixed(2)),
+                y: Number(sim.y.toFixed(2)),
+                z: Number(sim.z.toFixed(2)),
+                yaw: Number(sim.yaw.toFixed(3)),
+                pitch: Number(sim.slopePitch.toFixed(3)),
+                roll: Number(sim.bodyRoll.toFixed(3)),
+                speed: Number(totalSpeed.toFixed(1)),
+                steerAngle: Number(sim.steerAngle.toFixed(2)),
+                wheelRoll: Number(sim.wheelRoll.toFixed(2)),
+                isDrifting: sim.isDrifting,
+                isBraking: Boolean(inp.brake || inp.handbrake),
+                drsActive: sim.drsTimer > 0,
+                usingNitro: Boolean(usingNitro),
+                t: Number(proj.point.t.toFixed(4)),
+                lap: sim.lap,
+                finished: sim.finished,
+                totalRaceMs: Math.round(sim.totalRaceMs),
+                bestLapMs: Math.round(sim.bestLapSessionMs || sim.currentLapMs),
+                driftScore: sim.bankedDriftScore + sim.activeDriftPts * sim.driftMultiplier,
+                timestamp: Date.now(),
+              };
+              onSendPeerTelemetryRef.current(pktPayload);
+            }
+          }
+        }
+
         // Rival-vs-Rival bumper separation so AI pack battles cleanly side-by-side
         for (let a = 0; a < rivals.length; a++) {
+          if (rivals[a].eliminated) continue;
           for (let b = a + 1; b < rivals.length; b++) {
+            if (rivals[b].eliminated) continue;
             const ra = rivals[a];
             const rb = rivals[b];
             const dx = ra.x - rb.x;
@@ -1307,48 +1679,83 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
         for (let rIdx = 0; rIdx < rivals.length; rIdx++) {
           const rv = rivals[rIdx];
+          if (rv.eliminated) continue;
           rv.rig.root.position.set(rv.x, rv.y, rv.z);
           rv.rig.root.rotation.order = 'YXZ';
           rv.rig.root.rotation.y = rv.yaw;
           rv.rig.root.rotation.x = rv.pitch;
         }
 
-        // Compute live sorted race classification & gaps
-        progEntries[0].idx = -1;
-        progEntries[0].prog = playerProgress;
-        for (let i = 0; i < rivals.length; i++) {
-          progEntries[i + 1].idx = i;
-          progEntries[i + 1].prog = (rivals[i].lap - 1) + rivals[i].t;
-        }
-        progEntries.sort((a, b) => b.prog - a.prog);
-        const leadProg = progEntries[0].prog;
-        for (let s = 0; s < progEntries.length; s++) {
-          const entry = progEntries[s];
-          const gapMeters = Math.max(0, (leadProg - entry.prog) * totalLength);
-          const gapSec = Number((gapMeters / 54).toFixed(1));
-          const target = standingsBuf[s];
-          if (entry.idx === -1) {
-            target.id = 'player';
-            target.name = 'You';
-            target.color = livery.accentHex;
-            target.position = s + 1;
-            target.isPlayer = true;
-            target.gapSec = gapSec;
-            target.isBoosting = usingNitro || sim.padBoostTimer > 0;
-          } else {
-            const rv = rivals[entry.idx];
-            target.id = rv.id;
-            target.name = rv.name;
-            target.color = rv.color;
-            target.position = s + 1;
-            target.isPlayer = false;
-            target.gapSec = gapSec;
-            target.isBoosting = rv.usingNitro || rv.padBoost > 0;
+        // Compute live sorted race classification & gaps (eliminated rivals drop behind active cars)
+        if (isMultiplayerMode) {
+          const peerProg = (peerSim.lap - 1) + peerSim.t;
+          const isPlayerAhead = playerProgress >= peerProg;
+          const avgSpd = Math.max(15, (totalSpeed + peerSim.speed) * 0.5);
+          const gapMeters = Math.abs(playerProgress - peerProg) * totalLength;
+          const gapSec = Number((gapMeters / avgSpd).toFixed(1));
+          sim.position = isPlayerAhead ? 1 : 2;
+
+          standingsBuf[0] = {
+            id: isPlayerAhead ? 'player' : 'peer',
+            name: isPlayerAhead ? 'You' : peerName,
+            color: isPlayerAhead ? livery.accentHex : peerLivery.accentHex,
+            position: 1,
+            isPlayer: isPlayerAhead,
+            gapSec: 0,
+            isBoosting: isPlayerAhead ? (usingNitro || sim.padBoostTimer > 0) : peerSim.usingNitro,
+            eliminated: false,
+          };
+          standingsBuf[1] = {
+            id: isPlayerAhead ? 'peer' : 'player',
+            name: isPlayerAhead ? peerName : 'You',
+            color: isPlayerAhead ? peerLivery.accentHex : livery.accentHex,
+            position: 2,
+            isPlayer: !isPlayerAhead,
+            gapSec,
+            isBoosting: isPlayerAhead ? peerSim.usingNitro : (usingNitro || sim.padBoostTimer > 0),
+            eliminated: false,
+          };
+        } else {
+          progEntries[0].idx = -1;
+          progEntries[0].prog = playerProgress;
+          for (let i = 0; i < rivals.length; i++) {
+            progEntries[i + 1].idx = i;
+            progEntries[i + 1].prog = rivals[i].eliminated
+              ? -100 + ((rivals[i].lap - 1) + rivals[i].t)
+              : (rivals[i].lap - 1) + rivals[i].t;
+          }
+          progEntries.sort((a, b) => b.prog - a.prog);
+          const leadProg = progEntries[0].prog;
+          for (let s = 0; s < progEntries.length; s++) {
+            const entry = progEntries[s];
+            const gapMeters = Math.max(0, (leadProg - entry.prog) * totalLength);
+            const gapSec = Number((gapMeters / 54).toFixed(1));
+            const target = standingsBuf[s];
+            if (entry.idx === -1) {
+              target.id = 'player';
+              target.name = 'You';
+              target.color = livery.accentHex;
+              target.position = s + 1;
+              target.isPlayer = true;
+              target.gapSec = gapSec;
+              target.isBoosting = usingNitro || sim.padBoostTimer > 0 || drsActive;
+              target.eliminated = false;
+            } else {
+              const rv = rivals[entry.idx];
+              target.id = rv.id;
+              target.name = rv.name;
+              target.color = rv.color;
+              target.position = s + 1;
+              target.isPlayer = false;
+              target.gapSec = gapSec;
+              target.isBoosting = rv.usingNitro || rv.padBoost > 0;
+              target.eliminated = rv.eliminated;
+            }
           }
         }
 
         sim.position = 1 + aheadRivals;
-        if (raceLive && sim.totalRaceMs > 1800) {
+        if (raceLive && sim.totalRaceMs > 1800 && !isTimeAttack) {
           if (sim.position < sim.prevPosition) {
             triggerCallout(`OVERTAKE · P${sim.position}!`, 'pass');
           } else if (sim.position > sim.prevPosition && overtakerName) {
@@ -1356,6 +1763,71 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           }
         }
         sim.prevPosition = sim.position;
+
+        // Elimination Mode Countdown & Last-Place Knockout
+        if (isElimination && raceLive) {
+          const activeRivalsList = rivals.filter((r) => !r.eliminated);
+          if (activeRivalsList.length > 0) {
+            sim.elimTimer -= dt;
+            if (sim.elimTimer <= 0) {
+              let lowestRival = activeRivalsList[0];
+              let lowestProg = (lowestRival.lap - 1) + lowestRival.t;
+              for (const r of activeRivalsList) {
+                const p = (r.lap - 1) + r.t;
+                if (p < lowestProg) {
+                  lowestProg = p;
+                  lowestRival = r;
+                }
+              }
+
+              if (playerProgress <= lowestProg) {
+                driftAudio.playElimination(soundRef.current);
+                sim.finished = true;
+                driftAudio.stopLoops();
+                const finalDrift = sim.bankedDriftScore + sim.activeDriftPts * sim.driftMultiplier;
+                sim.bankedDriftScore = finalDrift;
+                onFinishRef.current({
+                  totalRaceMs: Math.round(sim.totalRaceMs),
+                  bestLapMs: Math.round(sim.bestLapSessionMs || sim.currentLapMs),
+                  driftScore: finalDrift,
+                  position: activeRivalsList.length + 1,
+                  totalCars: 1 + rivals.length,
+                  standings: standingsBuf.map((s) => ({ ...s })),
+                  ghostSamples: sim.ghostSamples,
+                  playerEliminated: true,
+                  pitStopsMade: sim.pitStopsMade,
+                });
+              } else {
+                lowestRival.eliminated = true;
+                lowestRival.rig.root.visible = false;
+                sim.eliminatedCount += 1;
+                driftAudio.playElimination(soundRef.current);
+                triggerCallout(`KNOCKED OUT: ${lowestRival.name.toUpperCase()}!`, 'lap');
+
+                if (rivals.every((r) => r.eliminated)) {
+                  sim.finished = true;
+                  const finalDrift = sim.bankedDriftScore + sim.activeDriftPts * sim.driftMultiplier;
+                  sim.bankedDriftScore = finalDrift;
+                  driftAudio.playLap(soundRef.current, true);
+                  driftAudio.stopLoops();
+                  onFinishRef.current({
+                    totalRaceMs: Math.round(sim.totalRaceMs),
+                    bestLapMs: Math.round(sim.bestLapSessionMs || sim.currentLapMs),
+                    driftScore: finalDrift,
+                    position: 1,
+                    totalCars: 1 + rivals.length,
+                    standings: standingsBuf.map((s) => ({ ...s })),
+                    ghostSamples: sim.ghostSamples,
+                    playerEliminated: false,
+                    pitStopsMade: sim.pitStopsMade,
+                  });
+                } else {
+                  sim.elimTimer = 22.0;
+                }
+              }
+            }
+          }
+        }
 
         // Boost Pads Check
         for (const pad of world.boostPadPoints) {
@@ -1450,6 +1922,17 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
           sim.driftMultiplier = 1;
         }
 
+        // Tire Wear Degradation (drifting / off-track / racing)
+        if (raceLive) {
+          if (sim.isDrifting) {
+            sim.tireWearPct = Math.max(15, sim.tireWearPct - 1.65 * classSpec.tireWearMul * dt);
+          } else if (offTrack) {
+            sim.tireWearPct = Math.max(15, sim.tireWearPct - 2.35 * classSpec.tireWearMul * dt);
+          } else if (totalSpeed > 20) {
+            sim.tireWearPct = Math.max(15, sim.tireWearPct - 0.35 * classSpec.tireWearMul * dt);
+          }
+        }
+
         // Wet Tire Water Spray behind high-speed wheels in Rain/Storm
         if (raceLive && isWet && !offTrack && totalSpeed > 26 && Math.random() < (isSoftwareGl ? 0.25 : 0.65)) {
           const rearX = sim.x - fx * 1.48;
@@ -1459,7 +1942,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         }
 
         // Lap & Checkpoint Progress
-        if (raceLive) {
+        if (raceLive && !sim.finished) {
           sim.currentLapMs += dt * 1000;
           sim.totalRaceMs += dt * 1000;
 
@@ -1471,7 +1954,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             if (sim.bestLapSessionMs === 0 || sim.currentLapMs < sim.bestLapSessionMs) {
               sim.bestLapSessionMs = sim.currentLapMs;
             }
-            if (sim.lap >= track.laps) {
+            if (sim.lap >= targetLaps) {
               sim.finished = true;
               const finalDrift = sim.bankedDriftScore + sim.activeDriftPts * sim.driftMultiplier;
               sim.bankedDriftScore = finalDrift;
@@ -1483,9 +1966,11 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
                 bestLapMs: Math.round(sim.bestLapSessionMs || sim.currentLapMs),
                 driftScore: finalDrift,
                 position: sim.position,
-                totalCars: 1 + rivals.length,
+                totalCars: isMultiplayerMode ? 2 : (1 + rivals.length),
                 standings: standingsBuf.map((s) => ({ ...s })),
                 ghostSamples: sim.ghostSamples,
+                playerEliminated: false,
+                pitStopsMade: sim.pitStopsMade,
               });
             } else {
               sim.lap += 1;
@@ -1493,7 +1978,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
               sim.furthestCheckpoint = 0;
               driftAudio.playLap(soundRef.current, false);
               triggerCallout(
-                sim.lap === track.laps ? 'FINAL LAP!' : `LAP ${sim.lap}/${track.laps}`,
+                sim.lap === targetLaps ? 'FINAL LAP!' : `LAP ${sim.lap}/${targetLaps}`,
                 'lap'
               );
             }
@@ -1617,7 +2102,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         for (const w of playerCar.wheels) w.rotation.x = sim.wheelRoll;
 
         playerCar.brakeMat.emissiveIntensity = inp.brake ? 1.05 : 0.32;
-        const showFlame = usingNitro || sim.padBoostTimer > 0;
+        const showFlame = usingNitro || sim.padBoostTimer > 0 || drsActive;
         if (usingNitro && !sim.wasBoosting) {
           driftAudio.playBoost(soundRef.current);
         }
@@ -1747,15 +2232,24 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
             nitroPct: Math.round(sim.nitro),
             isDrifting: sim.isDrifting,
             isDrafting: sim.isDrafting,
+            slipstreamPct: Math.round(sim.slipstreamPct),
+            drsActive,
+            tireWearPct: Math.round(sim.tireWearPct),
+            aeroHealthPct: Math.round(sim.aeroHealthPct),
+            inPitLane: sim.inPitLane,
+            pitProgressPct: Math.round(sim.pitProgress * 100),
+            pitStopsMade: sim.pitStopsMade,
+            eliminationCountdownSec: Math.max(0, Math.ceil(sim.elimTimer)),
+            eliminatedCount: sim.eliminatedCount,
             inApexZone: sim.inApexZone,
             activeDriftPts: sim.activeDriftPts,
             driftMultiplier: sim.driftMultiplier,
             bankedDriftScore: sim.bankedDriftScore,
             lap: sim.lap,
-            totalLaps: track.laps,
+            totalLaps: targetLaps,
             lapProgress: curT,
             position: sim.position,
-            totalCars: 1 + rivals.length,
+            totalCars: isMultiplayerMode ? 2 : (1 + rivals.length),
             currentLapMs: Math.round(sim.currentLapMs),
             bestLapMs: Math.round(sim.bestLapSessionMs),
             totalRaceMs: Math.round(sim.totalRaceMs),
@@ -1806,6 +2300,10 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
       for (const d of world.disposables) d.dispose();
       for (const d of playerCar.disposables) d.dispose();
       for (const d of ghostCar.disposables) d.dispose();
+      if (peerRig) {
+        for (const d of peerRig.disposables) d.dispose();
+        peerNametag?.texture.dispose();
+      }
       for (const rv of rivals) {
         for (const d of rv.rig.disposables) d.dispose();
       }
@@ -1827,7 +2325,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [aiDifficulty, liveryId, runNonce, timeOfDay, trackId, weather]);
+  }, [aiDifficulty, carClass, gameMode, liveryId, runNonce, timeOfDay, trackId, weather]);
 
   return <div ref={mountRef} className="w-full h-full" />;
 };

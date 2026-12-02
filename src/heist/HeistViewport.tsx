@@ -6,13 +6,19 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
+  BLACK_MARKET_ITEMS,
   getHeistUpgradeStats,
+  HEIST_GADGET_ORDER,
+  HEIST_GADGETS,
   HEIST_VEHICLE_SPECS,
   HEIST_WEAPON_ORDER,
   HEIST_WEAPONS,
+  type BlackMarketItemId,
   type HeistCameraMode,
   type HeistContractKind,
   type HeistCopClass,
+  type HeistGadgetId,
+  type HeistGadgetStateSnapshot,
   type HeistHudSnapshot,
   type HeistInputState,
   type HeistPhase,
@@ -37,9 +43,13 @@ import {
 } from './cityLayout';
 import {
   buildArmoredConvoyMesh,
+  buildBlackMarketVanMesh,
+  buildC4SatchelMesh,
   buildCopOfficerMesh,
   buildDistrictEnvironmentProps,
   buildElevatedMetroTrack,
+  buildEmpRingMesh,
+  buildEscapeBoatRig,
   buildExplosiveBarrelMesh,
   buildFirstPersonCockpitRig,
   buildFirstPersonWeaponRig,
@@ -52,6 +62,9 @@ import {
   buildPoliceChopperMesh,
   buildPoliceVehicleMesh,
   buildRoadblockMesh,
+  buildSmokeCloudMesh,
+  buildStuntRampMesh,
+  buildTrafficCarMesh,
   buildVaultPropRig,
   CITY_GROUND_SPAN,
   createBuildingFacadeTexture,
@@ -84,8 +97,10 @@ interface SimCar {
   id: number;
   kind: HeistVehicleId;
   x: number;
+  y: number;
   z: number;
   vx: number;
+  vy: number;
   vz: number;
   yaw: number;
   angVel: number;
@@ -98,10 +113,53 @@ interface SimCar {
   nitro: number;
   boosting: boolean;
   tireDamageSec: number;
+  rampCooldownSec: number;
   hp: number;
   maxHp: number;
   rig: GetawayCarRig;
   destroyed: boolean;
+}
+
+interface SimTrafficCar {
+  id: number;
+  x: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  baseSpeed: number;
+  wheelRoll: number;
+  isTaxi: boolean;
+  colorHex: number;
+  turnCd: number;
+  rig: GetawayCarRig;
+}
+
+interface SimSmokeCloud {
+  x: number;
+  z: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  mesh: THREE.Group;
+}
+
+interface SimEmpWave {
+  x: number;
+  z: number;
+  life: number;
+  maxLife: number;
+  maxRadius: number;
+  mesh: THREE.Mesh;
+}
+
+interface SimC4Charge {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  stuckToConvoy: boolean;
+  blinkTimer: number;
+  mesh: THREE.Group;
 }
 
 interface SimRoadblock {
@@ -145,6 +203,12 @@ interface SimCopFoot {
   fireCd: number;
   aimCharge: number; // used by snipers to lock-on with visible red laser
   strafeSign: number;
+  flankAngle: number;
+  burstLeft: number;
+  reloadTimer: number;
+  suppressedTimer: number;
+  stunTimer: number;
+  shieldDisabledTimer: number;
   walkPhase: number;
   rig: CopOfficerRig;
 }
@@ -152,6 +216,7 @@ interface SimCopFoot {
 interface SimCopVehicle {
   id: number;
   kind: 'cruiser' | 'interceptor' | 'swat';
+  tacticalRole: 'pursuit' | 'cutoff' | 'rammer';
   x: number;
   z: number;
   vx: number;
@@ -159,6 +224,7 @@ interface SimCopVehicle {
   yaw: number;
   angVel: number;
   spinOutTimer: number;
+  empStunTimer: number;
   pitRewarded: boolean;
   speed: number;
   wheelRoll: number;
@@ -663,6 +729,19 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       return rig;
     });
 
+    // 6 Stunt Jump Ramps
+    for (const ramp of layout.stuntRamps) {
+      scene.add(buildStuntRampMesh(ramp));
+    }
+
+    // Harbor Extraction Boat Dock
+    const escapeBoatRig = buildEscapeBoatRig(layout.escapeBoat);
+    scene.add(escapeBoatRig.group);
+
+    // Black Market Supply Van
+    const blackMarketRig = buildBlackMarketVanMesh(layout.blackMarketVan);
+    scene.add(blackMarketRig.group);
+
     // Distant skyline outside city (W, N, S only so Harbor East view opens out over water!)
     const skylineDirs: Array<{ x: number; z: number; w: number; d: number; h: number }> = [];
     for (let i = 0; i < 42; i++) {
@@ -894,6 +973,19 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         HeistWeaponId,
         { unlocked: boolean; mag: number; reserve: number; reloadTimer: number }
       >,
+      activeGadget: 'emp' as HeistGadgetId,
+      gadgets: {
+        emp: { charges: 2, rechargeTimer: 0 },
+        smoke: { charges: 2, rechargeTimer: 0 },
+        c4: { charges: 2, rechargeTimer: 0 },
+      } as Record<HeistGadgetId, { charges: number; rechargeTimer: number }>,
+      smokeClouds: [] as SimSmokeCloud[],
+      empWaves: [] as SimEmpWave[],
+      c4Charge: null as SimC4Charge | null,
+      trafficCars: [] as SimTrafficCar[],
+      bulletproofTiresSec: 0,
+      doubleCashSec: 0,
+      juggernautCd: 8,
       cash: 0,
       carryingLoot: 0,
       survivalSec: 0,
@@ -959,6 +1051,12 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       camFov: 58,
       shake: 0,
       isDrifting: false,
+    };
+
+    const awardCash = (baseAmount: number): number => {
+      const gained = Math.round(baseAmount * (sim.doubleCashSec > 0 ? 2 : 1));
+      sim.cash += gained;
+      return gained;
     };
 
     const setCallout = (
@@ -1085,12 +1183,14 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       rig.group.position.set(x, 0, z);
       rig.group.rotation.y = yaw;
       dynamicGroup.add(rig.group);
-      sim.cars.push({
+      const carObj: SimCar = {
         id: sim.nextEntityId++,
         kind,
         x,
+        y: 0,
         z,
         vx: 0,
+        vy: 0,
         vz: 0,
         yaw,
         angVel: 0,
@@ -1103,10 +1203,45 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         nitro: 100,
         boosting: false,
         tireDamageSec: 0,
+        rampCooldownSec: 0,
         hp: scaledMaxHp,
         maxHp: scaledMaxHp,
         rig,
         destroyed: false,
+      };
+      sim.cars.push(carObj);
+      return carObj;
+    };
+
+    const TRAFFIC_COLORS = [0x94a3b8, 0x3b82f6, 0x10b981, 0xf97316, 0x6366f1];
+
+    const spawnTrafficCar = (idx: number) => {
+      const horizontal = idx % 2 === 0;
+      const lane = STREET_COORDS[(idx * 2 + 1) % STREET_COORDS.length];
+      const along = -95 + ((idx * 37) % 190);
+      const dir = idx % 4 < 2 ? 1 : -1;
+      const x = horizontal ? along : lane + (dir > 0 ? 2.8 : -2.8);
+      const z = horizontal ? lane + (dir > 0 ? -2.8 : 2.8) : along;
+      const yaw = horizontal ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : dir > 0 ? 0 : Math.PI;
+      const isTaxi = idx % 3 === 0;
+      const colorHex = TRAFFIC_COLORS[idx % TRAFFIC_COLORS.length];
+      const rig = buildTrafficCarMesh(colorHex, isTaxi);
+      rig.group.position.set(x, 0, z);
+      rig.group.rotation.y = yaw;
+      dynamicGroup.add(rig.group);
+      const baseSpeed = isTaxi ? 13.5 : 11.2 + (idx % 3) * 1.1;
+      sim.trafficCars.push({
+        id: sim.nextEntityId++,
+        x,
+        z,
+        yaw,
+        speed: baseSpeed,
+        baseSpeed,
+        wheelRoll: 0,
+        isTaxi,
+        colorHex,
+        turnCd: 2.0,
+        rig,
       });
     };
 
@@ -1132,13 +1267,17 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       rig.group.position.set(x, 0, z);
       dynamicGroup.add(rig.group);
       const hp =
-        copClass === 'shield'
+        copClass === 'juggernaut'
+          ? 440
+          : copClass === 'shield'
           ? 145
           : copClass === 'swat'
-          ? 120
+          ? 125
           : copClass === 'sniper'
           ? 75
-          : 68;
+          : 70;
+      const slot = sim.copsFoot.length % 5;
+      const flankAngles = [0, -0.62, 0.62, -1.18, 1.18];
       sim.copsFoot.push({
         id: sim.nextEntityId++,
         copClass,
@@ -1147,9 +1286,15 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         yaw: 0,
         hp,
         maxHp: hp,
-        fireCd: 0.65 + Math.random() * 0.75,
+        fireCd: 0.55 + Math.random() * 0.6,
         aimCharge: 0,
-        strafeSign: Math.random() > 0.5 ? 1 : -1,
+        strafeSign: slot % 2 === 0 ? 1 : -1,
+        flankAngle: flankAngles[slot],
+        burstLeft: copClass === 'juggernaut' ? 5 : copClass === 'swat' ? 4 : 3,
+        reloadTimer: 0,
+        suppressedTimer: 0,
+        stunTimer: 0,
+        shieldDisabledTimer: 0,
         walkPhase: Math.random() * 6,
         rig,
       });
@@ -1162,10 +1307,17 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       rig.group.position.set(pt.x, 0, pt.z);
       rig.group.rotation.y = yaw;
       dynamicGroup.add(rig.group);
-      const hp = kind === 'swat' ? 280 : kind === 'interceptor' ? 155 : 130;
+      const hp = kind === 'swat' ? 280 : kind === 'interceptor' ? 160 : 135;
+      const tacticalRole: SimCopVehicle['tacticalRole'] =
+        kind === 'swat'
+          ? 'rammer'
+          : kind === 'interceptor' || sim.copsVeh.length % 2 === 1
+          ? 'cutoff'
+          : 'pursuit';
       sim.copsVeh.push({
         id: sim.nextEntityId++,
         kind,
+        tacticalRole,
         x: pt.x,
         z: pt.z,
         vx: Math.sin(yaw) * 10,
@@ -1173,12 +1325,13 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         yaw,
         angVel: 0,
         spinOutTimer: 0,
+        empStunTimer: 0,
         pitRewarded: false,
         speed: 10,
         wheelRoll: 0,
         hp,
         maxHp: hp,
-        fireCd: 1.2,
+        fireCd: 1.1,
         ramCd: 0,
         stuckTimer: 0,
         reverseTimer: 0,
@@ -1385,6 +1538,13 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             nearCarPrompt = `Drive ${HEIST_VEHICLE_SPECS[c.kind].name} [E]`;
           }
         }
+        for (const tc of sim.trafficCars) {
+          const d = Math.hypot(tc.x - sim.playerX, tc.z - sim.playerZ);
+          if (d < bestDist) {
+            bestDist = d;
+            nearCarPrompt = `Hijack ${tc.isTaxi ? 'Metro Cab' : 'Traffic Sedan'} [E]`;
+          }
+        }
       }
 
       const target = getActiveHeistTarget();
@@ -1428,17 +1588,38 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       const actionHint =
         sim.heistStage === 'escape'
           ? bonusLootCount > 0
-            ? `Grab ${bonusLootCount} Gold Stacks nearby, then race to Pay-n-Spray!`
+            ? `Grab ${bonusLootCount} Gold Stacks, then Pay-n-Spray (+50%) or Harbor Boat (+75%)!`
             : sim.escapeTimerSec > 0
-            ? 'Deliver loot before timer hits 0 for +$750 Speed Bonus!'
-            : 'Drive or sprint into the green Pay-n-Spray bay!'
+            ? 'Reach Pay-n-Spray (+50%) or Harbor Boat (+75%) before timer hits 0!'
+            : 'Escape via Pay-n-Spray (+50%) or East Harbor Boat (+75%)!'
           : sim.contractKind === 'armored-convoy'
-          ? 'Shoot or ram the Bullion Convoy until its armor breaks!'
+          ? 'Shoot, ram, or C4 [X] the Bullion Convoy until its armor breaks!'
           : sim.contractKind === 'metro-train'
           ? 'Chase the train! Shoot the gold Cargo Car or drive underneath!'
           : sim.contractKind === 'casino-vault'
           ? 'Shoot the 3 red Laser Nodes or press [F] in green zone!'
           : 'Shoot Vault Core or hit [F] Drill Surge in the green zone!';
+
+      const gadgetSnap = {} as Record<HeistGadgetId, HeistGadgetStateSnapshot>;
+      for (const gid of HEIST_GADGET_ORDER) {
+        const g = sim.gadgets[gid];
+        const gSpec = HEIST_GADGETS[gid];
+        gadgetSnap[gid] = {
+          charges: g.charges,
+          maxCharges: gSpec.maxCharges,
+          rechargePct:
+            g.charges >= gSpec.maxCharges
+              ? 100
+              : Math.max(0, Math.min(100, Math.round((1 - g.rechargeTimer / gSpec.rechargeSec) * 100))),
+        };
+      }
+
+      const inSmokeCover = sim.smokeClouds.some(
+        (sc) => Math.hypot(sim.playerX - sc.x, sim.playerZ - sc.z) <= sc.radius
+      );
+      const nearBlackMarket =
+        Math.hypot(sim.playerX - layout.blackMarketVan.x, sim.playerZ - layout.blackMarketVan.z) <= 7.6;
+      const jugg = sim.copsFoot.find((c) => c.copClass === 'juggernaut') ?? null;
 
       onHudRef.current({
         score: computeScore(),
@@ -1465,6 +1646,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         vehicleMaxHp: activeCar ? activeCar.maxHp : 100,
         vehicleSpeedKmh: activeCar ? Math.round(Math.abs(activeCar.speed) * 4.2) : 0,
         isDrifting: sim.isDrifting,
+        isAirborne: Boolean(activeCar && activeCar.y > 0.35),
         cameraMode: camModeRef.current,
         pointerLocked: Boolean(document.pointerLockElement === renderer.domElement),
         isAiming: sim.isAiming,
@@ -1480,6 +1662,15 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         escapeTimerSec: Math.max(0, sim.escapeTimerSec),
         drillSurgeWindow,
         drillNeedlePct: Math.round(sim.drillNeedle),
+        activeGadgetId: sim.activeGadget,
+        gadgets: gadgetSnap,
+        c4Planted: Boolean(sim.c4Charge?.active),
+        inSmokeCover,
+        nearBlackMarket,
+        bulletproofTiresSec: sim.bulletproofTiresSec,
+        doubleCashSec: sim.doubleCashSec,
+        juggernautActive: Boolean(jugg),
+        juggernautHpPct: jugg ? Math.max(0, Math.round((jugg.hp / jugg.maxHp) * 100)) : 0,
         activeWeaponId: sim.activeWeapon,
         weapons: buildWeaponSnapshot(),
         activeHeist: {
@@ -1489,7 +1680,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           stage: sim.heistStage,
           phaseLabel:
             sim.heistStage === 'escape'
-              ? 'STAGE 2 · DELIVER LOOT TO SAFE BAY'
+              ? 'STAGE 2 · PAY-N-SPRAY OR HARBOR BOAT'
               : sim.contractKind === 'armored-convoy'
               ? 'STAGE 1 · HIJACK MOVING CONVOY'
               : sim.contractKind === 'metro-train'
@@ -1518,9 +1709,12 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           ...sim.copsVeh.map((v) => ({ x: v.x, z: v.z, isVehicle: true })),
         ],
         minimapCars: sim.cars.filter((c) => !c.destroyed).map((c) => ({ x: c.x, z: c.z })),
+        minimapTraffic: sim.trafficCars.map((t) => ({ x: t.x, z: t.z })),
         minimapPickups: sim.pickups.map((p) => ({ x: p.x, z: p.z, kind: p.kind })),
         minimapRoadblocks: sim.roadblocks.map((r) => ({ x: r.x, z: r.z })),
         minimapPayNSprays: layout.payNSprays.map((p) => ({ x: p.x, z: p.z })),
+        minimapBoat: { x: layout.escapeBoat.dockX, z: layout.escapeBoat.dockZ },
+        minimapBlackMarket: { x: layout.blackMarketVan.x, z: layout.blackMarketVan.z },
         minimapTrain: { x: sim.trainX, z: sim.trainZ },
       });
     };
@@ -1529,6 +1723,23 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       for (const c of sim.cars) {
         dynamicGroup.remove(c.rig.group);
         disposeObjectTree(c.rig.group);
+      }
+      for (const tc of sim.trafficCars) {
+        dynamicGroup.remove(tc.rig.group);
+        disposeObjectTree(tc.rig.group);
+      }
+      for (const sc of sim.smokeClouds) {
+        dynamicGroup.remove(sc.mesh);
+        disposeObjectTree(sc.mesh);
+      }
+      for (const ew of sim.empWaves) {
+        dynamicGroup.remove(ew.mesh);
+        disposeObjectTree(ew.mesh);
+      }
+      if (sim.c4Charge) {
+        dynamicGroup.remove(sim.c4Charge.mesh);
+        disposeObjectTree(sim.c4Charge.mesh);
+        sim.c4Charge = null;
       }
       for (const cop of sim.copsFoot) {
         dynamicGroup.remove(cop.rig.group);
@@ -1561,6 +1772,9 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         sim.vaultProp = null;
       }
       sim.cars = [];
+      sim.trafficCars = [];
+      sim.smokeClouds = [];
+      sim.empWaves = [];
       sim.copsFoot = [];
       sim.copsVeh = [];
       sim.pickups = [];
@@ -1608,6 +1822,16 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         sniper: { unlocked: false, mag: HEIST_WEAPONS.sniper.magSize, reserve: 18, reloadTimer: 0 },
         launcher: { unlocked: false, mag: HEIST_WEAPONS.launcher.magSize, reserve: 6, reloadTimer: 0 },
       };
+
+      sim.activeGadget = 'emp';
+      sim.gadgets = {
+        emp: { charges: HEIST_GADGETS.emp.maxCharges, rechargeTimer: 0 },
+        smoke: { charges: HEIST_GADGETS.smoke.maxCharges, rechargeTimer: 0 },
+        c4: { charges: HEIST_GADGETS.c4.maxCharges, rechargeTimer: 0 },
+      };
+      sim.bulletproofTiresSec = 0;
+      sim.doubleCashSec = 0;
+      sim.juggernautCd = 10;
 
       sim.cash = 0;
       sim.carryingLoot = 0;
@@ -1663,6 +1887,11 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         spawnGetawayCar(pc.x, pc.z, pc.yaw, pc.kind, pc.colorHex);
       }
 
+      // Live Cruising City Traffic (8 Taxis & Sedans)
+      for (let t = 0; t < 8; t++) {
+        spawnTrafficCar(t);
+      }
+
       for (const bd of layout.barrels) {
         const mesh = buildExplosiveBarrelMesh();
         mesh.position.set(bd.x, 0, bd.z);
@@ -1681,7 +1910,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       spawnPickup('weapon', 8, -14, 'smg');
 
       updateBeaconPlacement();
-      setCallout('Breach the Gold Target · Right-Click to ADS · [E] Drive Car', 'loot');
+      setCallout('Breach Target · [X] Gadget (EMP/Smoke/C4) · [E] Drive/Hijack', 'loot');
       pushHudSnapshot();
     };
 
@@ -1750,6 +1979,10 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         inputRef.current.surgeQueued = true;
       } else if (code === 'KeyG') {
         inputRef.current.rerollJobQueued = true;
+      } else if (code === 'KeyX') {
+        inputRef.current.gadgetDeployQueued = true;
+      } else if (code === 'KeyB') {
+        inputRef.current.gadgetCycleQueued = true;
       } else if (code === 'Digit1') {
         inputRef.current.weaponQueued = 'pistol';
       } else if (code === 'Digit2') {
@@ -2010,8 +2243,18 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           hitAny = true;
           if (cop.hp <= 0) {
             sim.copsDown += 1;
-            sim.cash += cop.copClass === 'swat' || cop.copClass === 'shield' ? 185 : 105;
-            addHeat(20);
+            if (cop.copClass === 'juggernaut') {
+              const jBounty = awardCash(1200);
+              sim.juggernautCd = 34;
+              addHeat(45);
+              spawnPickup('gold', cop.x, cop.z);
+              spawnPickup('armor', cop.x + 1.1, cop.z);
+              spawnPickup('weapon', cop.x - 1.1, cop.z, !sim.weapons.launcher.unlocked ? 'launcher' : 'rifle');
+              setCallout(`JUGGERNAUT ELIMINATED! +$${jBounty.toLocaleString()}!`, 'loot');
+            } else {
+              awardCash(cop.copClass === 'swat' || cop.copClass === 'shield' ? 185 : 105);
+              addHeat(20);
+            }
             dynamicGroup.remove(cop.rig.group);
             disposeObjectTree(cop.rig.group);
             sim.copsFoot.splice(cIdx, 1);
@@ -2022,6 +2265,19 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         const d = Math.hypot(cv.x - ex, cv.z - ez);
         if (d < radius + 1.5) {
           cv.hp -= maxDmg * (1 - d / ((radius + 1.5) * 1.15));
+          hitAny = true;
+        }
+      }
+      for (const rb of sim.roadblocks) {
+        if (rb.hp > 0 && Math.hypot(rb.x - ex, rb.z - ez) < radius + 2.2) {
+          rb.hp = 0;
+          hitAny = true;
+        }
+      }
+      if (sim.contractKind === 'armored-convoy' && sim.convoy?.active && sim.heistStage === 'breach') {
+        const dConv = Math.hypot(sim.convoy.x - ex, sim.convoy.z - ez);
+        if (dConv < radius + 2.8) {
+          sim.convoy.hp = Math.max(0, sim.convoy.hp - maxDmg * (1 - dConv / ((radius + 2.8) * 1.2)));
           hitAny = true;
         }
       }
@@ -2036,6 +2292,197 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         }
       }
       if (hitAny) registerHitmarker(true);
+    };
+
+    const deployOrDetonateGadget = () => {
+      if (sim.activeGadget === 'c4' && sim.c4Charge?.active) {
+        const c4 = sim.c4Charge;
+        dynamicGroup.remove(c4.mesh);
+        disposeObjectTree(c4.mesh);
+        sim.c4Charge = null;
+        triggerExplosion(c4.x, c4.y, c4.z, 9.5, 290);
+        setCallout('C4 DETONATED!', 'weapon');
+        return;
+      }
+
+      const gid = sim.activeGadget;
+      const gState = sim.gadgets[gid];
+      const gSpec = HEIST_GADGETS[gid];
+      if (gState.charges <= 0) {
+        setCallout(`${gSpec.name} Recharging...`, 'danger');
+        return;
+      }
+      gState.charges -= 1;
+
+      if (gid === 'emp') {
+        const ringMesh = buildEmpRingMesh();
+        ringMesh.position.set(sim.playerX, 0.35, sim.playerZ);
+        dynamicGroup.add(ringMesh);
+        sim.empWaves.push({
+          x: sim.playerX,
+          z: sim.playerZ,
+          life: 0,
+          maxLife: 0.55,
+          maxRadius: 14.5,
+          mesh: ringMesh,
+        });
+        heistAudio.playEmpBlast(soundRef.current);
+        let stunnedCount = 0;
+        for (const cv of sim.copsVeh) {
+          if (Math.hypot(cv.x - sim.playerX, cv.z - sim.playerZ) <= 15.5) {
+            cv.empStunTimer = 4.5;
+            cv.spinOutTimer = 0.65;
+            cv.angVel = (cv.id % 2 === 0 ? 1 : -1) * 2.6;
+            stunnedCount += 1;
+          }
+        }
+        for (const cop of sim.copsFoot) {
+          if (Math.hypot(cop.x - sim.playerX, cop.z - sim.playerZ) <= 15.5) {
+            cop.stunTimer = 2.4;
+            cop.shieldDisabledTimer = 6.5;
+            cop.aimCharge = 0;
+            if (cop.rig.laserLine) cop.rig.laserLine.visible = false;
+            cop.hp -= 38;
+            stunnedCount += 1;
+          }
+        }
+        for (const rb of sim.roadblocks) {
+          if (Math.hypot(rb.x - sim.playerX, rb.z - sim.playerZ) <= 14.5) {
+            rb.hp = 0;
+          }
+        }
+        addHeat(14);
+        setCallout(
+          stunnedCount > 0
+            ? `EMP BLAST! ${stunnedCount} Units & Shields Disabled!`
+            : 'EMP PULSE DEPLOYED!',
+          'weapon'
+        );
+      } else if (gid === 'smoke') {
+        if (sim.smokeClouds.length >= 3) {
+          const oldest = sim.smokeClouds.shift();
+          if (oldest) {
+            dynamicGroup.remove(oldest.mesh);
+            disposeObjectTree(oldest.mesh);
+          }
+        }
+        const sx = sim.playerX + Math.sin(sim.playerYaw) * 2.8;
+        const sz = sim.playerZ + Math.cos(sim.playerYaw) * 2.8;
+        const mesh = buildSmokeCloudMesh();
+        mesh.position.set(sx, 0, sz);
+        dynamicGroup.add(mesh);
+        sim.smokeClouds.push({
+          x: sx,
+          z: sz,
+          radius: 7.5,
+          life: 7.5,
+          maxLife: 7.5,
+          mesh,
+        });
+        for (const cop of sim.copsFoot) {
+          if (cop.copClass === 'sniper') {
+            cop.aimCharge = 0;
+            if (cop.rig.laserLine) cop.rig.laserLine.visible = false;
+          }
+        }
+        heistAudio.playSmokeDeploy(soundRef.current);
+        setCallout('SMOKE SCREEN DEPLOYED! Enemy Lock Broken!', 'weapon');
+      } else {
+        if (sim.c4Charge) {
+          dynamicGroup.remove(sim.c4Charge.mesh);
+          disposeObjectTree(sim.c4Charge.mesh);
+          sim.c4Charge = null;
+        }
+        const attachConvoy =
+          Boolean(sim.convoy?.active) &&
+          Math.hypot(sim.playerX - (sim.convoy?.x ?? 0), sim.playerZ - (sim.convoy?.z ?? 0)) < 6.5;
+        const cx = attachConvoy && sim.convoy ? sim.convoy.x : sim.playerX + Math.sin(sim.playerYaw) * 3.0;
+        const cy = attachConvoy ? 1.15 : 0.1;
+        const cz = attachConvoy && sim.convoy ? sim.convoy.z : sim.playerZ + Math.cos(sim.playerYaw) * 3.0;
+        const mesh = buildC4SatchelMesh();
+        mesh.position.set(cx, cy, cz);
+        dynamicGroup.add(mesh);
+        sim.c4Charge = {
+          active: true,
+          x: cx,
+          y: cy,
+          z: cz,
+          stuckToConvoy: attachConvoy,
+          blinkTimer: 0,
+          mesh,
+        };
+        heistAudio.playC4Plant(soundRef.current);
+        setCallout(
+          attachConvoy
+            ? 'C4 STUCK TO CONVOY! Press [X] to Detonate!'
+            : 'C4 PLANTED! Press [X] to Detonate!',
+          'weapon'
+        );
+      }
+    };
+
+    const buyBlackMarketItem = (itemId: BlackMarketItemId) => {
+      if (Math.hypot(sim.playerX - layout.blackMarketVan.x, sim.playerZ - layout.blackMarketVan.z) > 8.2) {
+        setCallout('Move closer to Black Market Van!', 'danger');
+        return;
+      }
+      const spec = BLACK_MARKET_ITEMS.find((it) => it.id === itemId);
+      if (!spec) return;
+      if (sim.cash < spec.cost) {
+        setCallout(`Need $${spec.cost.toLocaleString()} for ${spec.label}!`, 'danger');
+        return;
+      }
+      sim.cash -= spec.cost;
+      heistAudio.playBlackMarketBuy(soundRef.current);
+      spawnParticles(sim.playerX, 1.1, sim.playerZ, 16, 0x22d3ee, 8, 0.3);
+
+      if (itemId === 'armor-pack') {
+        sim.hp = sim.maxHp;
+        sim.armor = sim.maxArmor;
+        setCallout('BLACK MARKET: Full Health + Kevlar Restored!', 'loot');
+      } else if (itemId === 'heavy-ammo') {
+        let unlockedWeaponName = '';
+        for (const wid of WEAPON_UNLOCK_ORDER) {
+          if (!sim.weapons[wid].unlocked) {
+            sim.weapons[wid].unlocked = true;
+            sim.activeWeapon = wid;
+            updateFirstPersonWeaponAppearance(wid);
+            unlockedWeaponName = HEIST_WEAPONS[wid].name;
+            break;
+          }
+        }
+        for (const wid of HEIST_WEAPON_ORDER) {
+          const w = sim.weapons[wid];
+          const wSpec = HEIST_WEAPONS[wid];
+          if (w.unlocked) {
+            w.mag = wSpec.magSize;
+            w.reserve = wSpec.reserveMax < 0 ? -1 : wSpec.reserveMax;
+          }
+        }
+        setCallout(
+          unlockedWeaponName
+            ? `BLACK MARKET: ${unlockedWeaponName} Unlocked + Full Ammo!`
+            : 'BLACK MARKET: All Arsenal Magazines Maxed!',
+          'weapon'
+        );
+      } else if (itemId === 'gadget-pack') {
+        for (const gid of HEIST_GADGET_ORDER) {
+          sim.gadgets[gid].charges = HEIST_GADGETS[gid].maxCharges;
+          sim.gadgets[gid].rechargeTimer = 0;
+        }
+        setCallout('BLACK MARKET: EMP, Smoke & C4 Refilled!', 'weapon');
+      } else if (itemId === 'bulletproof-tires') {
+        sim.bulletproofTiresSec = 45;
+        const activeCar = sim.inVehicleId !== null ? sim.cars.find((c) => c.id === sim.inVehicleId) : null;
+        if (activeCar) {
+          activeCar.hp = activeCar.maxHp;
+          activeCar.tireDamageSec = 0;
+        }
+        setCallout('BLACK MARKET: 45s Run-Flat Tires + Car Repair!', 'weapon');
+      } else if (itemId === 'double-cash') {
+        sim.doubleCashSec = 45;
+        setCallout('BLACK MARKET: 2x Black Cash Active for 45s!', 'loot');
+      }
     };
 
     const startOrActiveReload = (wid: HeistWeaponId) => {
@@ -2075,19 +2522,24 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       }
     };
 
-    const awardCompletedHeist = () => {
+    const awardCompletedHeist = (viaBoat = false) => {
       const speedBonus = sim.escapeTimerSec > 0 ? 750 : 0;
-      const cleanGetawayBonus = Math.round(sim.carryingLoot * 1.5);
-      const totalPayout = cleanGetawayBonus + speedBonus;
-      sim.cash += totalPayout;
+      const cleanGetawayBonus = Math.round(sim.carryingLoot * (viaBoat ? 1.75 : 1.5));
+      const totalPayout = awardCash(cleanGetawayBonus + speedBonus);
       sim.carryingLoot = 0;
       sim.heistsCompleted += 1;
       sim.heistStreak += 1;
       sim.escapeTimerSec = 0;
       sim.heistProgress = 0;
       sim.heistStage = 'breach';
-      addHeat(45);
-      heistAudio.playHeistComplete(soundRef.current);
+      if (viaBoat) {
+        sim.heat = Math.max(0, sim.heat - 240);
+        sim.wantedStars = getWantedFromHeat(sim.heat).stars;
+        heistAudio.playBoatHorn(soundRef.current);
+      } else {
+        addHeat(45);
+        heistAudio.playHeistComplete(soundRef.current);
+      }
 
       let unlockMsg = '';
       if (sim.heistsCompleted < WEAPON_UNLOCK_ORDER.length) {
@@ -2112,8 +2564,9 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
 
       const speedTag = speedBonus > 0 ? ` (+$${speedBonus} Speed!)` : '';
       const streakTag = sim.heistStreak >= 2 ? ` · ${sim.heistStreak}x Streak` : '';
+      const methodTag = viaBoat ? 'HARBOR BOAT EXTRACTION (+75%)' : 'CLEAN GETAWAY';
       setCallout(
-        `CLEAN GETAWAY! +$${totalPayout.toLocaleString()}${speedTag}${streakTag}${unlockMsg}`,
+        `${methodTag}! +$${totalPayout.toLocaleString()}${speedTag}${streakTag}${unlockMsg}`,
         unlockMsg ? 'weapon' : 'loot'
       );
       spawnPickup(sim.hp < sim.maxHp * 0.75 ? 'medkit' : 'armor', sim.playerX + 2.5, sim.playerZ + 2.5);
@@ -2194,11 +2647,15 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         }
       }
 
-      // Spin Pay-n-Spray Holo Wrenches
+      // Spin Pay-n-Spray Holo Wrenches, Harbor Boat Bobbing & Black Market Crate
       for (const pnsRig of payNSprayRigs) {
         pnsRig.holoWrench.rotation.y += dt * 1.8;
         pnsRig.holoWrench.position.y = 5.45 + Math.sin(now * 0.0035) * 0.22;
       }
+      escapeBoatRig.boatHull.position.y = -0.05 + Math.sin(now * 0.0026) * 0.14;
+      escapeBoatRig.beaconBeam.visible = sim.heistStage === 'escape' && sim.carryingLoot > 0;
+      blackMarketRig.holoCrate.rotation.y += dt * 1.9;
+      blackMarketRig.holoCrate.position.y = 3.1 + Math.sin(now * 0.003) * 0.16;
 
       beaconRig.crystal.rotation.y += dt * 1.9;
       beaconRig.crystal.position.y = 2.35 + Math.sin(now * 0.004) * 0.35;
@@ -2231,6 +2688,23 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         if (sim.payNSprayCooldownSec > 0) sim.payNSprayCooldownSec = Math.max(0, sim.payNSprayCooldownSec - dt);
         if (sim.activeReloadBoostSec > 0) sim.activeReloadBoostSec = Math.max(0, sim.activeReloadBoostSec - dt);
         if (sim.chopperDownTimer > 0) sim.chopperDownTimer = Math.max(0, sim.chopperDownTimer - dt);
+        if (sim.bulletproofTiresSec > 0) sim.bulletproofTiresSec = Math.max(0, sim.bulletproofTiresSec - dt);
+        if (sim.doubleCashSec > 0) sim.doubleCashSec = Math.max(0, sim.doubleCashSec - dt);
+
+        // Passive Gadget Recharging
+        for (const gid of HEIST_GADGET_ORDER) {
+          const g = sim.gadgets[gid];
+          const gSpec = HEIST_GADGETS[gid];
+          if (g.charges < gSpec.maxCharges) {
+            g.rechargeTimer += dt;
+            if (g.rechargeTimer >= gSpec.rechargeSec) {
+              g.rechargeTimer = 0;
+              g.charges += 1;
+            }
+          } else {
+            g.rechargeTimer = 0;
+          }
+        }
 
         const inp = inputRef.current;
         if (touchLookCooldown > 0) touchLookCooldown = Math.max(0, touchLookCooldown - dt);
@@ -2277,7 +2751,72 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           startOrActiveReload(sim.activeWeapon);
         }
 
-        // Enter / Exit Vehicle [E]
+        if (inp.gadgetSelectQueued) {
+          sim.activeGadget = inp.gadgetSelectQueued;
+          inp.gadgetSelectQueued = null;
+        }
+        if (inp.gadgetCycleQueued) {
+          inp.gadgetCycleQueued = false;
+          const gIdx = HEIST_GADGET_ORDER.indexOf(sim.activeGadget);
+          sim.activeGadget = HEIST_GADGET_ORDER[(gIdx + 1) % HEIST_GADGET_ORDER.length];
+        }
+        if (inp.gadgetDeployQueued) {
+          inp.gadgetDeployQueued = false;
+          deployOrDetonateGadget();
+        }
+        if (inp.blackMarketBuyQueued) {
+          const itemId = inp.blackMarketBuyQueued;
+          inp.blackMarketBuyQueued = null;
+          buyBlackMarketItem(itemId);
+        }
+
+        // Update Smoke Clouds, EMP Waves & Stick-C4
+        for (let i = sim.smokeClouds.length - 1; i >= 0; i--) {
+          const sc = sim.smokeClouds[i];
+          sc.life -= dt;
+          if (sc.life <= 0) {
+            dynamicGroup.remove(sc.mesh);
+            disposeObjectTree(sc.mesh);
+            sim.smokeClouds.splice(i, 1);
+            continue;
+          }
+          const fade = Math.min(1, sc.life / 1.5);
+          sc.mesh.rotation.y += dt * 0.25;
+          sc.mesh.scale.setScalar(0.85 + (1 - sc.life / sc.maxLife) * 0.28);
+          sc.mesh.traverse((ch) => {
+            const m = (ch as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+            if (m && typeof m.opacity === 'number') m.opacity = 0.56 * fade;
+          });
+        }
+        for (let i = sim.empWaves.length - 1; i >= 0; i--) {
+          const ew = sim.empWaves[i];
+          ew.life += dt;
+          const frac = ew.life / ew.maxLife;
+          if (frac >= 1) {
+            dynamicGroup.remove(ew.mesh);
+            disposeObjectTree(ew.mesh);
+            sim.empWaves.splice(i, 1);
+            continue;
+          }
+          const rad = 1 + frac * ew.maxRadius;
+          ew.mesh.scale.set(rad, rad, 1);
+          const mat = ew.mesh.material as THREE.MeshBasicMaterial;
+          mat.opacity = 0.9 * (1 - frac);
+        }
+        if (sim.c4Charge?.active) {
+          const c4 = sim.c4Charge;
+          if (c4.stuckToConvoy && sim.convoy?.active) {
+            c4.x = sim.convoy.x;
+            c4.z = sim.convoy.z;
+          } else {
+            c4.stuckToConvoy = false;
+          }
+          c4.blinkTimer += dt * 7;
+          c4.mesh.position.set(c4.x, c4.y, c4.z);
+          c4.mesh.scale.setScalar(1 + Math.sin(c4.blinkTimer) * 0.14);
+        }
+
+        // Enter / Exit / Hijack Vehicle [E]
         if (inp.interactQueued) {
           inp.interactQueued = false;
           if (sim.inVehicleId !== null) {
@@ -2297,6 +2836,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             heistAudio.playCarDoor(soundRef.current);
           } else {
             let bestCar: SimCar | null = null;
+            let bestTrafficIdx = -1;
             let bestDist = 4.6;
             for (const c of sim.cars) {
               if (c.destroyed) continue;
@@ -2306,7 +2846,36 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
                 bestCar = c;
               }
             }
-            if (bestCar) {
+            for (let tIdx = 0; tIdx < sim.trafficCars.length; tIdx++) {
+              const tc = sim.trafficCars[tIdx];
+              const d = Math.hypot(tc.x - sim.playerX, tc.z - sim.playerZ);
+              if (d < bestDist) {
+                bestDist = d;
+                bestCar = null;
+                bestTrafficIdx = tIdx;
+              }
+            }
+            if (bestTrafficIdx >= 0) {
+              const tc = sim.trafficCars[bestTrafficIdx];
+              const colHex = tc.isTaxi ? 0xfacc15 : tc.colorHex;
+              const tx = tc.x;
+              const tz = tc.z;
+              const tyaw = tc.yaw;
+              const label = tc.isTaxi ? 'Metro Cab' : 'City Sedan';
+              dynamicGroup.remove(tc.rig.group);
+              disposeObjectTree(tc.rig.group);
+              sim.trafficCars.splice(bestTrafficIdx, 1);
+              spawnTrafficCar(Math.floor(Math.random() * 8));
+              const newCar = spawnGetawayCar(tx, tz, tyaw, 'coupe', colHex);
+              sim.inVehicleId = newCar.id;
+              sim.playerY = 0;
+              sim.playerVy = 0;
+              sim.grounded = true;
+              sim.fpYaw = newCar.yaw;
+              sim.camYaw = newCar.yaw;
+              heistAudio.playCarDoor(soundRef.current);
+              setCallout(`CARJACKED ${label}!`, 'weapon');
+            } else if (bestCar) {
               sim.inVehicleId = bestCar.id;
               sim.playerY = 0;
               sim.playerVy = 0;
@@ -2549,9 +3118,54 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             }
           }
 
+          // Stunt Ramp Physics & 3D Airborne Jumps!
+          if (drivingCar.rampCooldownSec > 0) {
+            drivingCar.rampCooldownSec = Math.max(0, drivingCar.rampCooldownSec - dt);
+          }
+          let rampFloorY = 0;
+          for (const ramp of layout.stuntRamps) {
+            const cosR = Math.cos(ramp.yaw);
+            const sinR = Math.sin(ramp.yaw);
+            const dxR = drivingCar.x - ramp.x;
+            const dzR = drivingCar.z - ramp.z;
+            const localX = dxR * cosR - dzR * sinR;
+            const localZ = dxR * sinR + dzR * cosR;
+            const halfW = ramp.width * 0.5 + 0.65;
+            const halfL = ramp.length * 0.5 + 0.35;
+            if (Math.abs(localX) <= halfW && Math.abs(localZ) <= halfL) {
+              const tRamp = Math.max(0, Math.min(1, (localZ + ramp.length * 0.5) / ramp.length));
+              rampFloorY = Math.max(rampFloorY, tRamp * ramp.height);
+              if (tRamp > 0.72 && drivingCar.rampCooldownSec <= 0 && Math.abs(drivingCar.speed) > 13.5) {
+                drivingCar.vy = Math.min(13.5, Math.abs(drivingCar.speed) * 0.42);
+                drivingCar.y = Math.max(drivingCar.y, rampFloorY + 0.15);
+                drivingCar.rampCooldownSec = 3.6;
+                const jumpCash = awardCash(450);
+                heistAudio.playStuntJump(soundRef.current);
+                spawnParticles(drivingCar.x, drivingCar.y + 0.4, drivingCar.z, 16, 0x38bdf8, 9, 0.32);
+                setCallout(`STUNT JUMP! +$${jumpCash.toLocaleString()}!`, 'loot');
+              }
+            }
+          }
+          if (drivingCar.y > rampFloorY || drivingCar.vy > 0) {
+            drivingCar.vy -= 23 * dt;
+            drivingCar.y += drivingCar.vy * dt;
+            if (drivingCar.y <= rampFloorY) {
+              if (drivingCar.vy < -6.5) {
+                sim.shake = Math.min(0.75, sim.shake + 0.22);
+                spawnParticles(drivingCar.x, rampFloorY + 0.2, drivingCar.z, 10, 0xfacc15, 7, 0.25);
+              }
+              drivingCar.y = rampFloorY;
+              drivingCar.vy = 0;
+            }
+          } else {
+            drivingCar.y = rampFloorY;
+          }
+
           drivingCar.wheelRoll += (vFwd / 0.38) * dt;
+          const airbornePitch = drivingCar.y > 0.35 ? -Math.max(-0.28, Math.min(0.32, drivingCar.vy * 0.032)) : 0;
           const targetPitch =
-            -throttle * (drivingCar.boosting ? 0.085 : 0.055) + (spacePressed && vFwd > 4 ? 0.065 : 0);
+            airbornePitch ||
+            (-throttle * (drivingCar.boosting ? 0.085 : 0.055) + (spacePressed && vFwd > 4 ? 0.065 : 0));
           const targetRoll = -drivingCar.steerAngle * Math.min(1, absFwd / 16) * 0.095;
           drivingCar.bodyPitch = THREE.MathUtils.damp(drivingCar.bodyPitch, targetPitch, 9, dt);
           drivingCar.bodyRoll = THREE.MathUtils.damp(drivingCar.bodyRoll, targetRoll, 9, dt);
@@ -2563,7 +3177,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             if (drivingCar.boosting) flame.scale.set(1, 1, 0.8 + Math.random() * 0.55);
           }
 
-          drivingCar.rig.group.position.set(drivingCar.x, 0, drivingCar.z);
+          drivingCar.rig.group.position.set(drivingCar.x, drivingCar.y, drivingCar.z);
           drivingCar.rig.group.rotation.y = drivingCar.yaw;
           drivingCar.rig.bodyShell.rotation.x = drivingCar.bodyPitch;
           drivingCar.rig.bodyShell.rotation.z = drivingCar.bodyRoll;
@@ -2573,7 +3187,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           fpCockpitRig.steeringWheel.rotation.z = drivingCar.steerAngle * 0.95;
 
           sim.playerX = drivingCar.x;
-          sim.playerY = 0;
+          sim.playerY = drivingCar.y;
           sim.playerZ = drivingCar.z;
 
           // Check Pay-n-Spray Garage Bay entry (always delivers Stage 2 loot, repairs on cooldown)
@@ -2593,13 +3207,22 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
                   spawnParticles(drivingCar.x, 1.3, drivingCar.z, 22, 0x34d399, 9, 0.35);
                 }
                 if (isDelivering) {
-                  awardCompletedHeist();
+                  awardCompletedHeist(false);
                 } else if (canService) {
                   setCallout('PAY-N-SPRAY: Hull Repaired + Heat Dropped!', 'loot');
                 }
               }
               break;
             }
+          }
+
+          // Check East Harbor Extraction Speedboat Dock (+75% Payout!)
+          if (
+            sim.heistStage === 'escape' &&
+            sim.carryingLoot > 0 &&
+            Math.hypot(layout.escapeBoat.dockX - drivingCar.x, layout.escapeBoat.dockZ - drivingCar.z) < 6.0
+          ) {
+            awardCompletedHeist(true);
           }
 
           if (drivingCar.hp <= 0) {
@@ -2706,6 +3329,10 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
         // Unattended parked getaway cars settle smoothly
         for (const c of sim.cars) {
           if (c.id === sim.inVehicleId || c.destroyed) continue;
+          if (c.y > 0) {
+            c.vy -= 22 * dt;
+            c.y = Math.max(0, c.y + c.vy * dt);
+          }
           if (Math.abs(c.vx) > 0.05 || Math.abs(c.vz) > 0.05) {
             c.vx *= Math.exp(-3.5 * dt);
             c.vz *= Math.exp(-3.5 * dt);
@@ -2717,8 +3344,76 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             );
             c.x = col.x;
             c.z = col.z;
-            c.rig.group.position.set(c.x, 0, c.z);
+            c.rig.group.position.set(c.x, c.y, c.z);
           }
+        }
+
+        // --- Live Cruising City Traffic (Taxis & Sedans) ---
+        for (const tc of sim.trafficCars) {
+          if (tc.turnCd > 0) tc.turnCd -= dt;
+          const fwdX = Math.sin(tc.yaw);
+          const fwdZ = Math.cos(tc.yaw);
+          let blocked = false;
+          const dp = Math.hypot(sim.playerX - tc.x, sim.playerZ - tc.z);
+          if (dp < 8.5) {
+            const dotP = ((sim.playerX - tc.x) * fwdX + (sim.playerZ - tc.z) * fwdZ) / Math.max(0.5, dp);
+            if (dotP > 0.55) blocked = true;
+          }
+          if (!blocked) {
+            for (const cv of sim.copsVeh) {
+              const dc = Math.hypot(cv.x - tc.x, cv.z - tc.z);
+              if (dc < 8.5 && ((cv.x - tc.x) * fwdX + (cv.z - tc.z) * fwdZ) / Math.max(0.5, dc) > 0.55) {
+                blocked = true;
+                break;
+              }
+            }
+          }
+          if (!blocked) {
+            for (const other of sim.trafficCars) {
+              if (other.id === tc.id) continue;
+              const do2 = Math.hypot(other.x - tc.x, other.z - tc.z);
+              if (do2 < 7.2 && ((other.x - tc.x) * fwdX + (other.z - tc.z) * fwdZ) / Math.max(0.5, do2) > 0.65) {
+                blocked = true;
+                break;
+              }
+            }
+          }
+          tc.speed = THREE.MathUtils.lerp(tc.speed, blocked ? 0 : tc.baseSpeed, 1 - Math.exp(-6 * dt));
+          tc.x += fwdX * tc.speed * dt;
+          tc.z += fwdZ * tc.speed * dt;
+          tc.wheelRoll += (tc.speed / 0.38) * dt;
+
+          // Keep traffic on road grid and smoothly turn at intersections or edges
+          if (Math.abs(tc.x) > 122 || Math.abs(tc.z) > 122) {
+            tc.x = Math.max(-120, Math.min(120, tc.x));
+            tc.z = Math.max(-120, Math.min(120, tc.z));
+            tc.yaw = normalizeAngle(tc.yaw + Math.PI);
+            tc.turnCd = 1.5;
+          } else if (tc.turnCd <= 0) {
+            let nearIntX = false;
+            let nearIntZ = false;
+            for (const sc of STREET_COORDS) {
+              if (Math.abs(tc.x - sc) < 1.2) nearIntX = true;
+              if (Math.abs(tc.z - sc) < 1.2) nearIntZ = true;
+            }
+            if (nearIntX && nearIntZ && Math.random() < 0.35) {
+              tc.yaw = normalizeAngle(tc.yaw + (Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2));
+              tc.turnCd = 3.2;
+            }
+          }
+          if (drivingCar && dp < 3.4) {
+            const pushX = (tc.x - drivingCar.x) / Math.max(0.4, dp);
+            const pushZ = (tc.z - drivingCar.z) / Math.max(0.4, dp);
+            tc.x += pushX * (3.4 - dp);
+            tc.z += pushZ * (3.4 - dp);
+            drivingCar.vx *= 0.85;
+            drivingCar.vz *= 0.85;
+            tc.speed = 0;
+            spawnParticles((tc.x + drivingCar.x) * 0.5, 0.8, (tc.z + drivingCar.z) * 0.5, 5, 0xfacc15, 5, 0.22);
+          }
+          tc.rig.group.position.set(tc.x, 0, tc.z);
+          tc.rig.group.rotation.y = tc.yaw;
+          for (const wSpin of tc.rig.wheelSpinGroups) wSpin.rotation.x = tc.wheelRoll;
         }
 
         // Respawn blown barrels over time
@@ -3248,11 +3943,16 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             }
           }
         } else {
-          // Stage 2 Escape (checking either Pay-n-Spray pad on foot or in car)
-          if (distToHeist <= captureRadius) {
+          // Stage 2 Escape (checking Pay-n-Spray bays OR Harbor Extraction Boat Dock on foot or in car)
+          const nearBoatDock =
+            sim.carryingLoot > 0 &&
+            Math.hypot(layout.escapeBoat.dockX - sim.playerX, layout.escapeBoat.dockZ - sim.playerZ) < 6.0;
+          if (nearBoatDock) {
+            awardCompletedHeist(true);
+          } else if (distToHeist <= captureRadius) {
             sim.heistProgress += dt;
             if (sim.heistProgress >= heistTarget.captureSec) {
-              awardCompletedHeist();
+              awardCompletedHeist(false);
             }
           } else {
             sim.heistProgress = Math.max(0, sim.heistProgress - dt * 0.45);
@@ -3281,23 +3981,29 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             sim.roadblocks.splice(rIdx, 1);
             continue;
           }
-          if (drivingCar && rdist < 4.5) {
+          if (drivingCar && rdist < 4.5 && drivingCar.y < 1.2) {
             const cosY = Math.cos(rb.yaw);
             const sinY = Math.sin(rb.yaw);
             const localX = (drivingCar.x - rb.x) * cosY - (drivingCar.z - rb.z) * sinY;
             const localZ = (drivingCar.x - rb.x) * sinY + (drivingCar.z - rb.z) * cosY;
             if (!rb.triggered && Math.abs(localX) < 2.5 && Math.abs(localZ) < 1.1) {
               rb.triggered = true;
-              drivingCar.tireDamageSec = 3.2;
-              drivingCar.spinOutTimer = 0.42;
-              drivingCar.angVel += (Math.random() > 0.5 ? 1 : -1) * 2.2;
-              heistAudio.playTireBlowout(soundRef.current);
-              spawnParticles(drivingCar.x, 0.3, drivingCar.z, 14, 0xf97316, 9, 0.32);
-              setCallout('SPIKE STRIP! TIRES BLOWN (3.2s)!', 'danger');
+              if (sim.bulletproofTiresSec > 0) {
+                rb.hp = 0;
+                spawnParticles(drivingCar.x, 0.4, drivingCar.z, 12, 0x22d3ee, 8, 0.28);
+                setCallout('RUN-FLAT TIRES SHREDDED SPIKE STRIP!', 'weapon');
+              } else {
+                drivingCar.tireDamageSec = 3.2;
+                drivingCar.spinOutTimer = 0.42;
+                drivingCar.angVel += (Math.random() > 0.5 ? 1 : -1) * 2.2;
+                heistAudio.playTireBlowout(soundRef.current);
+                spawnParticles(drivingCar.x, 0.3, drivingCar.z, 14, 0xf97316, 9, 0.32);
+                setCallout('SPIKE STRIP! TIRES BLOWN (3.2s)!', 'danger');
+              }
             }
             if (Math.abs(localX) < 3.5 && Math.abs(localZ) < 1.35 && Math.abs(drivingCar.speed) > 9) {
               rb.hp = 0;
-              drivingCar.hp -= 10;
+              drivingCar.hp -= sim.bulletproofTiresSec > 0 ? 3 : 10;
               sim.shake = Math.min(0.85, sim.shake + 0.25);
             }
           }
@@ -3316,7 +4022,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           const d = Math.hypot(pk.x - sim.playerX, pk.z - sim.playerZ);
           if (d < (drivingCar ? 3.1 : 1.9)) {
             if (pk.kind === 'gold') {
-              const goldVal = 420;
+              const goldVal = sim.doubleCashSec > 0 ? 840 : 420;
               if (sim.heistStage === 'escape') {
                 sim.carryingLoot += goldVal;
                 setCallout(`+$${goldVal} Gold Bar Bagged!`, 'loot');
@@ -3336,8 +4042,8 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
               setCallout('+55 Kevlar Armor', 'weapon');
             } else if (pk.kind === 'cash') {
               heistAudio.playPickup(soundRef.current);
-              sim.cash += 350;
-              setCallout('+$350 Cash Stash', 'loot');
+              const gained = awardCash(350);
+              setCallout(`+$${gained} Cash Stash`, 'loot');
             } else if (pk.kind === 'weapon') {
               heistAudio.playPickup(soundRef.current);
               const grant = pk.weaponGrant ?? 'smg';
@@ -3361,7 +4067,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           }
         }
 
-        // --- Police Spawning (Patrol, Shield, Sniper, SWAT) ---
+        // --- Police Spawning (Patrol, Shield, Sniper, SWAT & 4★+ Juggernaut Boss!) ---
         if (sim.wantedStars > 0) {
           const maxFootCops = 3 + sim.wantedStars * 3;
           const maxCopCars = sim.wantedStars === 1 ? 1 : sim.wantedStars === 2 ? 2 : sim.wantedStars + 1;
@@ -3376,6 +4082,20 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             else if (sim.wantedStars >= 2 && r < 0.72) copClass = 'shield';
             spawnCopFoot(pt.x, pt.z, copClass);
             sim.copSpawnCd = Math.max(1.25, 4.4 - sim.wantedStars * 0.65);
+          }
+
+          if (sim.wantedStars >= 4) {
+            const hasJugg = sim.copsFoot.some((c) => c.copClass === 'juggernaut');
+            if (!hasJugg) {
+              sim.juggernautCd -= dt;
+              if (sim.juggernautCd <= 0) {
+                sim.juggernautCd = 36;
+                const jPt = pickSpawnStreetPoint(28, 46);
+                spawnCopFoot(jPt.x, jPt.z, 'juggernaut');
+                heistAudio.playJuggernautSiren(soundRef.current);
+                setCallout('WARNING: ARMORED JUGGERNAUT DEPLOYED!', 'danger');
+              }
+            }
           }
 
           sim.copCarSpawnCd -= dt;
@@ -3408,7 +4128,13 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           }
         }
 
-        // --- Smarter Police Foot AI (4 Classes) ---
+        const playerVx = drivingCar ? drivingCar.vx : sim.walkVx;
+        const playerVz = drivingCar ? drivingCar.vz : sim.walkVz;
+        const playerInSmoke = sim.smokeClouds.some(
+          (sc) => Math.hypot(sim.playerX - sc.x, sim.playerZ - sc.z) <= sc.radius
+        );
+
+        // --- Smarter Tactical Police Foot AI (Squad Flanking, Suppression, Reload/Cover, Lead Prediction, Juggernaut) ---
         for (let i = sim.copsFoot.length - 1; i >= 0; i--) {
           const cop = sim.copsFoot[i];
           const dx = sim.playerX - cop.x;
@@ -3422,10 +4148,43 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             continue;
           }
 
+          if (cop.shieldDisabledTimer > 0) cop.shieldDisabledTimer = Math.max(0, cop.shieldDisabledTimer - dt);
+          if (cop.rig.shieldGroup) cop.rig.shieldGroup.visible = cop.shieldDisabledTimer <= 0;
+          if (cop.suppressedTimer > 0) cop.suppressedTimer = Math.max(0, cop.suppressedTimer - dt);
+
+          // Check EMP Stun
+          if (cop.stunTimer > 0) {
+            cop.stunTimer = Math.max(0, cop.stunTimer - dt);
+            cop.aimCharge = 0;
+            if (cop.rig.laserLine) cop.rig.laserLine.visible = false;
+            cop.rig.group.rotation.z = Math.sin(now * 0.03) * 0.14;
+            if (Math.random() < 0.35) spawnParticles(cop.x, 1.1, cop.z, 1, 0x38bdf8, 3.5, 0.2);
+            continue;
+          } else {
+            cop.rig.group.rotation.z = 0;
+          }
+
+          const desiredDist =
+            cop.copClass === 'sniper'
+              ? 30
+              : cop.copClass === 'shield'
+              ? 6.5
+              : cop.copClass === 'juggernaut'
+              ? 13.5
+              : cop.copClass === 'swat'
+              ? 12
+              : 14;
+
+          // Tactical Flanking Goal (circle around player based on squad slot flankAngle)
+          const angFromPlayer = Math.atan2(cop.x - sim.playerX, cop.z - sim.playerZ);
+          const flankDirAngle = angFromPlayer + cop.flankAngle * (dist < 22 ? 0.65 : 0.3);
+          const flankTargetX = sim.playerX + Math.sin(flankDirAngle) * desiredDist;
+          const flankTargetZ = sim.playerZ + Math.cos(flankDirAngle) * desiredDist;
+
           const navPt =
             dist > 18
-              ? getStreetNavWaypoint(cop.x, cop.z, sim.playerX, sim.playerZ, buildings)
-              : { x: sim.playerX, z: sim.playerZ };
+              ? getStreetNavWaypoint(cop.x, cop.z, flankTargetX, flankTargetZ, buildings)
+              : { x: flankTargetX, z: flankTargetZ };
           const ndx = navPt.x - cop.x;
           const ndz = navPt.z - cop.z;
           const ndist = Math.max(0.01, Math.hypot(ndx, ndz));
@@ -3434,34 +4193,57 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           cop.yaw = targetYaw;
           cop.rig.group.rotation.y = cop.yaw;
 
-          const desiredDist =
-            cop.copClass === 'sniper'
-              ? 30
+          const baseScale = cop.copClass === 'juggernaut' ? 1.3 : 1.0;
+          const isReloading = cop.reloadTimer > 0;
+          if (isReloading) {
+            cop.reloadTimer = Math.max(0, cop.reloadTimer - dt);
+            if (cop.reloadTimer <= 0) {
+              cop.burstLeft = cop.copClass === 'juggernaut' ? 5 : cop.copClass === 'swat' ? 4 : 3;
+            }
+          }
+          const isCrouching = isReloading || cop.suppressedTimer > 0;
+          cop.rig.group.scale.y = baseScale * (isCrouching ? 0.82 : 1.0);
+
+          const baseMoveSpeed =
+            cop.copClass === 'juggernaut'
+              ? 4.4
               : cop.copClass === 'shield'
-              ? 6.5
-              : cop.copClass === 'swat'
-              ? 12
-              : 14;
-          const moveSpeed =
-            cop.copClass === 'shield'
-              ? 5.0
+              ? 5.2
               : cop.copClass === 'sniper'
               ? 5.6
               : cop.copClass === 'swat'
-              ? 7.2
-              : 6.4;
+              ? 7.4
+              : 6.5;
+          const moveSpeed = baseMoveSpeed * (cop.suppressedTimer > 0 ? 0.65 : 1.0);
 
           let vx = 0;
           let vz = 0;
-          if (dist > desiredDist + 2) {
+          if (isReloading && dist < 24) {
+            // Sidestep laterally into cover while reloading
+            vx = (-dz / Math.max(0.1, dist)) * moveSpeed * 0.85 * cop.strafeSign;
+            vz = (dx / Math.max(0.1, dist)) * moveSpeed * 0.85 * cop.strafeSign;
+          } else if (dist > desiredDist + 2) {
             vx = (ndx / ndist) * moveSpeed;
             vz = (ndz / ndist) * moveSpeed;
           } else if (dist < Math.max(4.5, desiredDist - 6)) {
             vx = -(dx / Math.max(0.1, dist)) * moveSpeed * 0.65;
             vz = -(dz / Math.max(0.1, dist)) * moveSpeed * 0.65;
           } else if (cop.copClass !== 'sniper') {
-            vx = (-dz / Math.max(0.1, dist)) * moveSpeed * 0.55 * cop.strafeSign;
-            vz = (dx / Math.max(0.1, dist)) * moveSpeed * 0.55 * cop.strafeSign;
+            vx = (-dz / Math.max(0.1, dist)) * moveSpeed * 0.62 * cop.strafeSign;
+            vz = (dx / Math.max(0.1, dist)) * moveSpeed * 0.62 * cop.strafeSign;
+          }
+
+          // Separation from fellow officers so squads don't stack on top of one another
+          for (let j = 0; j < sim.copsFoot.length; j++) {
+            if (j === i) continue;
+            const other = sim.copsFoot[j];
+            const sx = cop.x - other.x;
+            const sz = cop.z - other.z;
+            const sd = Math.hypot(sx, sz);
+            if (sd > 0.01 && sd < 1.85) {
+              vx += (sx / sd) * 3.8;
+              vz += (sz / sd) * 3.8;
+            }
           }
 
           const col = resolveCircleCityCollision(cop.x + vx * dt, cop.z + vz * dt, 0.55, buildings);
@@ -3486,15 +4268,24 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             cop.rig.rightLeg.rotation.x = -sw;
           }
 
-          if (drivingCar && dist < 2.25 && Math.abs(drivingCar.speed) > 7.5) {
+          if (drivingCar && drivingCar.y < 1.2 && dist < 2.35 && Math.abs(drivingCar.speed) > 7.5) {
             const ramDmg = HEIST_VEHICLE_SPECS[drivingCar.kind].ramDamage * (Math.abs(drivingCar.speed) / 18);
-            cop.hp -= ramDmg;
+            cop.hp -= cop.copClass === 'juggernaut' ? ramDmg * 0.45 : ramDmg;
             spawnParticles(cop.x, 0.9, cop.z, 10, 0xef4444, 7, 0.28);
             heistAudio.playHit(soundRef.current, true);
             if (cop.hp <= 0) {
               sim.copsDown += 1;
-              addHeat(16);
-              if (Math.random() < 0.3) spawnPickup('cash', cop.x, cop.z);
+              if (cop.copClass === 'juggernaut') {
+                const jBounty = awardCash(1200);
+                sim.juggernautCd = 34;
+                addHeat(45);
+                spawnPickup('gold', cop.x, cop.z);
+                spawnPickup('armor', cop.x + 1.1, cop.z);
+                setCallout(`JUGGERNAUT RAMMED DOWN! +$${jBounty.toLocaleString()}!`, 'loot');
+              } else {
+                addHeat(16);
+                if (Math.random() < 0.3) spawnPickup('cash', cop.x, cop.z);
+              }
               dynamicGroup.remove(cop.rig.group);
               disposeObjectTree(cop.rig.group);
               sim.copsFoot.splice(i, 1);
@@ -3502,16 +4293,25 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             }
           }
 
+          const copInSmoke = sim.smokeClouds.some(
+            (sc) => Math.hypot(cop.x - sc.x, cop.z - sc.z) <= sc.radius
+          );
+          const blindedBySmoke = playerInSmoke || copInSmoke;
           const hasLos = !segmentIntersectsAabb(cop.x, cop.z, sim.playerX, sim.playerZ, buildings, true);
 
           if (cop.copClass === 'sniper') {
-            if (hasLos && dist < 48 && dist > 8) {
-              cop.aimCharge += dt;
+            if (hasLos && !blindedBySmoke && dist < 48 && dist > 8) {
+              cop.aimCharge += dt * (cop.suppressedTimer > 0 ? 0.5 : 1.0);
               if (cop.rig.laserLine) cop.rig.laserLine.visible = cop.aimCharge > 0.15;
               if (cop.aimCharge >= 1.15) {
                 cop.aimCharge = 0;
                 if (cop.rig.laserLine) cop.rig.laserLine.visible = false;
-                const shotAng = targetYaw + (Math.random() - 0.5) * 0.035;
+                const leadT = Math.min(0.6, dist / 68) * 0.68;
+                const leadAng = Math.atan2(
+                  sim.playerX + playerVx * leadT - cop.x,
+                  sim.playerZ + playerVz * leadT - cop.z
+                );
+                const shotAng = leadAng + (Math.random() - 0.5) * 0.035;
                 spawnBullet(
                   false,
                   cop.x + Math.sin(shotAng) * 0.95,
@@ -3531,34 +4331,50 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
               cop.aimCharge = Math.max(0, cop.aimCharge - dt * 1.5);
               if (cop.rig.laserLine) cop.rig.laserLine.visible = false;
             }
-          } else {
+          } else if (!isReloading) {
             cop.fireCd -= dt;
-            if (cop.fireCd <= 0 && dist < 28 && hasLos) {
-              cop.fireCd =
-                cop.copClass === 'swat'
-                  ? 0.52 + Math.random() * 0.4
-                  : Math.max(0.75, 1.4 - sim.wantedStars * 0.12) + Math.random() * 0.5;
-              const spread = (Math.random() - 0.5) * (cop.copClass === 'swat' ? 0.11 : 0.17);
-              const shotAng = targetYaw + spread;
-              const spd = cop.copClass === 'swat' ? 35 : 29;
+            if (cop.fireCd <= 0 && dist < 30 && hasLos) {
+              const spd = cop.copClass === 'juggernaut' ? 37 : cop.copClass === 'swat' ? 35 : 29;
+              const leadT = Math.min(0.65, dist / spd) * 0.65;
+              const leadAng = Math.atan2(
+                sim.playerX + playerVx * leadT - cop.x,
+                sim.playerZ + playerVz * leadT - cop.z
+              );
+              const smokeSpread = blindedBySmoke ? 0.44 : 0;
+              const supSpread = cop.suppressedTimer > 0 ? 0.14 : 0;
+              const baseSpread =
+                cop.copClass === 'juggernaut' ? 0.14 : cop.copClass === 'swat' ? 0.09 : 0.15;
+              const shotAng = leadAng + (Math.random() - 0.5) * (baseSpread + smokeSpread + supSpread);
               spawnBullet(
                 false,
                 cop.x + Math.sin(shotAng) * 0.85,
-                1.12,
+                cop.copClass === 'juggernaut' ? 1.35 : 1.12,
                 cop.z + Math.cos(shotAng) * 0.85,
                 Math.sin(shotAng) * spd,
                 0,
                 Math.cos(shotAng) * spd,
-                cop.copClass === 'swat' ? 11 : 7,
+                cop.copClass === 'juggernaut' ? 13 : cop.copClass === 'swat' ? 11 : 7,
                 1.1,
-                0xf43f5e,
-                1.0
+                cop.copClass === 'juggernaut' ? 0xf97316 : 0xf43f5e,
+                cop.copClass === 'juggernaut' ? 1.4 : 1.0
               );
+              cop.burstLeft -= 1;
+              if (cop.burstLeft <= 0) {
+                cop.reloadTimer = cop.copClass === 'juggernaut' ? 1.35 : 1.65;
+              } else {
+                const smokeDelay = blindedBySmoke ? 2.0 : 1.0;
+                cop.fireCd =
+                  (cop.copClass === 'juggernaut'
+                    ? 0.14
+                    : cop.copClass === 'swat'
+                    ? 0.24
+                    : Math.max(0.45, 0.85 - sim.wantedStars * 0.08)) * smokeDelay;
+              }
             }
           }
         }
 
-        // --- Smarter Street-Graph Police Vehicles AI ---
+        // --- Smarter Street-Graph & Intercept Police Vehicles AI ---
         const flashOnRed = Math.floor(now / 150) % 2 === 0;
         let nearestCopDist = Infinity;
         let nearestCopX = 0;
@@ -3585,7 +4401,13 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             nearestCopZ = cv.z;
           }
 
-          if (cv.spinOutTimer > 0) {
+          if (cv.empStunTimer > 0) {
+            cv.empStunTimer = Math.max(0, cv.empStunTimer - dt);
+            cv.vx *= Math.exp(-5.0 * dt);
+            cv.vz *= Math.exp(-5.0 * dt);
+            cv.speed = Math.hypot(cv.vx, cv.vz);
+            if (Math.random() < 0.45) spawnParticles(cv.x, 1.1, cv.z, 2, 0x38bdf8, 4.5, 0.25);
+          } else if (cv.spinOutTimer > 0) {
             cv.spinOutTimer = Math.max(0, cv.spinOutTimer - dt);
             cv.yaw += cv.angVel * dt;
             cv.angVel *= Math.exp(-1.9 * dt);
@@ -3603,9 +4425,13 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             cv.vz = -cFwdZ * 8.5;
             cv.speed = -8.5;
           } else {
-            // Street-Graph corner-aware waypoint + close-range PIT flank + 3-whisker obstacle avoidance
+            // Cutoff Intercept Prediction + Close-Range PIT Flank + 3-Whisker & Hazard Avoidance
             let aimX = sim.playerX;
             let aimZ = sim.playerZ;
+            if (cv.tacticalRole === 'cutoff' && dist > 14) {
+              aimX = Math.max(-124, Math.min(124, sim.playerX + playerVx * 1.45));
+              aimZ = Math.max(-124, Math.min(124, sim.playerZ + playerVz * 1.45));
+            }
             if (drivingCar && dist > 5.5 && dist < 17 && cv.kind !== 'swat') {
               const pFwdX = Math.sin(drivingCar.yaw);
               const pFwdZ = Math.cos(drivingCar.yaw);
@@ -3622,32 +4448,22 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
 
             let targetYaw = Math.atan2(aimX - cv.x, aimZ - cv.z);
 
-            // 3-Whisker forward building avoidance
+            // 3-Whisker forward building + roadblock + barrel avoidance
             const probeDist = 7.5;
-            const blockedCenter = segmentIntersectsAabb(
-              cv.x,
-              cv.z,
-              cv.x + Math.sin(cv.yaw) * probeDist,
-              cv.z + Math.cos(cv.yaw) * probeDist,
-              buildings
-            );
-            if (blockedCenter) {
+            const checkAheadBlocked = (testYaw: number) => {
+              const tx = cv.x + Math.sin(testYaw) * probeDist;
+              const tz = cv.z + Math.cos(testYaw) * probeDist;
+              if (segmentIntersectsAabb(cv.x, cv.z, tx, tz, buildings)) return true;
+              for (const rb of sim.roadblocks) {
+                if (rb.hp > 0 && Math.hypot(rb.x - tx, rb.z - tz) < 3.6) return true;
+              }
+              return false;
+            };
+            if (checkAheadBlocked(cv.yaw)) {
               const leftYaw = cv.yaw + 0.68;
               const rightYaw = cv.yaw - 0.68;
-              const blockedL = segmentIntersectsAabb(
-                cv.x,
-                cv.z,
-                cv.x + Math.sin(leftYaw) * probeDist,
-                cv.z + Math.cos(leftYaw) * probeDist,
-                buildings
-              );
-              const blockedR = segmentIntersectsAabb(
-                cv.x,
-                cv.z,
-                cv.x + Math.sin(rightYaw) * probeDist,
-                cv.z + Math.cos(rightYaw) * probeDist,
-                buildings
-              );
+              const blockedL = checkAheadBlocked(leftYaw);
+              const blockedR = checkAheadBlocked(rightYaw);
               if (!blockedL && blockedR) targetYaw = leftYaw;
               else if (!blockedR && blockedL) targetYaw = rightYaw;
               else targetYaw = cv.yaw + (cv.id % 2 === 0 ? 1.0 : -1.0);
@@ -3689,6 +4505,21 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
             }
           }
 
+          // Police vehicle separation so cruisers don't stack together
+          for (let j = i - 1; j >= 0; j--) {
+            const other = sim.copsVeh[j];
+            const ox = cv.x - other.x;
+            const oz = cv.z - other.z;
+            const od = Math.hypot(ox, oz);
+            if (od > 0.01 && od < 4.2) {
+              const overlap = (4.2 - od) * 0.5;
+              cv.x += (ox / od) * overlap;
+              cv.z += (oz / od) * overlap;
+              other.x -= (ox / od) * overlap;
+              other.z -= (oz / od) * overlap;
+            }
+          }
+
           const stepX = cv.x + cv.vx * dt;
           const stepZ = cv.z + cv.vz * dt;
           const col = resolveCircleCityCollision(stepX, stepZ, 2.05, buildings);
@@ -3715,7 +4546,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           for (const wSpin of cv.rig.wheelSpinGroups) wSpin.rotation.x = cv.wheelRoll;
 
           // SWAT Van troop deployment
-          if (cv.kind === 'swat') {
+          if (cv.kind === 'swat' && cv.empStunTimer <= 0) {
             cv.dropCd -= dt;
             if (cv.dropCd <= 0 && dist < 24 && sim.copsFoot.length < 18) {
               cv.dropCd = 11.0;
@@ -3726,7 +4557,8 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
 
           if (cv.ramCd > 0) cv.ramCd -= dt;
           const hitRadius = drivingCar ? 3.55 : 2.3;
-          if (dist < hitRadius && cv.ramCd <= 0) {
+          const playerOnGroundLevel = !drivingCar || drivingCar.y < 1.25;
+          if (playerOnGroundLevel && dist < hitRadius && cv.ramCd <= 0) {
             cv.ramCd = 0.62;
             if (drivingCar) {
               const pSpec = HEIST_VEHICLE_SPECS[drivingCar.kind];
@@ -3760,9 +4592,9 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
                 if (!cv.pitRewarded) {
                   cv.pitRewarded = true;
                   sim.pitCount += 1;
-                  sim.cash += 250;
+                  const pitCash = awardCash(250);
                   addHeat(18);
-                  setCallout('PIT MANEUVER! +$250', 'loot');
+                  setCallout(`PIT MANEUVER! +$${pitCash}`, 'loot');
                 }
                 heistAudio.playPitImpact(soundRef.current);
                 spawnParticles((cv.x + drivingCar.x) * 0.5, 0.85, (cv.z + drivingCar.z) * 0.5, 16, 0xfbbf24, 11, 0.34);
@@ -3788,10 +4620,14 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           }
 
           cv.fireCd -= dt;
-          if (cv.fireCd <= 0 && dist < 30 && dist > 6 && cv.spinOutTimer <= 0) {
+          if (cv.fireCd <= 0 && dist < 30 && dist > 6 && cv.spinOutTimer <= 0 && cv.empStunTimer <= 0 && !playerInSmoke) {
             cv.fireCd = cv.kind === 'swat' ? 0.65 : 1.05;
             if (!segmentIntersectsAabb(cv.x, cv.z, sim.playerX, sim.playerZ, buildings, true)) {
-              const shotAng = Math.atan2(dx, dz) + (Math.random() - 0.5) * 0.16;
+              const leadAng = Math.atan2(
+                sim.playerX + playerVx * 0.32 - cv.x,
+                sim.playerZ + playerVz * 0.32 - cv.z
+              );
+              const shotAng = leadAng + (Math.random() - 0.5) * 0.16;
               spawnBullet(
                 false,
                 cv.x + Math.sin(shotAng) * 2.1,
@@ -3811,9 +4647,9 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
           if (cv.hp <= 0) {
             sim.copsDown += 2;
             const pitBonus = cv.spinOutTimer > 0 ? 350 : 0;
-            sim.cash += 420 + pitBonus;
+            const killCash = awardCash(420 + pitBonus);
             addHeat(45);
-            if (pitBonus > 0) setCallout(`PIT TAKEDOWN! +$${420 + pitBonus}`, 'loot');
+            if (pitBonus > 0) setCallout(`PIT TAKEDOWN! +$${killCash}`, 'loot');
             heistAudio.playExplosion(soundRef.current);
             spawnParticles(cv.x, 1.1, cv.z, 32, 0xf97316, 15, 0.52);
             spawnParticles(cv.x, 1.3, cv.z, 20, 0xfacc15, 11, 0.38);
@@ -3949,11 +4785,17 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
               }
             }
 
-            // 2. Check Foot Cops (with Shield Blocking & Headshot Crits!)
+            // 2. Check Foot Cops (with Shield Blocking, EMP Shield Disable, Suppression, Juggernaut & Headshot Crits!)
             if (!hitSomething) {
               for (let cIdx = sim.copsFoot.length - 1; cIdx >= 0; cIdx--) {
                 const cop = sim.copsFoot[cIdx];
-                if (Math.hypot(b.x - cop.x, b.z - cop.z) < 0.92 && b.y >= 0 && b.y <= 2.1) {
+                const copD = Math.hypot(b.x - cop.x, b.z - cop.z);
+                if (copD < 2.6 && cop.copClass !== 'juggernaut') {
+                  cop.suppressedTimer = 0.85;
+                }
+                const hitRadCop = cop.copClass === 'juggernaut' ? 1.25 : 0.92;
+                const hitMaxY = cop.copClass === 'juggernaut' ? 2.65 : 2.1;
+                if (copD < hitRadCop && b.y >= 0 && b.y <= hitMaxY) {
                   hitSomething = true;
                   if (b.splashRadius > 0) {
                     triggerExplosion(b.x, b.y, b.z, b.splashRadius, b.damage);
@@ -3961,10 +4803,10 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
                   }
 
                   let finalDmg = b.damage;
-                  const isHeadshot = b.y >= 1.34;
+                  const isHeadshot = b.y >= (cop.copClass === 'juggernaut' ? 1.75 : 1.34);
                   let isCrit = isHeadshot;
 
-                  if (cop.copClass === 'shield' && !isHeadshot) {
+                  if (cop.copClass === 'shield' && cop.shieldDisabledTimer <= 0 && !isHeadshot) {
                     const copFwdX = Math.sin(cop.yaw);
                     const copFwdZ = Math.cos(cop.yaw);
                     const toBulletX = b.x - cop.x;
@@ -3985,14 +4827,29 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
 
                   if (cop.hp <= 0) {
                     sim.copsDown += 1;
-                    sim.cash += cop.copClass === 'swat' || cop.copClass === 'shield' ? 190 : 110;
-                    addHeat(cop.copClass === 'swat' ? 26 : 16);
-                    if (cop.copClass === 'sniper' && Math.random() < 0.65) {
-                      spawnPickup('weapon', cop.x, cop.z, 'sniper');
-                    } else if (cop.copClass === 'swat' && Math.random() < 0.45) {
-                      spawnPickup(Math.random() < 0.5 ? 'armor' : 'weapon', cop.x, cop.z, 'rifle');
-                    } else if (Math.random() < 0.28) {
-                      spawnPickup(Math.random() < 0.5 ? 'medkit' : 'cash', cop.x, cop.z);
+                    if (cop.copClass === 'juggernaut') {
+                      const jBounty = awardCash(1200);
+                      sim.juggernautCd = 34;
+                      addHeat(45);
+                      spawnPickup('gold', cop.x, cop.z);
+                      spawnPickup('armor', cop.x + 1.1, cop.z);
+                      spawnPickup(
+                        'weapon',
+                        cop.x - 1.1,
+                        cop.z,
+                        !sim.weapons.launcher.unlocked ? 'launcher' : 'rifle'
+                      );
+                      setCallout(`JUGGERNAUT ELIMINATED! +$${jBounty.toLocaleString()}!`, 'loot');
+                    } else {
+                      awardCash(cop.copClass === 'swat' || cop.copClass === 'shield' ? 190 : 110);
+                      addHeat(cop.copClass === 'swat' ? 26 : 16);
+                      if (cop.copClass === 'sniper' && Math.random() < 0.65) {
+                        spawnPickup('weapon', cop.x, cop.z, 'sniper');
+                      } else if (cop.copClass === 'swat' && Math.random() < 0.45) {
+                        spawnPickup(Math.random() < 0.5 ? 'armor' : 'weapon', cop.x, cop.z, 'rifle');
+                      } else if (Math.random() < 0.28) {
+                        spawnPickup(Math.random() < 0.5 ? 'medkit' : 'cash', cop.x, cop.z);
+                      }
                     }
                     dynamicGroup.remove(cop.rig.group);
                     disposeObjectTree(cop.rig.group);
@@ -4035,10 +4892,10 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
                 if (sim.chopperHp <= 0) {
                   sim.chopperDownTimer = 28;
                   sim.chopperHp = 320;
-                  sim.cash += 900;
+                  const chBounty = awardCash(900);
                   sim.copsDown += 3;
                   triggerExplosion(chP.x, chP.y, chP.z, 6, 120);
-                  setCallout('POLICE CHOPPER DOWN! +$900', 'loot');
+                  setCallout(`POLICE CHOPPER DOWN! +$${chBounty.toLocaleString()}`, 'loot');
                 }
               }
             }
