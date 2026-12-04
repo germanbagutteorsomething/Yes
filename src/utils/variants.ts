@@ -12,6 +12,11 @@ import {
   DROPPABLE_PIECES,
   hasAnyCrazyhouseLegalMoveOrDrop,
 } from './crazyhouse';
+import {
+  findKingSquareSafe,
+  getBombLegalMoves,
+  safeIsCheck,
+} from './bombChess';
 
 const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const RACING_KINGS_FEN = '8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w - - 0 1';
@@ -119,6 +124,10 @@ export function generateVariantStartFen(
 ): { fen: string; note?: string } {
   if (variant === 'standard') {
     return { fen: INITIAL_FEN };
+  }
+
+  if (variant === 'bomb') {
+    return { fen: INITIAL_FEN, note: '3×3 Blast Captures · Pawns Survive Blast' };
   }
 
   if (variant === 'king-of-the-hill') {
@@ -269,6 +278,10 @@ export function getVariantLegalMoves(
   variant: GameVariant,
   square?: Square
 ): Move[] {
+  if (variant === 'bomb') {
+    return getBombLegalMoves(chess, square);
+  }
+
   const baseMoves = square
     ? chess.moves({ square, verbose: true })
     : chess.moves({ verbose: true });
@@ -306,6 +319,75 @@ export function evaluateVariantGameEnd(
   startFen?: string,
   crazyhouseSetup: CrazyhouseSetupMode = 'classic'
 ): GameResult | null {
+  if (variant === 'bomb') {
+    const wKing = findKingSquareSafe(chess, 'w');
+    const bKing = findKingSquareSafe(chess, 'b');
+    if (wKing && !bKing) {
+      return {
+        winner: 'w',
+        reason: 'variant-win',
+        headline: 'White wins — Bomb Detonation!',
+        detail: 'Black’s king was destroyed in an explosion.',
+      };
+    }
+    if (bKing && !wKing) {
+      return {
+        winner: 'b',
+        reason: 'variant-win',
+        headline: 'Black wins — Bomb Detonation!',
+        detail: 'White’s king was destroyed in an explosion.',
+      };
+    }
+    if (!wKing && !bKing) {
+      return {
+        winner: 'draw',
+        reason: 'variant-win',
+        headline: 'Draw — Mutual Detonation',
+        detail: 'Both kings were destroyed in the blast.',
+      };
+    }
+
+    const legalCount = getBombLegalMoves(chess).length;
+    if (legalCount === 0) {
+      if (safeIsCheck(chess)) {
+        const winner: PlayerColor = chess.turn() === 'w' ? 'b' : 'w';
+        const winnerName = winner === 'w' ? 'White' : 'Black';
+        return {
+          winner,
+          reason: 'checkmate',
+          headline: `${winnerName} wins by Checkmate`,
+          detail: 'The opposing king has no legal escape.',
+        };
+      }
+      return {
+        winner: 'draw',
+        reason: 'stalemate',
+        headline: 'Draw by Stalemate',
+        detail: `${chess.turn() === 'w' ? 'White' : 'Black'} has no legal moves.`,
+      };
+    }
+
+    if (chess.isThreefoldRepetition()) {
+      return {
+        winner: 'draw',
+        reason: 'threefold',
+        headline: 'Draw by Threefold Repetition',
+        detail: 'The same board position occurred three times.',
+      };
+    }
+
+    if (chess.isDrawByFiftyMoves()) {
+      return {
+        winner: 'draw',
+        reason: 'fifty-move',
+        headline: 'Draw by Fifty-Move Rule',
+        detail: '50 consecutive moves occurred without a pawn move or capture.',
+      };
+    }
+
+    return null;
+  }
+
   if (variant === 'king-of-the-hill') {
     const wKing = findKingSquare(chess, 'w');
     const bKing = findKingSquare(chess, 'b');

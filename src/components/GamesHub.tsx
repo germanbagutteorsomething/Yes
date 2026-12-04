@@ -1,20 +1,22 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Archive,
   ArrowRight,
   CheckCircle2,
   CircleDot,
   Crosshair,
-  Crown,
   Flame,
   Gauge,
   Lock,
+  Moon,
   Mountain,
   Play,
-  Puzzle,
+  Settings,
   Sparkles,
+  Sun,
   Swords,
   Unlock,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import chessHubCover from '../assets/images/chess_hub_cover_1795596698719.jpg';
 import driftHubCover from '../assets/images/drift_hub_cover_1796031487396.jpg';
@@ -44,6 +46,7 @@ import {
   loadSavedMatches,
   loadSkiProgress,
 } from '../utils/storage';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface GamesHubProps {
   onSelectChess: (chessView?: AppView) => void;
@@ -51,7 +54,14 @@ interface GamesHubProps {
   onSelectPool: () => void;
   onSelectHeist: () => void;
   onSelectDrift: () => void;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  onOpenSettings: () => void;
 }
+
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -59,14 +69,26 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectPool,
   onSelectHeist,
   onSelectDrift,
+  darkMode,
+  onToggleDarkMode,
+  soundEnabled,
+  onToggleSound,
+  onOpenSettings,
 }) => {
-  const [chessImgError, setChessImgError] = useState(false);
-  const [skiImgError, setSkiImgError] = useState(false);
-  const [poolImgError, setPoolImgError] = useState(false);
-  const [heistImgError, setHeistImgError] = useState(false);
-  const [driftImgError, setDriftImgError] = useState(false);
+  const [spotlightId, setSpotlightId] = useState<SpotlightId>('drift');
+  const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
+    drift: false,
+    chess: false,
+    ski: false,
+    pool: false,
+    heist: false,
+  });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
+
+  const markImgError = (id: SpotlightId) => {
+    setImgErrors((prev) => ({ ...prev, [id]: true }));
+  };
 
   const dailyChallenges = useMemo(() => getDailyChallenges(arcade.dailyDateKey), [arcade.dailyDateKey]);
 
@@ -92,14 +114,12 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     }
 
     let bestSkiScore = 0;
-    let totalSkiScore = 0;
     let totalSkiRuns = 0;
     let skiMedalsEarned = 0;
     for (const m of SKI_MAPS) {
       const rec = ski.records[m.id];
       if (rec) {
         if (rec.bestScore > bestSkiScore) bestSkiScore = rec.bestScore;
-        totalSkiScore += rec.bestScore;
         totalSkiRuns += rec.runsCompleted;
         if (rec.bestMedal && rec.bestMedal !== 'none') skiMedalsEarned += 1;
       }
@@ -111,7 +131,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       endgamesDone: endgames.length,
       opponentsBeat: bots.length + levels.length,
       bestSkiScore,
-      totalSkiScore,
       totalSkiRuns,
       skiMedalsEarned,
       skiRecords: ski.records,
@@ -122,410 +141,707 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     };
   }, []);
 
+  const completedChallengeCount = useMemo(() => {
+    return dailyChallenges.filter((ch) => {
+      const current = getChallengeMetricValue(arcade.dailyCounters, ch.metric);
+      return arcade.claimedChallengeIds.includes(ch.id) || current >= ch.target;
+    }).length;
+  }, [arcade.claimedChallengeIds, arcade.dailyCounters, dailyChallenges]);
+
+  const spotlightGames: Record<
+    SpotlightId,
+    {
+      id: SpotlightId;
+      shortLabel: string;
+      title: string;
+      kicker: string;
+      hook: string;
+      ctaLabel: string;
+      cover: string;
+      alt: string;
+      fallbackGradient: string;
+      icon: React.ReactNode;
+      onLaunch: () => void;
+    }
+  > = {
+    drift: {
+      id: 'drift',
+      shortLabel: 'Apex GT',
+      title: 'Apex GT Racing 3D',
+      kicker: `3D GT Racing · ${DRIFT_TRACKS.length} Circuits · Online P2P 1v1`,
+      hook: 'Slipstream smart rivals at 200 mph, drop into cockpit view, or challenge a friend live with a room code.',
+      ctaLabel: 'Race Apex GT 3D',
+      cover: driftHubCover,
+      alt: 'Emerald GT3 supercar racing through a sunset coastal circuit',
+      fallbackGradient: 'from-emerald-950 via-stone-900 to-stone-950',
+      icon: <Gauge className="w-12 h-12 text-emerald-300 opacity-75" aria-hidden="true" />,
+      onLaunch: onSelectDrift,
+    },
+    chess: {
+      id: 'chess',
+      shortLabel: 'Chess',
+      title: 'SquareEight Chess',
+      kicker: `${summary.chessElo.rating} Elo · 10 Stockfish Levels · 17 Variants`,
+      hook: 'Challenge calibrated Stockfish opponents, detonate 3×3 captures in Bomb Chess, or train tactics in 3-minute Puzzle Rush.',
+      ctaLabel: 'Play SquareEight Chess',
+      cover: chessHubCover,
+      alt: 'Tournament wooden and emerald chessboard mid-game',
+      fallbackGradient: 'from-emerald-950 via-stone-900 to-stone-950',
+      icon: <Swords className="w-12 h-12 text-emerald-300 opacity-75" aria-hidden="true" />,
+      onLaunch: () => onSelectChess('play'),
+    },
+    ski: {
+      id: 'ski',
+      shortLabel: 'Cork7 Ski',
+      title: 'Cork7 Alpine Ski',
+      kicker: `3D Freestyle · ${SKI_MAPS.length} Alpine Runs · Ghost Replays`,
+      hook: 'Carve sunlit alpine chutes, race your Personal Best ghost, and stomp Cork 720 rail combos down the mountain.',
+      ctaLabel: 'Open Ski Lodge',
+      cover: skiHubCover,
+      alt: 'Freestyle skier performing an airborne cork grab over a sunlit alpine park',
+      fallbackGradient: 'from-sky-950 via-stone-900 to-stone-950',
+      icon: <Mountain className="w-12 h-12 text-sky-300 opacity-75" aria-hidden="true" />,
+      onLaunch: () => onSelectSki(),
+    },
+    pool: {
+      id: 'pool',
+      shortLabel: 'Pool 2.0',
+      title: 'Pool 2.0 Billiards',
+      kicker: '8-Ball & 9-Ball · Trick Shots · Live Online Tables',
+      hook: 'Line up clean bank shots with full cue English spin, clear trick shot puzzles, or challenge friends online.',
+      ctaLabel: 'Play Pool 2.0',
+      cover: poolHubCover,
+      alt: 'Overhead emerald felt 8-Ball billiard table with racked balls and wooden cue',
+      fallbackGradient: 'from-emerald-900 via-stone-900 to-stone-950',
+      icon: <CircleDot className="w-12 h-12 text-emerald-300 opacity-75" aria-hidden="true" />,
+      onLaunch: onSelectPool,
+    },
+    heist: {
+      id: 'heist',
+      shortLabel: 'Metro Heist',
+      title: 'Metro Heist 3D',
+      kicker: '3D Action · 4 Weapons · 5-Star Police Chase',
+      hook: 'Pull off downtown vault jobs, grab a muscle car, and outdrive escalating 5-star police units across the city.',
+      ctaLabel: 'Play Metro Heist',
+      cover: heistHubCover,
+      alt: 'Crimson getaway muscle car escaping police cruisers past a neon city bank',
+      fallbackGradient: 'from-rose-950 via-stone-900 to-stone-950',
+      icon: <Crosshair className="w-12 h-12 text-rose-300 opacity-75" aria-hidden="true" />,
+      onLaunch: onSelectHeist,
+    },
+  };
+
+  const activeSpotlight = spotlightGames[spotlightId];
+
   const handleUnlock = (unlockId: string) => {
     const res = unlockArcadeItem(unlockId);
     setArcade(res.state);
     if (res.ok) {
       const item = ARCADE_UNLOCKABLES.find((u) => u.id === unlockId);
-      setUnlockFeedback(item ? `Unlocked ${item.name}!` : 'Unlocked!');
+      setUnlockFeedback(item ? `Unlocked ${item.name}.` : 'Reward unlocked.');
     } else if (res.error) {
       setUnlockFeedback(res.error);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Compact Arcade Intro */}
-      <section className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-            <span>SquareEight Arcade</span>
-            <span aria-hidden="true">·</span>
-            <span>5 Games</span>
-            <span aria-hidden="true">·</span>
-            <span>Offline & Online Ready</span>
-          </div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-            Choose a Game to Play
-          </h1>
-          <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
-            Compete in Stockfish Chess with Opening Coach, carve 3D Cork7 Ski runs, play Pool 2.0
-            (8-Ball, 9-Ball & Online), pull Metro Heist 2.0 contracts, or race Apex Drift 3D.
-          </p>
-        </div>
+    <div className="space-y-12 pb-6">
+      {/* Inviting Hero Section */}
+      <section className="relative overflow-hidden rounded-3xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-6 sm:p-8 lg:p-10">
+        {/* Subtle warm ambient illumination */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-32 -left-24 h-80 w-80 rounded-full bg-emerald-500/[0.06] dark:bg-emerald-400/[0.07] blur-3xl"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-32 right-0 h-80 w-80 rounded-full bg-amber-500/[0.05] dark:bg-amber-400/[0.05] blur-3xl"
+        />
 
-        <div className="flex items-center gap-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-4 py-2.5">
-          <Sparkles className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-stone-500 dark:text-stone-400">
-              Arcade XP
-            </div>
-            <div className="font-mono text-base font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-              {arcade.xp.toLocaleString()} XP
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Five Showcase Cards */}
-      <section className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3 items-stretch">
-        {/* Card 1: SquareEight Chess */}
-        <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden">
-          <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
-            {!chessImgError ? (
-              <img
-                src={chessHubCover}
-                alt="Tournament wooden and emerald chessboard mid-game"
-                referrerPolicy="no-referrer"
-                onError={() => setChessImgError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-950 via-stone-900 to-stone-950 text-emerald-300">
-                <Swords className="w-12 h-12 opacity-70" aria-hidden="true" />
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                <span>{summary.chessElo.rating} Elo</span>
-                <span aria-hidden="true">·</span>
-                <span>10 Stockfish</span>
-                <span aria-hidden="true">·</span>
-                <span>Puzzle Rush</span>
-              </div>
-              <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
-                SquareEight Chess
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                Full FIDE chess studio with 16 variants (Crazyhouse, King of the Hill, 3-Check, Fog
-                of War, Racing Kings, 960), 6 personalities, 3-Minute Puzzle Rush, and Stockfish
-                review.
-              </p>
+        <div className="relative space-y-8">
+          {/* Quiet Hub Toolbar */}
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-200/70 dark:border-stone-800/70 pb-5">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+              <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade</span>
+              <span aria-hidden="true">·</span>
+              <span>5 Games</span>
+              <span aria-hidden="true">·</span>
+              <span>Offline &amp; Online Ready</span>
             </div>
 
-            <div className="space-y-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
-              <div className="grid grid-cols-3 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => onSelectChess('puzzles')}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
-                >
-                  <Puzzle className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                  <span>Puzzles</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectChess('endgames')}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
-                >
-                  <Crown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>Endgames</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectChess('archive')}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
-                >
-                  <Archive className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                  <span>Archive</span>
-                </button>
-              </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <PWAInstallButton />
 
               <button
                 type="button"
-                onClick={() => onSelectChess('play')}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
+                onClick={onToggleSound}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
               >
-                <Swords className="w-4 h-4" aria-hidden="true" />
-                <span>Play Chess</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                {soundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 text-stone-400" aria-hidden="true" />
+                )}
+                <span>{soundEnabled ? 'Sound On' : 'Muted'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                {darkMode ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
+                )}
+                <span>{darkMode ? 'Light Mode' : 'Dark Mode'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Settings className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" aria-hidden="true" />
+                <span>Preferences</span>
               </button>
             </div>
           </div>
-        </article>
 
-        {/* Card 2: Cork7 Alpine Freestyle Ski */}
-        <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden">
-          <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
-            {!skiImgError ? (
-              <img
-                src={skiHubCover}
-                alt="Freestyle skier performing an airborne cork grab over a sunlit alpine park"
-                referrerPolicy="no-referrer"
-                onError={() => setSkiImgError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-sky-900 via-slate-900 to-stone-950 text-sky-300">
-                <Mountain className="w-12 h-12 opacity-70" aria-hidden="true" />
+          {/* 2-Column Split Hero */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
+            {/* Left Copy & Interactive Game Preview Selector */}
+            <div className="lg:col-span-6 flex flex-col justify-between gap-7 py-1">
+              <div className="space-y-4">
+                <h1 className="font-display text-[clamp(2.15rem,4vw,3.35rem)] font-bold tracking-tight leading-[1.08] text-stone-900 dark:text-stone-100 [text-wrap:balance]">
+                  Play something memorable tonight.
+                </h1>
+                <p className="text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
+                  Five handcrafted browser games built for quick matches or deep streaks—race GT circuits with friends, carve alpine chutes, sink trick shots, pull downtown heists, or outthink Stockfish.
+                </p>
               </div>
-            )}
-          </div>
 
-          <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                <span>3D Freestyle</span>
-                <span aria-hidden="true">·</span>
-                <span>{SKI_MAPS.length} Runs</span>
-                <span aria-hidden="true">·</span>
-                <span>Ghost + Endless</span>
-              </div>
-              <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
-                Cork7 Alpine Ski
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                Race your Personal Best Ghost down four alpine parks or survive procedural Endless
-                Backcountry chutes with Cork 720 grabs and rail combos.
-              </p>
-            </div>
+              {/* Interactive Spotlight Picker */}
+              <div className="space-y-4">
+                <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
+                  {(['drift', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                    const active = spotlightId === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setSpotlightId(id)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 ${
+                          active
+                            ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
+                            : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                        }`}
+                      >
+                        {spotlightGames[id].shortLabel}
+                      </button>
+                    );
+                  })}
+                </div>
 
-            <div className="space-y-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
-              {/* Direct 5-Run Quick Drop-In Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                {SKI_MAPS.map((m) => (
+                {/* Single Primary Focal CTA + Quiet Secondary Link */}
+                <div className="flex flex-wrap items-center gap-4 pt-1">
                   <button
-                    key={m.id}
                     type="button"
-                    onClick={() => onSelectSki(m.id)}
-                    title={`Drop into ${m.name} (${m.difficulty})`}
-                    className={`flex flex-col items-start rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2 py-1.5 text-left hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors ${
-                      m.id === 'endless' ? 'col-span-2 sm:col-span-1' : ''
-                    }`}
+                    onClick={activeSpotlight.onLaunch}
+                    className="inline-flex items-center gap-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-6 py-3 text-sm font-semibold text-white shadow-xs transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 whitespace-nowrap shrink-0"
                   >
-                    <span className="text-[11px] font-semibold text-stone-800 dark:text-stone-100 truncate w-full">
-                      {m.name}
-                    </span>
-                    <span className="font-mono text-[10px] text-stone-500 dark:text-stone-400 tabular-nums">
-                      {summary.skiRecords[m.id]?.bestScore
-                        ? `${summary.skiRecords[m.id]!.bestScore.toLocaleString()}`
-                        : m.difficulty}
-                    </span>
+                    <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                    <span>{activeSpotlight.ctaLabel}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
                   </button>
-                ))}
+
+                  <a
+                    href="#arcade-games"
+                    className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>Browse all 5 games</span>
+                  </a>
+                </div>
               </div>
 
+              {/* Clean Unboxed Status Line */}
+              <div className="flex flex-wrap items-center gap-2.5 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums pt-2 border-t border-stone-200/70 dark:border-stone-800/70">
+                <span className="font-semibold text-stone-800 dark:text-stone-200">
+                  {arcade.xp.toLocaleString()} XP earned
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {completedChallengeCount}/{dailyChallenges.length} daily goals complete
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} rewards unlocked
+                </span>
+              </div>
+            </div>
+
+            {/* Right Interactive Spotlight Card */}
+            <div className="lg:col-span-6 flex">
               <button
                 type="button"
-                onClick={() => onSelectSki()}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
+                onClick={activeSpotlight.onLaunch}
+                className="group relative flex w-full min-h-[300px] sm:min-h-[360px] lg:h-full flex-col justify-end overflow-hidden rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-900 text-left"
               >
-                <Play className="w-4 h-4" aria-hidden="true" />
-                <span>Open Ski Lodge</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                {!imgErrors[activeSpotlight.id] ? (
+                  <img
+                    src={activeSpotlight.cover}
+                    alt={activeSpotlight.alt}
+                    referrerPolicy="no-referrer"
+                    onError={() => markImgError(activeSpotlight.id)}
+                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                  />
+                ) : (
+                  <div
+                    className={`absolute inset-0 flex items-center justify-center bg-gradient-to-br ${activeSpotlight.fallbackGradient}`}
+                  >
+                    {activeSpotlight.icon}
+                  </div>
+                )}
+
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 bg-gradient-to-t from-stone-950/92 via-stone-950/45 to-stone-950/10"
+                />
+
+                <div className="relative z-10 p-6 sm:p-7 space-y-2">
+                  <div className="font-mono text-xs text-stone-300 tabular-nums">
+                    {activeSpotlight.kicker}
+                  </div>
+                  <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
+                    {activeSpotlight.title}
+                  </h2>
+                  <p className="text-sm text-stone-200 leading-relaxed max-w-lg">
+                    {activeSpotlight.hook}
+                  </p>
+                  <div className="pt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 group-hover:text-emerald-200 transition-colors">
+                    <span>Launch game</span>
+                    <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" aria-hidden="true" />
+                  </div>
+                </div>
               </button>
             </div>
           </div>
-        </article>
-
-        {/* Card 3: SquareEight 8-Ball Pool */}
-        <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden">
-          <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
-            {!poolImgError ? (
-              <img
-                src={poolHubCover}
-                alt="Overhead emerald felt 8-Ball billiard table with racked balls and wooden cue"
-                referrerPolicy="no-referrer"
-                onError={() => setPoolImgError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-900 via-stone-900 to-stone-950 text-emerald-300">
-                <CircleDot className="w-12 h-12 opacity-70" aria-hidden="true" />
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                <span>8-Ball & 9-Ball</span>
-                <span aria-hidden="true">·</span>
-                <span>Trick Shots</span>
-                <span aria-hidden="true">·</span>
-                <span>Online</span>
-              </div>
-              <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
-                Pool 2.0 Billiards
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                8-Ball, 9-Ball diamond, 5 Trick Shot challenges, interactive Topspin/Backspin cue
-                English, and real-time online tables.
-              </p>
-            </div>
-
-            <div className="space-y-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
-              <div className="grid grid-cols-2 gap-1.5 text-center">
-                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Matches Won</div>
-                  <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {arcade.poolStats.wins} / {arcade.poolStats.gamesPlayed}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Balls Potted</div>
-                  <div className="font-mono text-xs font-bold text-stone-800 dark:text-stone-100 tabular-nums">
-                    {arcade.poolStats.ballsPotted}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={onSelectPool}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-700 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
-              >
-                <CircleDot className="w-4 h-4" aria-hidden="true" />
-                <span>Play Pool 2.0</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </article>
-
-        {/* Card 4: Metro Heist 3D */}
-        <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden">
-          <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
-            {!heistImgError ? (
-              <img
-                src={heistHubCover}
-                alt="Crimson getaway muscle car escaping police cruisers past a neon city bank"
-                referrerPolicy="no-referrer"
-                onError={() => setHeistImgError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-rose-950 via-stone-900 to-stone-950 text-rose-300">
-                <Crosshair className="w-12 h-12 opacity-70" aria-hidden="true" />
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                <span>3D Action</span>
-                <span aria-hidden="true">·</span>
-                <span>4 Guns</span>
-                <span aria-hidden="true">·</span>
-                <span>5★ Cop Chase</span>
-              </div>
-              <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
-                Metro Heist 3D
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                Smash-and-grab bank robberies, driveable getaway cars, 4 weapons, and relentless
-                1★–5★ police chases with persistent highscores.
-              </p>
-            </div>
-
-            <div className="space-y-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
-              <div className="grid grid-cols-2 gap-1.5 text-center">
-                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Best Score</div>
-                  <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                    {summary.heist.bestScore > 0 ? summary.heist.bestScore.toLocaleString() : '—'}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Best Cash</div>
-                  <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {summary.heist.bestCash > 0 ? `$${summary.heist.bestCash.toLocaleString()}` : '—'}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={onSelectHeist}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-rose-600 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-rose-700 transition-colors whitespace-nowrap"
-              >
-                <Crosshair className="w-4 h-4" aria-hidden="true" />
-                <span>Play Metro Heist</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </article>
-
-        {/* Card 5: Apex GT Racing 3D */}
-        <article className="flex flex-col rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden md:col-span-2 lg:col-span-1">
-          <div className="relative aspect-video w-full bg-stone-800 overflow-hidden">
-            {!driftImgError ? (
-              <img
-                src={driftHubCover}
-                alt="Emerald GT3 supercar racing through a sunset coastal circuit with smart rivals and apex lights"
-                referrerPolicy="no-referrer"
-                onError={() => setDriftImgError(true)}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-sky-950 via-stone-900 to-stone-950 text-sky-300">
-                <Gauge className="w-12 h-12 opacity-70" aria-hidden="true" />
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-1 flex-col justify-between p-5 space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                <span>3D GT Racing</span>
-                <span aria-hidden="true">·</span>
-                <span>{DRIFT_TRACKS.length} Circuits</span>
-                <span aria-hidden="true">·</span>
-                <span>1st-Person + AI</span>
-              </div>
-              <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
-                Apex GT Racing 3D
-              </h2>
-              <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                High-speed 3-lap GT circuit racing across 8 realistic tracks with smart AI rivals,
-                slipstream drafting, nitro boost pads, 1st-person cockpit view, and ghost replays.
-              </p>
-            </div>
-
-            <div className="space-y-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
-              <div className="grid grid-cols-2 gap-1.5 text-center">
-                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Best Score</div>
-                  <div className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400 tabular-nums">
-                    {summary.bestDriftScore > 0 ? summary.bestDriftScore.toLocaleString() : '—'}
-                  </div>
-                </div>
-                <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/70 px-2.5 py-1.5">
-                  <div className="text-[10px] text-stone-500 dark:text-stone-400">Races Done</div>
-                  <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                    {summary.totalDriftRuns}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={onSelectDrift}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 py-2.5 px-4 text-xs sm:text-sm font-semibold text-white hover:bg-sky-700 transition-colors whitespace-nowrap"
-              >
-                <Gauge className="w-4 h-4" aria-hidden="true" />
-                <span>Race Apex GT 3D</span>
-                <ArrowRight className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        </article>
+        </div>
       </section>
 
-      {/* Daily Arcade Challenges & XP Unlockables */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      {/* Full-Width 4-Column Player Progress Strip */}
+      <section aria-label="Player progress summary">
+        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-stone-800/80">
+          <div className="p-5">
+            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Arcade XP</div>
+            <div className="mt-1.5 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+              {arcade.xp.toLocaleString()}
+            </div>
+            <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+              {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} rewards unlocked
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Chess Rating</div>
+            <div className="mt-1.5 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+              {summary.chessElo.rating}
+            </div>
+            <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+              Peak {summary.chessElo.peakRating} · {summary.puzzlesSolved + summary.endgamesDone} drills
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Alpine &amp; Track</div>
+            <div className="mt-1.5 font-mono text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+              {summary.bestDriftScore > 0
+                ? summary.bestDriftScore.toLocaleString()
+                : summary.bestSkiScore > 0
+                ? summary.bestSkiScore.toLocaleString()
+                : '0'}
+            </div>
+            <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+              {summary.totalDriftRuns} races · {summary.skiMedalsEarned}/{SKI_MAPS.length} ski medals
+            </div>
+          </div>
+
+          <div className="p-5">
+            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Table &amp; Street</div>
+            <div className="mt-1.5 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+              {arcade.poolStats.wins} {arcade.poolStats.wins === 1 ? 'win' : 'wins'}
+            </div>
+            <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+              {summary.heist.bestCash > 0
+                ? `$${summary.heist.bestCash.toLocaleString()} best heist`
+                : `${summary.heist.runsPlayed} heists played`}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Five-Game Asymmetric Showcase */}
+      <section id="arcade-games" className="space-y-6 scroll-mt-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-1">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
+              All Five Worlds
+            </h2>
+            <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
+              Jump straight into a match, practice solo lines, or share an online invite link with a friend.
+            </p>
+          </div>
+        </div>
+
+        {/* Top Flagship Row (2 Wide Cards) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          {/* Card 1: SquareEight Chess */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.chess ? (
+                <img
+                  src={chessHubCover}
+                  alt="Tournament wooden and emerald chessboard mid-game"
+                  referrerPolicy="no-referrer"
+                  onError={() => markImgError('chess')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-950 via-stone-900 to-stone-950 text-emerald-300">
+                  <Swords className="w-12 h-12 opacity-70" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-stone-950/50 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>{summary.chessElo.rating} Elo</span>
+                  <span aria-hidden="true">·</span>
+                  <span>10 Stockfish Levels</span>
+                  <span aria-hidden="true">·</span>
+                  <span>17 Variants</span>
+                </div>
+                <h3 className="font-display text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  SquareEight Chess
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Full FIDE chess studio with Bomb Chess explosions, Crazyhouse, King of the Hill, 3-Check, Fog of War, 24 personalities, Puzzle Rush, and Stockfish review.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium">
+                  <button
+                    type="button"
+                    onClick={() => onSelectChess('puzzles')}
+                    className="text-stone-600 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
+                  >
+                    Tactics &amp; Puzzle Rush
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectChess('endgames')}
+                    className="text-stone-600 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
+                  >
+                    Endgame Drills
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectChess('archive')}
+                    className="text-stone-600 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-400 transition-colors whitespace-nowrap"
+                  >
+                    Match Archive ({summary.matchesCount})
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectChess('play')}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-3 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <span>Play Chess</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 2: Apex GT Racing 3D */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.drift ? (
+                <img
+                  src={driftHubCover}
+                  alt="Emerald GT3 supercar racing through a sunset coastal circuit with smart rivals"
+                  referrerPolicy="no-referrer"
+                  onError={() => markImgError('drift')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-950 via-stone-900 to-stone-950 text-emerald-300">
+                  <Gauge className="w-12 h-12 opacity-70" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-stone-950/50 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>3D GT Racing</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{DRIFT_TRACKS.length} Circuits</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Online P2P 1v1</span>
+                </div>
+                <h3 className="font-display text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Apex GT Racing 3D
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  High-speed 3-lap GT racing across 8 realistic circuits with slipstream drafting, nitro boost pads, 1st-person cockpit view, ghost replays, and live online 1v1 lobbies.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Best Score:{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.bestDriftScore > 0 ? summary.bestDriftScore.toLocaleString() : '—'}
+                    </strong>
+                  </span>
+                  <span>{summary.totalDriftRuns} races completed</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onSelectDrift}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-3 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <span>Race Apex GT 3D</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        {/* Second Balanced Row (3 Curated Cards) */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+          {/* Card 3: Cork7 Alpine Ski */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.ski ? (
+                <img
+                  src={skiHubCover}
+                  alt="Freestyle skier performing an airborne cork grab over a sunlit alpine park"
+                  referrerPolicy="no-referrer"
+                  onError={() => markImgError('ski')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-sky-900 via-slate-900 to-stone-950 text-sky-300">
+                  <Mountain className="w-12 h-12 opacity-70" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/45 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>3D Freestyle</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{SKI_MAPS.length} Runs</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Ghost + Endless</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Cork7 Alpine Ski
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Carve alpine parks or survive procedural backcountry chutes with Cork 720 grabs and rail combos.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs">
+                  {SKI_MAPS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => onSelectSki(m.id)}
+                      title={`Drop into ${m.name} (${m.difficulty})`}
+                      className="text-stone-600 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-400 font-medium transition-colors whitespace-nowrap"
+                    >
+                      {m.name}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => onSelectSki()}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <span>Open Ski Lodge</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 4: Pool 2.0 Billiards */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.pool ? (
+                <img
+                  src={poolHubCover}
+                  alt="Overhead emerald felt 8-Ball billiard table with racked balls and wooden cue"
+                  referrerPolicy="no-referrer"
+                  onError={() => markImgError('pool')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-900 via-stone-900 to-stone-950 text-emerald-300">
+                  <CircleDot className="w-12 h-12 opacity-70" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/45 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>8-Ball &amp; 9-Ball</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Trick Shots</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Online</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Pool 2.0 Billiards
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  8-Ball, 9-Ball diamond, 5 Trick Shot challenges, interactive Topspin/Backspin English, and live online tables.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Won{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {arcade.poolStats.wins}/{arcade.poolStats.gamesPlayed}
+                    </strong>
+                  </span>
+                  <span>{arcade.poolStats.ballsPotted} balls potted</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onSelectPool}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <span>Play Pool 2.0</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 5: Metro Heist 3D */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.heist ? (
+                <img
+                  src={heistHubCover}
+                  alt="Crimson getaway muscle car escaping police cruisers past a neon city bank"
+                  referrerPolicy="no-referrer"
+                  onError={() => markImgError('heist')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-rose-950 via-stone-900 to-stone-950 text-rose-300">
+                  <Crosshair className="w-12 h-12 opacity-70" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/45 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>3D Action</span>
+                  <span aria-hidden="true">·</span>
+                  <span>4 Weapons</span>
+                  <span aria-hidden="true">·</span>
+                  <span>5-Star Chase</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Metro Heist 3D
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Smash-and-grab bank robberies, getaway muscle cars, 4 weapons, and relentless 5-star police pursuits.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Best{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.heist.bestScore > 0 ? summary.heist.bestScore.toLocaleString() : '—'}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.heist.bestCash > 0
+                      ? `$${summary.heist.bestCash.toLocaleString()} haul`
+                      : `${summary.heist.runsPlayed} runs`}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onSelectHeist}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <span>Play Metro Heist</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      {/* Daily Arcade Challenges & XP Reward Locker (Clean Hairline Rows, Zero Nested Boxes) */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2 items-start">
         {/* Daily Arcade Challenges */}
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Flame className="w-4 h-4 text-amber-500" aria-hidden="true" />
-              <h2 className="font-display text-base font-bold text-stone-900 dark:text-stone-100">
-                Daily Arcade Challenges
+        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden">
+          <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-stone-200/70 dark:border-stone-800/70">
+            <div className="flex items-center gap-2.5">
+              <Flame className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+              <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
+                Daily Challenges
               </h2>
             </div>
             <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums">
@@ -533,56 +849,52 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             </span>
           </div>
 
-          <div className="space-y-2.5">
+          <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70">
             {dailyChallenges.map((ch) => {
               const current = getChallengeMetricValue(arcade.dailyCounters, ch.metric);
               const clamped = Math.min(current, ch.target);
               const pct = Math.min(100, Math.round((clamped / ch.target) * 100));
               const done = arcade.claimedChallengeIds.includes(ch.id) || current >= ch.target;
               return (
-                <div
-                  key={ch.id}
-                  className={`rounded-lg border p-3 space-y-2 ${
-                    done
-                      ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30'
-                      : 'border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                <div key={ch.id} className="px-6 py-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">
                           {ch.title}
                         </span>
-                        <span className="font-mono text-[10px] text-stone-500 dark:text-stone-400">
+                        <span aria-hidden="true" className="text-stone-400 text-xs">
+                          ·
+                        </span>
+                        <span className="text-xs text-stone-500 dark:text-stone-400">
                           {getGameLabel(ch.game)}
                         </span>
                       </div>
-                      <p className="text-[11px] text-stone-600 dark:text-stone-400 mt-0.5">
-                        {ch.description}
-                      </p>
+                      <p className="text-xs text-stone-600 dark:text-stone-400">{ch.description}</p>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0 font-mono text-xs font-bold tabular-nums">
+
+                    <div className="shrink-0 font-mono text-xs font-semibold tabular-nums">
                       {done ? (
                         <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                           <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>+{ch.rewardXp} XP</span>
+                          <span>Completed · +{ch.rewardXp} XP</span>
                         </span>
                       ) : (
                         <span className="text-amber-600 dark:text-amber-400">+{ch.rewardXp} XP</span>
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="h-1.5 flex-1 rounded-xs bg-stone-200 dark:bg-stone-700 overflow-hidden">
+
+                  <div className="flex items-center gap-3">
+                    <div className="h-1.5 flex-1 rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
                       <div
-                        className={`h-full transition-all ${
-                          done ? 'bg-emerald-600' : 'bg-amber-500'
+                        className={`h-full rounded-full transition-all duration-300 ${
+                          done ? 'bg-emerald-600 dark:bg-emerald-500' : 'bg-amber-500'
                         }`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <span className="font-mono text-[10px] text-stone-600 dark:text-stone-400 tabular-nums shrink-0">
+                    <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums shrink-0">
                       {clamped.toLocaleString()}/{ch.target.toLocaleString()}
                     </span>
                   </div>
@@ -593,26 +905,26 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         </div>
 
         {/* Arcade Reward Locker */}
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-              <h2 className="font-display text-base font-bold text-stone-900 dark:text-stone-100">
+        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden">
+          <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-stone-200/70 dark:border-stone-800/70">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+              <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
                 XP Unlockables Locker
               </h2>
             </div>
             <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-              {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} unlocked
+              {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} unlocked · {arcade.xp.toLocaleString()} XP
             </span>
           </div>
 
           {unlockFeedback && (
-            <div className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-medium text-stone-800 dark:text-stone-200">
+            <div className="px-6 py-2.5 border-b border-stone-200/70 dark:border-stone-800/70 bg-stone-50 dark:bg-stone-900/60 text-xs font-medium text-stone-800 dark:text-stone-200">
               {unlockFeedback}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70">
             {ARCADE_UNLOCKABLES.map((item) => {
               const unlocked = arcade.unlockedIds.includes(item.id);
               const canAfford = arcade.xp >= item.costXp;
@@ -622,38 +934,36 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   type="button"
                   disabled={unlocked}
                   onClick={() => handleUnlock(item.id)}
-                  className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between gap-4 px-6 py-3.5 text-left transition-colors ${
                     unlocked
-                      ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30 cursor-default'
-                      : canAfford
-                      ? 'border-amber-400/70 dark:border-amber-600/70 bg-amber-50/40 dark:bg-amber-950/20 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-                      : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-800/40 opacity-75 hover:opacity-100'
+                      ? 'bg-emerald-50/35 dark:bg-emerald-950/15 cursor-default'
+                      : 'hover:bg-stone-50 dark:hover:bg-stone-900/50'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
                       {item.name}
                     </div>
-                    <div className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                    <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
                       {item.subtitle}
                     </div>
                   </div>
-                  <div className="shrink-0 font-mono text-[11px] font-bold tabular-nums">
+                  <div className="shrink-0 font-mono text-xs font-semibold tabular-nums">
                     {unlocked ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
-                        <Unlock className="w-3 h-3" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                        <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Owned</span>
                       </span>
                     ) : (
                       <span
-                        className={`inline-flex items-center gap-1 ${
+                        className={`inline-flex items-center gap-1.5 ${
                           canAfford
                             ? 'text-amber-700 dark:text-amber-400'
                             : 'text-stone-500 dark:text-stone-400'
                         }`}
                       >
-                        <Lock className="w-3 h-3" aria-hidden="true" />
-                        <span>{item.costXp} XP</span>
+                        <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{canAfford ? `Unlock · ${item.costXp} XP` : `${item.costXp} XP`}</span>
                       </span>
                     )}
                   </div>
@@ -663,50 +973,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
         </div>
       </section>
-
-      {/* Full-Width 4-Column Arcade Progress Strip */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4">
-          <div className="text-xs text-stone-500 dark:text-stone-400">Chess Elo &amp; Rush</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-            {summary.chessElo.rating}
-          </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-            Peak {summary.chessElo.peakRating} · Rush {arcade.puzzleRushBestScore}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4">
-          <div className="text-xs text-stone-500 dark:text-stone-400">Tactics &amp; Drills</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-            {summary.puzzlesSolved + summary.endgamesDone}
-          </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-            {summary.puzzlesSolved} puzzles · {summary.endgamesDone} endgames
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4">
-          <div className="text-xs text-stone-500 dark:text-stone-400">Best Ski Score</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-            {summary.bestSkiScore > 0 ? summary.bestSkiScore.toLocaleString() : '—'}
-          </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-            {summary.skiMedalsEarned}/{SKI_MAPS.length} medals · {summary.totalSkiRuns} runs
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4">
-          <div className="text-xs text-stone-500 dark:text-stone-400">Pool &amp; Metro Heist</div>
-          <div className="mt-1 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-            {summary.heist.bestScore > 0 ? summary.heist.bestScore.toLocaleString() : arcade.poolStats.wins}
-          </div>
-          <div className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-            {arcade.poolStats.wins} pool wins · {summary.heist.runsPlayed} heists
-          </div>
-        </div>
-      </section>
     </div>
   );
 };
-

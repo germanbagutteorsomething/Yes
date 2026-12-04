@@ -39,6 +39,7 @@ export type BotTier = 'Casual' | 'Club' | 'Master' | 'Grandmaster';
 
 export type GameVariant =
   | 'standard'
+  | 'bomb'
   | 'king-of-the-hill'
   | 'three-check'
   | 'fog-of-war'
@@ -76,6 +77,14 @@ export const GAME_VARIANTS: VariantConfig[] = [
     label: 'Standard Chess',
     shortLabel: 'Standard',
     description: 'Classic FIDE starting position and rules.',
+  },
+  {
+    id: 'bomb',
+    category: 'rules',
+    label: 'Bomb Chess',
+    shortLabel: 'Bomb Chess',
+    description:
+      'Every capture detonates a 3×3 blast destroying both combatants and nearby non-pawns. Protect your King—blowing up the enemy King wins immediately.',
   },
   {
     id: 'king-of-the-hill',

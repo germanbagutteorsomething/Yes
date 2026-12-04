@@ -17,6 +17,12 @@ import {
   getAllCrazyhouseDropMoves,
 } from '../utils/crazyhouse';
 import {
+  executeBombMoveOnChess,
+  findKingSquareSafe,
+  getBombLegalMoves,
+  isAdjacentOrSameSquare,
+} from '../utils/bombChess';
+import {
   findKingSquare,
   getThreeCheckCounts,
   getVariantLegalMoves,
@@ -594,6 +600,189 @@ export function pickCrazyhouseMove(
   return evaluated[0].engine;
 }
 
+function evaluateBombPosition(
+  chess: Chess,
+  perspective: PlayerColor
+): number {
+  const opp: PlayerColor = perspective === 'w' ? 'b' : 'w';
+  const myKing = findKingSquareSafe(chess, perspective);
+  const oppKing = findKingSquareSafe(chess, opp);
+
+  if (myKing && !oppKing) return 50000;
+  if (!myKing && oppKing) return -50000;
+  if (!myKing && !oppKing) return 0;
+
+  let score = 0;
+  const oppF = oppKing ? oppKing.charCodeAt(0) - 97 : 4;
+  const oppR = oppKing ? Number(oppKing[1]) - 1 : 7;
+  const myF = myKing ? myKing.charCodeAt(0) - 97 : 4;
+  const myR = myKing ? Number(myKing[1]) - 1 : 0;
+
+  const board = chess.board();
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const cell = board[r][f];
+      if (!cell || cell.type === 'k') continue;
+      const rankFromWhite = 7 - r;
+      const val = PIECE_CP[cell.type];
+
+      if (cell.color === perspective) {
+        score += val;
+        const dOpp = Math.max(Math.abs(f - oppF), Math.abs(rankFromWhite - oppR));
+        if (dOpp <= 2 && cell.type !== 'p') score += 26;
+        if (cell.type === 'n' && f >= 2 && f <= 5 && rankFromWhite >= 2 && rankFromWhite <= 5) {
+          score += 22;
+        }
+      } else {
+        score -= val;
+        const dMy = Math.max(Math.abs(f - myF), Math.abs(rankFromWhite - myR));
+        if (dMy <= 2 && cell.type !== 'p') score -= 34;
+      }
+    }
+  }
+
+  return score;
+}
+
+export function pickBombChessMove(
+  fen: string,
+  skillLevel: number,
+  botStyle?: 'random' | 'greedy' | 'aggressive' | 'solid' | 'blitz'
+): EngineBestMove {
+  const chess = new Chess();
+  chess.load(fen, { skipValidation: true });
+  const mover = chess.turn();
+  const opp: PlayerColor = mover === 'w' ? 'b' : 'w';
+  const legal = getBombLegalMoves(chess);
+
+  if (legal.length === 0) {
+    throw new Error('No legal Bomb Chess moves available.');
+  }
+
+  const oppKing = findKingSquareSafe(chess, opp);
+
+  // 1. Always take an instant enemy-King blast if available (unless purely random level 0)
+  if (botStyle !== 'random' || Math.random() < 0.75) {
+    const instantKingBlast = legal.find(
+      (m) => m.isCapture() && oppKing && isAdjacentOrSameSquare(m.to, oppKing)
+    );
+    if (instantKingBlast) {
+      return moveToEngineBest(instantKingBlast);
+    }
+  }
+
+  if (botStyle === 'random') {
+    const captures = legal.filter((m) => m.isCapture());
+    if (captures.length > 0 && Math.random() < 0.45) {
+      return moveToEngineBest(captures[Math.floor(Math.random() * captures.length)]);
+    }
+    return moveToEngineBest(legal[Math.floor(Math.random() * legal.length)]);
+  }
+
+  const baseEval = evaluateBombPosition(chess, mover);
+
+  // Order candidate moves so captures and central/king-approaching moves come first
+  const ordered = [...legal].sort((a, b) => {
+    const aPri =
+      (a.isCapture() ? 220 + PIECE_CP[a.captured ?? 'p'] : 0) +
+      (a.piece === 'n' ? 28 : 0) +
+      (oppKing && isAdjacentOrSameSquare(a.to, oppKing) ? 90 : 0);
+    const bPri =
+      (b.isCapture() ? 220 + PIECE_CP[b.captured ?? 'p'] : 0) +
+      (b.piece === 'n' ? 28 : 0) +
+      (oppKing && isAdjacentOrSameSquare(b.to, oppKing) ? 90 : 0);
+    return bPri - aPri;
+  });
+
+  const maxCandidates = skillLevel >= 10 ? ordered.length : Math.min(ordered.length, 32);
+  const scored: { move: Move; score: number }[] = [];
+
+  for (const m of ordered.slice(0, maxCandidates)) {
+    const sim = new Chess();
+    sim.load(fen, { skipValidation: true });
+    const exec = executeBombMoveOnChess(sim, {
+      from: m.from,
+      to: m.to,
+      promotion: m.promotion as PromotionPiece | undefined,
+    });
+    if (!exec) continue;
+
+    if (
+      (mover === 'w' && exec.blastedBlackKing && !exec.blastedWhiteKing) ||
+      (mover === 'b' && exec.blastedWhiteKing && !exec.blastedBlackKing) ||
+      exec.isCheckmate
+    ) {
+      return moveToEngineBest(m);
+    }
+
+    let score = evaluateBombPosition(sim, mover);
+
+    // Inspect opponent replies for immediate King detonations or big blast swings
+    const oppReplies = getBombLegalMoves(sim);
+    if (oppReplies.length === 0) {
+      score = exec.isCheck ? 45000 : 0; // mate vs stalemate
+    } else {
+      const simMyKing = findKingSquareSafe(sim, mover);
+      let worstSwing = 0;
+
+      // Check all captures plus checking/king-approach threats
+      for (const om of oppReplies) {
+        if (om.isCapture() && simMyKing && isAdjacentOrSameSquare(om.to, simMyKing)) {
+          score -= 42000;
+          break;
+        }
+        if (om.isCapture() || skillLevel >= 12) {
+          const sim2 = new Chess();
+          sim2.load(sim.fen(), { skipValidation: true });
+          const ex2 = executeBombMoveOnChess(sim2, {
+            from: om.from,
+            to: om.to,
+            promotion: om.promotion as PromotionPiece | undefined,
+          });
+          if (ex2) {
+            if (ex2.isCheckmate) {
+              score -= 40000;
+              break;
+            }
+            const afterOpp = evaluateBombPosition(sim2, mover);
+            const swing = score - afterOpp;
+            if (swing > worstSwing) worstSwing = swing;
+          }
+        }
+      }
+
+      const caution = skillLevel >= 12 ? 0.85 : skillLevel >= 6 ? 0.65 : 0.4;
+      score -= worstSwing * caution;
+    }
+
+    if (m.isCapture() && (botStyle === 'greedy' || botStyle === 'aggressive')) {
+      score += score >= baseEval ? 65 : 20;
+    } else if (botStyle === 'solid' && !m.isCapture()) {
+      score += 18;
+    }
+
+    if (m.isKingsideCastle() || m.isQueensideCastle()) {
+      score += 45;
+    }
+    if (exec.isCheck) {
+      score += botStyle === 'aggressive' ? 75 : 35;
+    }
+
+    if (skillLevel <= 5) {
+      score += (Math.random() - 0.5) * (6 - skillLevel) * 65;
+    }
+
+    scored.push({ move: m, score });
+  }
+
+  if (scored.length === 0) {
+    return moveToEngineBest(legal[0]);
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return moveToEngineBest(scored[0].move);
+}
+
 export async function getVariantEngineMove(
   variant: GameVariant,
   fen: string,
@@ -604,6 +793,11 @@ export async function getVariantEngineMove(
   startFen?: string,
   crazyhouseSetup: CrazyhouseSetupMode = 'classic'
 ): Promise<EngineBestMove> {
+  if (variant === 'bomb') {
+    await new Promise((r) => setTimeout(r, 220));
+    if (signal?.aborted) throw new Error('Search cancelled');
+    return pickBombChessMove(fen, levelConfig.skillLevel);
+  }
   if (variant === 'king-of-the-hill') {
     return pickKingOfTheHillMove(fen, lanHistory, levelConfig, signal, startFen);
   }
@@ -633,6 +827,7 @@ export async function getVariantHintMove(
   crazyhouseSetup: CrazyhouseSetupMode = 'classic'
 ): Promise<EngineBestMove> {
   if (
+    variant === 'bomb' ||
     variant === 'king-of-the-hill' ||
     variant === 'three-check' ||
     variant === 'racing-kings' ||

@@ -15,6 +15,7 @@ import type {
   PromotionPiece,
 } from '../types/chess';
 import { playChessSound } from '../utils/sound';
+import { getBombExplosionSquares } from '../utils/bombChess';
 import { getVariantLegalMoves, HILL_SQUARES } from '../utils/variants';
 import { ChessPieceSvg } from './ChessPieceSvg';
 
@@ -396,6 +397,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
   const displayFiles = useMemo(() => (flipped ? [...FILES].reverse() : [...FILES]), [flipped]);
   const displayRanks = useMemo(() => (flipped ? [...RANKS].reverse() : [...RANKS]), [flipped]);
+
+  const bombBlastLastSquares = useMemo(() => {
+    if (variant !== 'bomb' || animCounter === 0 || !lastMove?.isCapture) {
+      return new Set<Square>();
+    }
+    return new Set<Square>(getBombExplosionSquares(lastMove.to as Square));
+  }, [animCounter, lastMove, variant]);
+
+  const bombPreviewSquares = useMemo(() => {
+    if (
+      variant !== 'bomb' ||
+      !canInteract ||
+      !dragState?.isDragging ||
+      dragState.isPremoveDrag ||
+      !hoverSquare ||
+      legalTargets.get(hoverSquare) !== true
+    ) {
+      return new Set<Square>();
+    }
+    return new Set<Square>(getBombExplosionSquares(hoverSquare));
+  }, [canInteract, dragState, hoverSquare, legalTargets, variant]);
 
   const pieceMotions = useMemo(() => {
     const map = new Map<Square, PieceMotion>();
@@ -839,6 +861,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 animCounter > 0 &&
                 lastMove?.to === sq &&
                 Boolean(lastMove.isCapture);
+              const isBombBlastSquare = isSquareVisible && bombBlastLastSquares.has(sq);
+              const isBombBlastPreview = isSquareVisible && bombPreviewSquares.has(sq);
               const isKingInCheck = isSquareVisible && checkedKingSquare === sq;
               const isDropTarget =
                 Boolean(selectedDropPiece) && Boolean(legalDropSquares?.has(sq));
@@ -940,8 +964,27 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     />
                   )}
 
-                  {/* Capture impact ripple */}
-                  {isCaptureLanding && (
+                  {/* Capture impact / Bomb blast ripple */}
+                  {isBombBlastSquare && (
+                    <span
+                      key={`bomb-ring-${animCounter}-${sq}`}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 z-10 animate-chess-bomb"
+                      style={{
+                        background:
+                          lastMove?.to === sq
+                            ? 'radial-gradient(circle, rgba(249,115,22,0.88) 0%, rgba(239,68,68,0.56) 55%, rgba(239,68,68,0) 80%)'
+                            : 'radial-gradient(circle, rgba(251,146,60,0.45) 0%, rgba(239,68,68,0.22) 65%, rgba(239,68,68,0) 90%)',
+                      }}
+                    />
+                  )}
+                  {isBombBlastPreview && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-[3%] z-15 rounded-md border-2 border-dashed border-amber-500/85 bg-amber-500/18"
+                    />
+                  )}
+                  {isCaptureLanding && !isBombBlastSquare && (
                     <span
                       key={`cap-${animCounter}-${sq}`}
                       aria-hidden="true"
@@ -1039,7 +1082,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                   {isLegalTarget && isCaptureTarget && (
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-[6%] z-20 rounded-full border-[5px] border-stone-900/25 animate-chess-dot"
+                      className={`pointer-events-none absolute inset-[6%] z-20 rounded-full border-[5px] animate-chess-dot ${
+                        variant === 'bomb'
+                          ? 'border-amber-500/75'
+                          : 'border-stone-900/25'
+                      }`}
                     />
                   )}
 

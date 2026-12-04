@@ -2441,15 +2441,15 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-4 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <Radio className="w-4 h-4 text-emerald-400 animate-pulse" />
-                      <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                        Room Code: <span className="font-mono text-sm text-white px-2 py-0.5 rounded bg-stone-900 border border-emerald-500/30">{activeOnlineRoom.id}</span>
+                      <Radio className="w-4 h-4 text-emerald-400" />
+                      <span className="text-xs font-bold text-emerald-300">
+                        Room Code <span className="font-mono text-sm text-white ml-1.5">{activeOnlineRoom.id}</span>
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-900 border border-stone-700 text-[10px] font-mono">
-                      <Wifi className={`w-3 h-3 ${webrtcState === 'connected' ? 'text-emerald-400' : 'text-amber-400'}`} />
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono text-stone-300">
+                      <Wifi className={`w-3.5 h-3.5 ${webrtcState === 'connected' ? 'text-emerald-400' : 'text-amber-400'}`} />
                       <span className="capitalize">{webrtcState}</span>
-                      {webrtcPingMs > 0 && <span className="text-stone-400">({webrtcPingMs}ms)</span>}
+                      {webrtcPingMs > 0 && <span className="text-stone-400">· {webrtcPingMs}ms</span>}
                     </div>
                   </div>
 
@@ -2481,7 +2481,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                     </button>
 
                     {activeOnlineRoom.status === 'open' ? (
-                      <div className="text-xs text-amber-300 font-semibold animate-pulse">
+                      <div className="text-xs text-amber-300 font-semibold">
                         Waiting for opponent to join room...
                       </div>
                     ) : (

@@ -8,7 +8,12 @@ import type {
 } from '../types/chess';
 import { getThreeCheckCounts, getVariantLegalMoves, HILL_SQUARES } from '../utils/variants';
 import { stockfishService, type CandidateMove, type EngineBestMove } from './stockfishService';
-import { getVariantEngineMove, pickCrazyhouseMove, pickRacingKingsMove } from './variantAi';
+import {
+  getVariantEngineMove,
+  pickBombChessMove,
+  pickCrazyhouseMove,
+  pickRacingKingsMove,
+} from './variantAi';
 
 const PIECE_CP: Record<PieceSymbol, number> = {
   p: 100,
@@ -401,7 +406,9 @@ export async function getBotMove(
 
   let chosenMove: EngineBestMove | null = null;
 
-  if (variant === 'crazyhouse') {
+  if (variant === 'bomb') {
+    chosenMove = pickBombChessMove(fen, bot.skillLevel, bot.style);
+  } else if (variant === 'crazyhouse') {
     chosenMove = pickCrazyhouseMove(
       fen,
       moves,

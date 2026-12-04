@@ -9,7 +9,8 @@ export type ChessSoundKind =
   | 'select'
   | 'gameover'
   | 'draw'
-  | 'illegal';
+  | 'illegal'
+  | 'explosion';
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
@@ -243,6 +244,28 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         playTone(ctx, 145, 95, 0.07, 'triangle', 0.08, 0);
         playTone(ctx, 120, 82, 0.08, 'triangle', 0.065, 0.065);
         break;
+
+      case 'explosion': {
+        playTone(ctx, 125, 32, 0.34, 'sawtooth', 0.24, 0);
+        playTone(ctx, 88, 26, 0.42, 'sine', 0.28, 0.01);
+        const now = ctx.currentTime;
+        const burst = ctx.createBufferSource();
+        burst.buffer = getNoiseBuffer(ctx);
+        const lp = ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1400, now);
+        lp.frequency.exponentialRampToValueAtTime(160, now + 0.3);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.32, now + 0.01);
+        nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.32);
+        burst.connect(lp);
+        lp.connect(nGain);
+        nGain.connect(ctx.destination);
+        burst.start(now);
+        burst.stop(now + 0.33);
+        break;
+      }
     }
   } catch {
     // Ignore audio errors when browser blocks autoplay before gesture

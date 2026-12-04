@@ -6,21 +6,16 @@ import {
   ArrowUpDown,
   BarChart3,
   BookOpen,
-  Bot,
-  CheckCircle2,
   CircleDot,
   Compass,
-  Cpu,
   Crosshair,
   Crown,
   Flag,
   Gamepad2,
   Gauge,
-  Globe,
   Handshake,
   Lightbulb,
   Loader2,
-  Lock,
   Maximize2,
   Minimize2,
   Moon,
@@ -28,16 +23,17 @@ import {
   Puzzle,
   RotateCcw,
   Settings,
+  Sliders,
   Sun,
   Swords,
   Undo2,
-  Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { ArchiveWorkspace } from './components/ArchiveWorkspace';
 import { ChessBoard } from './components/ChessBoard';
+import { ChessStartScreen, type SetupOpponentChoice } from './components/ChessStartScreen';
 import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
 import { DriftGameWorkspace } from './components/DriftGameWorkspace';
 import { EndgamesWorkspace } from './components/EndgamesWorkspace';
@@ -92,7 +88,6 @@ import {
   type BoardHighlight,
   type BoardTheme,
   type BotId,
-  type BotTier,
   type CrazyhouseSetupMode,
   type DroppablePiece,
   type GameMode,
@@ -120,6 +115,12 @@ import {
   recordDailyProgress,
   unlockArcadeItem,
 } from './utils/arcadeProgress';
+import {
+  executeBombMoveOnChess,
+  getBombLegalMoves,
+  replayBombChess,
+  safeIsCheck,
+} from './utils/bombChess';
 import {
   computeCrazyhouseState,
   executeCrazyhouseDropOnChess,
@@ -156,7 +157,7 @@ import {
 const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const MAX_ENGINE_HINTS = 3;
 
-type SidebarTab = 'moves' | 'coach' | 'setup' | 'analysis';
+type SidebarTab = 'moves' | 'coach' | 'analysis';
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -229,7 +230,7 @@ function findCheckedKingSquare(fen: string): Square | null {
   } catch {
     return null;
   }
-  if (!temp.isCheck()) return null;
+  if (!safeIsCheck(temp)) return null;
   const turn = temp.turn();
   for (const row of temp.board()) {
     for (const cell of row) {
@@ -265,15 +266,20 @@ function hasSufficientMaterialForTimeout(
   }
   let knights = 0;
   let bishops = 0;
+  let pawnsOrHeavy = 0;
   for (const row of chess.board()) {
     for (const cell of row) {
       if (!cell || cell.color !== color) continue;
       if (cell.type === 'p' || cell.type === 'r' || cell.type === 'q') {
-        return true;
+        if (variant !== 'bomb') return true;
+        pawnsOrHeavy += 1;
       }
       if (cell.type === 'n') knights += 1;
       if (cell.type === 'b') bishops += 1;
     }
+  }
+  if (variant === 'bomb') {
+    return pawnsOrHeavy + knights + bishops > 0;
   }
   return bishops >= 2 || (bishops >= 1 && knights >= 1) || knights >= 3;
 }
@@ -305,6 +311,7 @@ export default function App() {
   // Top-Level Game Hub & Studio Layout
   const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
+  const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
   const [requestedSkiMapId, setRequestedSkiMapId] = useState<SkiMapId | null>(null);
   const [requestedSkiNonce, setRequestedSkiNonce] = useState<number>(0);
@@ -328,7 +335,6 @@ export default function App() {
   const [opponentKind, setOpponentKind] = useState<OpponentKind>('stockfish');
   const [stockfishLevel, setStockfishLevel] = useState<StockfishLevelNumber>(4);
   const [selectedBotId, setSelectedBotId] = useState<BotId>('tara');
-  const [botTierFilter, setBotTierFilter] = useState<'all' | BotTier>('all');
   const [sideChoice, setSideChoice] = useState<SideChoice>('w');
   const {
     containerRef: chessFullscreenRef,
@@ -459,9 +465,11 @@ export default function App() {
           .then((g) => {
             if (g) {
               setPendingInviteGame(g);
+              setGameMode('online');
               setActiveGame('chess');
               setActiveView('play');
-              setSidebarTab('setup');
+              setChessPlayPhase('playing');
+              setSidebarTab('moves');
             }
           })
           .catch(() => {});
@@ -528,32 +536,33 @@ export default function App() {
       setFlipped(myColor === 'b');
     }
 
+    const decodedMoves = g.moves.map(decodeMoveRecordToken);
     const replay =
       g.variant === 'crazyhouse'
-        ? replayCrazyhouseChess(g.startFen, g.moves.map(decodeMoveRecordToken))
-        : (() => {
-            const r = new Chess(g.startFen);
-            for (const t of g.moves) {
-              const rec = decodeMoveRecordToken(t);
-              try {
-                r.move(rec.lan);
-              } catch {
+        ? replayCrazyhouseChess(g.startFen, decodedMoves)
+        : g.variant === 'bomb'
+          ? replayBombChess(g.startFen, decodedMoves)
+          : (() => {
+              const r = new Chess(g.startFen);
+              for (const rec of decodedMoves) {
                 try {
-                  r.move(rec.san);
+                  r.move(rec.lan);
                 } catch {
-                  break;
+                  try {
+                    r.move(rec.san);
+                  } catch {
+                    break;
+                  }
                 }
               }
-            }
-            return r;
-          })();
+              return r;
+            })();
 
     chessRef.current = replay;
-    const decodedMoves = g.moves.map(decodeMoveRecordToken);
     setFen(replay.fen());
     setMoves(decodedMoves);
     setTurn(replay.turn());
-    setIsCheck(replay.isCheck());
+    setIsCheck(safeIsCheck(replay));
     setClocksMs({ w: g.whiteClockMs, b: g.blackClockMs });
 
     if (g.status === 'finished') {
@@ -587,6 +596,7 @@ export default function App() {
       setGameMode('online');
       setActiveGame('chess');
       setActiveView('play');
+      setChessPlayPhase('playing');
     } catch (err) {
       setOnlineError(err instanceof Error ? err.message : 'Failed to create challenge.');
     } finally {
@@ -604,6 +614,7 @@ export default function App() {
       setGameMode('online');
       setActiveGame('chess');
       setActiveView('play');
+      setChessPlayPhase('playing');
       setPendingInviteGame(null);
     } catch (err) {
       setOnlineError(err instanceof Error ? err.message : 'Failed to join room.');
@@ -633,6 +644,7 @@ export default function App() {
     setGameMode('online');
     setActiveGame('chess');
     setActiveView('play');
+    setChessPlayPhase('playing');
     setPendingInviteGame(null);
   };
 
@@ -879,7 +891,23 @@ export default function App() {
       movesCount: moves.length,
       startFen,
       moves,
-      pgn: chessRef.current.pgn(),
+      pgn: (() => {
+        if (variant === 'bomb' || variant === 'crazyhouse') {
+          const pairs: string[] = [];
+          for (let i = 0; i < moves.length; i += 2) {
+            const num = Math.floor(i / 2) + 1;
+            const wSan = moves[i]?.san ?? '';
+            const bSan = moves[i + 1]?.san;
+            pairs.push(bSan ? `${num}. ${wSan} ${bSan}` : `${num}. ${wSan}`);
+          }
+          return `[Variant "${variant === 'bomb' ? 'Atomic' : 'Crazyhouse'}"]\n${pairs.join(' ')}`;
+        }
+        try {
+          return chessRef.current.pgn();
+        } catch {
+          return '';
+        }
+      })(),
       eloDelta,
       eloAfter,
     };
@@ -917,7 +945,7 @@ export default function App() {
 
   // Active move timer / chess clock tick
   useEffect(() => {
-    if (activeGame !== 'chess' || activeView !== 'play') return;
+    if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
     if (currentTimeControl.id === 'none') return;
     if (gameResult) return;
     if (moves.length === 0) return;
@@ -971,7 +999,7 @@ export default function App() {
     }, 100);
 
     return () => window.clearInterval(interval);
-  }, [activeGame, activeView, currentTimeControl.id, gameResult, moves.length, soundEnabled, turn, variant]);
+  }, [activeGame, activeView, chessPlayPhase, currentTimeControl.id, gameResult, moves.length, soundEnabled, turn, variant]);
 
   const startNewGame = useCallback(
     (overrides?: {
@@ -1049,6 +1077,7 @@ export default function App() {
         b: nextTc.baseSeconds * 1000,
       });
       setActiveView('play');
+      setChessPlayPhase('playing');
     },
     [crazyhouseSetup, gameMode, sideChoice, timeControlId, variant]
   );
@@ -1058,7 +1087,7 @@ export default function App() {
       const chess = chessRef.current;
       const nextFen = chess.fen();
       const nextTurn = chess.turn();
-      const nextCheck = chess.isCheck();
+      const nextCheck = safeIsCheck(chess);
       const nextMoves =
         overrideMoves ?? (newMoveRecord ? [...moves, newMoveRecord] : moves);
       const result = evaluateGameEnd(chess, variant, nextMoves, startFen, crazyhouseSetup);
@@ -1098,7 +1127,9 @@ export default function App() {
           });
         }
 
-        if (result) {
+        if (variant === 'bomb' && newMoveRecord.isCapture) {
+          playChessSound('explosion', soundEnabled);
+        } else if (result) {
           playChessSound(result.winner === 'draw' ? 'draw' : 'gameover', soundEnabled);
         } else if (newMoveRecord.isCheck) {
           playChessSound('check', soundEnabled);
@@ -1152,26 +1183,50 @@ export default function App() {
         }
       }
       try {
-        const legal = isVariantMoveLegal(chess, from, to, variant);
-        if (legal.length === 0) {
-          if (!silentOnIllegal) playChessSound('illegal', soundEnabled);
-          return false;
+        let record: MoveRecord;
+        if (variant === 'bomb') {
+          const bombExec = executeBombMoveOnChess(chess, { from, to, promotion });
+          if (!bombExec) {
+            if (!silentOnIllegal) playChessSound('illegal', soundEnabled);
+            return false;
+          }
+          record = {
+            ply: moves.length + 1,
+            san: bombExec.san,
+            lan: bombExec.move.lan,
+            from: bombExec.move.from,
+            to: bombExec.move.to,
+            fen: chess.fen(),
+            color: bombExec.move.color,
+            isCheck: bombExec.isCheck,
+            isCheckmate: bombExec.isCheckmate,
+            isCapture: bombExec.move.isCapture(),
+            isCastle:
+              bombExec.move.isKingsideCastle() || bombExec.move.isQueensideCastle(),
+            isPromotion: bombExec.move.isPromotion(),
+          };
+        } else {
+          const legal = isVariantMoveLegal(chess, from, to, variant);
+          if (legal.length === 0) {
+            if (!silentOnIllegal) playChessSound('illegal', soundEnabled);
+            return false;
+          }
+          const move = chess.move({ from, to, promotion });
+          record = {
+            ply: moves.length + 1,
+            san: move.san,
+            lan: move.lan,
+            from: move.from,
+            to: move.to,
+            fen: chess.fen(),
+            color: move.color,
+            isCheck: chess.isCheck(),
+            isCheckmate: chess.isCheckmate(),
+            isCapture: move.isCapture(),
+            isCastle: move.isKingsideCastle() || move.isQueensideCastle(),
+            isPromotion: move.isPromotion(),
+          };
         }
-        const move = chess.move({ from, to, promotion });
-        const record: MoveRecord = {
-          ply: moves.length + 1,
-          san: move.san,
-          lan: move.lan,
-          from: move.from,
-          to: move.to,
-          fen: chess.fen(),
-          color: move.color,
-          isCheck: chess.isCheck(),
-          isCheckmate: chess.isCheckmate(),
-          isCapture: move.isCapture(),
-          isCastle: move.isKingsideCastle() || move.isQueensideCastle(),
-          isPromotion: move.isPromotion(),
-        };
         syncFromChess(record);
 
         if (gameMode === 'online' && activeOnlineGame) {
@@ -1287,6 +1342,28 @@ export default function App() {
       }
 
       const chess = chessRef.current;
+
+      if (variant === 'bomb') {
+        const clean = trimmed.replace(/[+#!?]+$/g, '');
+        const lower = trimmed.toLowerCase();
+        const legal = getBombLegalMoves(chess);
+        const match = legal.find(
+          (m) =>
+            m.san === trimmed ||
+            m.san.replace(/[+#!?]+$/g, '') === clean ||
+            m.lan === lower
+        );
+        if (!match) {
+          playChessSound('illegal', soundEnabled);
+          return false;
+        }
+        return executeMove(
+          match.from,
+          match.to,
+          match.promotion as PromotionPiece | undefined
+        );
+      }
+
       try {
         const move = chess.move(trimmed);
         if (variant === 'racing-kings' && chess.isCheck()) {
@@ -1317,6 +1394,7 @@ export default function App() {
     },
     [
       executeCrazyhouseDrop,
+      executeMove,
       gameMode,
       gameResult,
       humanColor,
@@ -1380,7 +1458,7 @@ export default function App() {
 
   // Trigger Stockfish engine or selected Bot automatically when it is the AI's turn
   useEffect(() => {
-    if (activeGame !== 'chess' || activeView !== 'play') return;
+    if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
     if (gameMode !== 'stockfish') return;
     if (gameResult) return;
     if (isAnalyzing) return;
@@ -1476,6 +1554,7 @@ export default function App() {
     activeCoachLine,
     activeGame,
     activeView,
+    chessPlayPhase,
     coachAutoReply,
     crazyhouseSetup,
     gameMode,
@@ -1496,6 +1575,7 @@ export default function App() {
   const canInteractWithBoard =
     activeGame === 'chess' &&
     activeView === 'play' &&
+    chessPlayPhase === 'playing' &&
     viewIndex === null &&
     !gameResult &&
     !isAnalyzing &&
@@ -1582,7 +1662,7 @@ export default function App() {
   );
 
   const handleStartAnalysis = useCallback(() => {
-    if (moves.length === 0 || isAnalyzing || variant === 'crazyhouse') return;
+    if (moves.length === 0 || isAnalyzing || variant === 'crazyhouse' || variant === 'bomb') return;
     const bookPlies = startFen === INITIAL_FEN ? (openingInfo?.matchedPlies ?? 0) : 0;
     runMatchAnalysis(moves, startFen, bookPlies, currentMatchIdRef.current);
   }, [isAnalyzing, moves, openingInfo?.matchedPlies, runMatchAnalysis, startFen, variant]);
@@ -1661,7 +1741,7 @@ export default function App() {
     setHintArrow(null);
     setHintDrop(null);
 
-    if (variant === 'crazyhouse') {
+    if (variant === 'crazyhouse' || variant === 'bomb') {
       const popCount =
         gameMode === 'two-player'
           ? 1
@@ -1672,7 +1752,10 @@ export default function App() {
               : 0;
       if (popCount <= 0) return;
       const nextMoves = moves.slice(0, moves.length - popCount);
-      chessRef.current = replayCrazyhouseChess(startFen, nextMoves);
+      chessRef.current =
+        variant === 'crazyhouse'
+          ? replayCrazyhouseChess(startFen, nextMoves)
+          : replayBombChess(startFen, nextMoves);
       setMoves(nextMoves);
       syncFromChess(undefined, nextMoves);
       playChessSound('move', soundEnabled);
@@ -1759,7 +1842,8 @@ export default function App() {
       const targetIdx = plyIndex === null ? moves.length - 1 : plyIndex;
       const move = targetIdx >= 0 ? moves[targetIdx] : undefined;
       if (move) {
-        if (move.isCheck) playChessSound('check', soundEnabled);
+        if (variant === 'bomb' && move.isCapture) playChessSound('explosion', soundEnabled);
+        else if (move.isCheck) playChessSound('check', soundEnabled);
         else if (move.isCastle) playChessSound('castle', soundEnabled);
         else if (move.isCapture) playChessSound('capture', soundEnabled);
         else playChessSound('move', soundEnabled);
@@ -1767,7 +1851,7 @@ export default function App() {
         playChessSound('select', soundEnabled);
       }
     },
-    [moves, soundEnabled]
+    [moves, soundEnabled, variant]
   );
 
   const handleSelectCoachLine = useCallback(
@@ -1788,7 +1872,7 @@ export default function App() {
 
   const handleRetryFromAnalysisPly = useCallback(
     (plyIndex: number) => {
-      if (variant === 'crazyhouse') return;
+      if (variant === 'crazyhouse' || variant === 'bomb') return;
       engineAbortRef.current?.abort();
       analysisAbortRef.current?.abort();
       hintAbortRef.current?.abort();
@@ -1885,21 +1969,23 @@ export default function App() {
       const replay =
         loadedVariant === 'crazyhouse'
           ? replayCrazyhouseChess(match.startFen || INITIAL_FEN, match.moves)
-          : (() => {
-              const r = new Chess(match.startFen || INITIAL_FEN);
-              for (const m of match.moves) {
-                try {
-                  r.move(m.lan);
-                } catch {
+          : loadedVariant === 'bomb'
+            ? replayBombChess(match.startFen || INITIAL_FEN, match.moves)
+            : (() => {
+                const r = new Chess(match.startFen || INITIAL_FEN);
+                for (const m of match.moves) {
                   try {
-                    r.move(m.san);
+                    r.move(m.lan);
                   } catch {
-                    break;
+                    try {
+                      r.move(m.san);
+                    } catch {
+                      break;
+                    }
                   }
                 }
-              }
-              return r;
-            })();
+                return r;
+              })();
 
       currentMatchIdRef.current = match.id;
       isLoadedArchiveRef.current = true;
@@ -1913,20 +1999,22 @@ export default function App() {
       setCrazyhouseSetup(loadedSetup);
       setStartFen(match.startFen || INITIAL_FEN);
       setVariantNote(
-        loadedVariant === 'crazyhouse'
-          ? 'Saved Crazyhouse Match'
-          : loadedVariant === 'shuffle960'
-            ? 'Saved 960 Match'
-            : loadedVariant !== 'standard'
-              ? 'Saved Variant Match'
-              : null
+        loadedVariant === 'bomb'
+          ? 'Saved Bomb Chess Match'
+          : loadedVariant === 'crazyhouse'
+            ? 'Saved Crazyhouse Match'
+            : loadedVariant === 'shuffle960'
+              ? 'Saved 960 Match'
+              : loadedVariant !== 'standard'
+                ? 'Saved Variant Match'
+                : null
       );
       setHumanColor(match.humanColor);
       setFlipped(match.humanColor === 'b');
       setFen(replay.fen());
       setMoves(match.moves);
       setTurn(replay.turn());
-      setIsCheck(replay.isCheck());
+      setIsCheck(safeIsCheck(replay));
       setGameResult({
         winner: match.winner,
         reason: match.reason,
@@ -1949,9 +2037,19 @@ export default function App() {
       setAnalysisError(null);
       setAnalysisProgress({ completed: 0, total: 0 });
       setActiveView('play');
-      setSidebarTab(autoAnalyze && loadedVariant !== 'crazyhouse' ? 'analysis' : 'moves');
+      setChessPlayPhase('playing');
+      setSidebarTab(
+        autoAnalyze && loadedVariant !== 'crazyhouse' && loadedVariant !== 'bomb'
+          ? 'analysis'
+          : 'moves'
+      );
 
-      if (autoAnalyze && loadedVariant !== 'crazyhouse' && match.moves.length > 0) {
+      if (
+        autoAnalyze &&
+        loadedVariant !== 'crazyhouse' &&
+        loadedVariant !== 'bomb' &&
+        match.moves.length > 0
+      ) {
         const opening = match.startFen === INITIAL_FEN ? detectOpening(match.moves) : null;
         runMatchAnalysis(
           match.moves,
@@ -2006,6 +2104,7 @@ export default function App() {
         setIsAnalyzing(false);
         setAnalysisError(null);
         setActiveView('play');
+        setChessPlayPhase('playing');
         setSidebarTab('moves');
         return null;
       } catch {
@@ -2082,6 +2181,7 @@ export default function App() {
         setIsAnalyzing(false);
         setAnalysisError(null);
         setActiveView('play');
+        setChessPlayPhase('playing');
         setSidebarTab(mode === 'analyze' && hasMoves ? 'analysis' : 'moves');
 
         if (mode === 'analyze' && hasMoves) {
@@ -2178,7 +2278,7 @@ export default function App() {
     !(gameMode === 'stockfish' && humanColor === 'b' && moves.length === 1);
 
   const pgnString = useMemo(() => {
-    if (variant === 'crazyhouse') {
+    if (variant === 'crazyhouse' || variant === 'bomb') {
       const pairs: string[] = [];
       for (let i = 0; i < moves.length; i += 2) {
         const moveNum = Math.floor(i / 2) + 1;
@@ -2186,9 +2286,14 @@ export default function App() {
         const bSan = moves[i + 1]?.san;
         pairs.push(bSan ? `${moveNum}. ${wSan} ${bSan}` : `${moveNum}. ${wSan}`);
       }
-      return `[Variant "Crazyhouse"]\n${pairs.join(' ')}`;
+      const tag = variant === 'bomb' ? 'Atomic' : 'Crazyhouse';
+      return `[Variant "${tag}"]\n${pairs.join(' ')}`;
     }
-    return chessRef.current.pgn();
+    try {
+      return chessRef.current.pgn();
+    } catch {
+      return '';
+    }
   }, [fen, moves, variant]);
 
   const displayMoves = useMemo(() => {
@@ -2381,10 +2486,21 @@ export default function App() {
     setActiveGame('hub');
   }, []);
 
-  const handleSelectChess = useCallback((chessView?: AppView) => {
-    setActiveGame('chess');
-    if (chessView) setActiveView(chessView);
-  }, []);
+  const handleSelectChess = useCallback(
+    (chessView?: AppView) => {
+      setActiveGame('chess');
+      const targetView = chessView ?? 'play';
+      setActiveView(targetView);
+      if (targetView === 'play') {
+        if (moves.length === 0 && !activeOnlineGame && !pendingInviteGame) {
+          setChessPlayPhase('setup');
+        } else {
+          setChessPlayPhase('playing');
+        }
+      }
+    },
+    [activeOnlineGame, moves.length, pendingInviteGame]
+  );
 
   const handleSelectSki = useCallback((mapId?: SkiMapId) => {
     engineAbortRef.current?.abort();
@@ -2479,12 +2595,14 @@ export default function App() {
     },
   ];
 
+  const desktopGameNavItems = gameNavItems.filter((item) => item.id !== 'hub');
+
   return (
-    <div className="min-h-screen flex flex-col bg-stone-100 dark:bg-stone-950 text-stone-900 dark:text-stone-100 transition-colors">
+    <div className="min-h-screen flex flex-col bg-[#F7F6F2] dark:bg-[#0E0E0D] text-stone-900 dark:text-stone-100 transition-colors">
       {/* 3-Zone Top Navigation Bar */}
-      <header className="border-b border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900">
-        <div className="mx-auto flex h-14 max-w-[1200px] items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6">
-          {/* Zone 1: Brand Identity */}
+      <header className="border-b border-stone-200/80 dark:border-stone-800/80 bg-white/95 dark:bg-[#161614]/95">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-8 px-4 sm:px-6">
+          {/* Zone 1: Single-Line Brand Wordmark */}
           <button
             type="button"
             onClick={handleSelectHub}
@@ -2514,80 +2632,61 @@ export default function App() {
             </span>
           </button>
 
-          {/* Zone 2: Desktop Multi-Game Navigation */}
-          <nav aria-label="Games navigation" className="hidden md:flex items-center gap-2 h-full">
-            {gameNavItems.map((item) => {
+          {/* Zone 2: 5 Concise Single-Line Navigation Links */}
+          <nav aria-label="Games navigation" className="hidden md:flex items-center gap-7 h-full">
+            {desktopGameNavItems.map((item) => {
               const active = activeGame === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
                   onClick={item.onClick}
-                  className={`inline-flex h-full items-center gap-1.5 px-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                  className={`inline-flex h-full items-center border-b-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'border-emerald-700 dark:border-emerald-400 text-emerald-800 dark:text-emerald-300'
-                      : 'border-transparent text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                      ? 'border-emerald-700 dark:border-emerald-400 text-stone-900 dark:text-stone-100 font-semibold'
+                      : 'border-transparent text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
                   }`}
                 >
-                  {item.icon}
-                  <span>{item.label}</span>
+                  {item.label}
                 </button>
               );
             })}
           </nav>
 
-          {/* Zone 3: Utility Controls & Primary Contextual CTA */}
-          <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton />
-
-            <button
-              type="button"
-              onClick={() => setSoundEnabled((s) => !s)}
-              aria-label={soundEnabled ? 'Mute game sounds' : 'Enable game sounds'}
-              title={soundEnabled ? 'Sound On' : 'Sound Off'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-700 transition-colors shrink-0"
-            >
-              {soundEnabled ? (
-                <Volume2 className="w-4 h-4" />
-              ) : (
-                <VolumeX className="w-4 h-4 text-stone-400" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDarkMode((d) => !d)}
-              aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-              title={darkMode ? 'Light theme' : 'Dark theme'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-700 transition-colors shrink-0"
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              aria-label="Open Settings"
-              title="Settings"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-700 transition-colors shrink-0"
-            >
-              <Settings className="w-4 h-4" />
-            </button>
-
+          {/* Zone 3: 1 Primary Contextual Action */}
+          <div className="flex items-center shrink-0">
             {activeGame === 'chess' ? (
-              <button
-                type="button"
-                onClick={() => startNewGame()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0"
-              >
-                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>New Game</span>
-              </button>
+              activeView === 'play' && chessPlayPhase === 'setup' ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    moves.length > 0 && !gameResult
+                      ? setChessPlayPhase('playing')
+                      : startNewGame()
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Swords className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{moves.length > 0 && !gameResult ? 'Resume Board' : 'Quick Start'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveView('play');
+                    setChessPlayPhase('setup');
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>New Match</span>
+                </button>
+              )
             ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
               >
                 <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>All Games</span>
@@ -2595,20 +2694,20 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => handleSelectSki('the-yard')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0"
+                onClick={handleSelectDrift}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
               >
-                <Mountain className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Drop In Ski</span>
+                <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Race Apex GT</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Mobile Multi-Game Strip */}
+        {/* Compact Single-Row Mobile Game Strip */}
         <nav
           aria-label="Mobile games navigation"
-          className="md:hidden border-t border-stone-200/80 dark:border-stone-800/80 grid grid-cols-3 sm:grid-cols-6 bg-stone-50/70 dark:bg-stone-900"
+          className="md:hidden border-t border-stone-200/80 dark:border-stone-800/80 flex items-center gap-1 overflow-x-auto px-3 bg-stone-50/80 dark:bg-stone-900/70"
         >
           {gameNavItems.map((item) => {
             const active = activeGame === item.id;
@@ -2617,9 +2716,9 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={item.onClick}
-                className={`inline-flex items-center justify-center gap-1.5 py-2 text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                   active
-                    ? 'border-emerald-700 dark:border-emerald-400 text-emerald-800 dark:text-emerald-300 bg-white dark:bg-stone-900'
+                    ? 'border-emerald-700 dark:border-emerald-400 text-emerald-800 dark:text-emerald-300'
                     : 'border-transparent text-stone-600 dark:text-stone-400'
                 }`}
               >
@@ -2646,7 +2745,7 @@ export default function App() {
                     key={item.id}
                     type="button"
                     onClick={() => setActiveView(item.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                       active
                         ? 'border-emerald-700 dark:border-emerald-400 text-emerald-800 dark:text-emerald-300'
                         : 'border-transparent text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
@@ -2667,15 +2766,46 @@ export default function App() {
             <div className="flex items-center gap-2 shrink-0 py-1">
               <div
                 title={`Peak Elo: ${chessElo.peakRating} · ${chessElo.wins}W-${chessElo.draws}D-${chessElo.losses}L`}
-                className="hidden sm:flex items-center gap-2 font-mono text-xs tabular-nums"
+                className="hidden sm:flex items-center gap-1.5 font-mono text-xs tabular-nums mr-1"
               >
-                <span className="text-[11px] font-sans text-stone-500 dark:text-stone-400">
+                <span className="font-sans text-stone-500 dark:text-stone-400">
                   {getChessRankTitle(chessElo.rating)}
                 </span>
-                <span className="rounded-md border border-emerald-700/25 dark:border-emerald-500/30 bg-emerald-50/80 dark:bg-emerald-950/50 px-2 py-0.5 font-bold text-emerald-800 dark:text-emerald-300">
+                <span aria-hidden="true" className="text-stone-400">·</span>
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                   {chessElo.rating} Elo
                 </span>
               </div>
+
+              <button
+                type="button"
+                onClick={() => setSoundEnabled((s) => !s)}
+                aria-label={soundEnabled ? 'Mute game sounds' : 'Enable game sounds'}
+                title={soundEnabled ? 'Sound On' : 'Sound Off'}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+              >
+                {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5 text-stone-400" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDarkMode((d) => !d)}
+                aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={darkMode ? 'Light theme' : 'Dark theme'}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+              >
+                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="Open Settings"
+                title="Settings"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
 
               <button
                 type="button"
@@ -2705,7 +2835,7 @@ export default function App() {
         className={`mx-auto w-full max-w-[1200px] flex-1 ${
           activeGame === 'ski' || activeGame === 'heist' || activeGame === 'drift'
             ? 'px-2 py-2 sm:px-6 sm:py-6'
-            : 'px-4 py-4 sm:px-6 sm:py-6'
+            : 'px-4 py-6 sm:px-6 sm:py-8'
         }`}
       >
         {activeGame === 'hub' && (
@@ -2715,6 +2845,11 @@ export default function App() {
             onSelectPool={handleSelectPool}
             onSelectHeist={handleSelectHeist}
             onSelectDrift={handleSelectDrift}
+            darkMode={darkMode}
+            onToggleDarkMode={() => setDarkMode((d) => !d)}
+            soundEnabled={soundEnabled}
+            onToggleSound={() => setSoundEnabled((s) => !s)}
+            onOpenSettings={() => setSettingsOpen(true)}
           />
         )}
 
@@ -2779,7 +2914,7 @@ export default function App() {
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {activeView === 'play' && (
+                  {activeView === 'play' && chessPlayPhase === 'playing' && (
                     <>
                       <button
                         type="button"
@@ -2791,11 +2926,11 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => startNewGame()}
+                        onClick={() => setChessPlayPhase('setup')}
                         className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 whitespace-nowrap"
                       >
-                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>New Game</span>
+                        <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>New Match</span>
                       </button>
                     </>
                   )}
@@ -2812,8 +2947,128 @@ export default function App() {
             )}
 
             <div className={isChessFullscreen ? 'mx-auto max-w-[1200px]' : ''}>
-        {activeView === 'play' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start">
+        {activeView === 'play' && chessPlayPhase === 'setup' && (
+          <ChessStartScreen
+            hasInProgressGame={moves.length > 0 && !gameResult}
+            inProgressMovesCount={moves.length}
+            inProgressSummary={
+              GAME_VARIANTS.find((v) => v.id === variant)?.shortLabel ?? variant
+            }
+            onResumeInProgress={() => setChessPlayPhase('playing')}
+            chessElo={chessElo}
+            defeatedLevels={defeatedLevels}
+            defeatedBots={defeatedBots}
+            gameMode={gameMode}
+            opponentKind={opponentKind}
+            stockfishLevel={stockfishLevel}
+            selectedBotId={selectedBotId}
+            variant={variant}
+            crazyhouseSetup={crazyhouseSetup}
+            sideChoice={sideChoice}
+            timeControlId={timeControlId}
+            autoFlipTwoPlayer={autoFlipTwoPlayer}
+            boardTheme={boardTheme}
+            pieceSet={pieceSet}
+            arcadeState={arcadeState}
+            boardUnlockNotice={boardUnlockNotice}
+            onSelectOpponentMode={(choice: SetupOpponentChoice) => {
+              if (choice === 'online') {
+                setGameMode('online');
+              } else if (choice === 'two-player') {
+                setGameMode('two-player');
+              } else if (choice === 'bot') {
+                setGameMode('stockfish');
+                setOpponentKind('bot');
+              } else {
+                setGameMode('stockfish');
+                setOpponentKind('stockfish');
+              }
+            }}
+            onSelectStockfishLevel={(lvl) => {
+              setGameMode('stockfish');
+              setOpponentKind('stockfish');
+              setStockfishLevel(lvl);
+            }}
+            onSelectBotId={(botId) => {
+              setGameMode('stockfish');
+              setOpponentKind('bot');
+              setSelectedBotId(botId);
+            }}
+            onSelectVariant={(nextVar) => setVariant(nextVar)}
+            onSelectCrazyhouseSetup={(nextSetup) => setCrazyhouseSetup(nextSetup)}
+            onSelectSide={(nextSide) => setSideChoice(nextSide)}
+            onSelectTimeControl={(nextTc) => setTimeControlId(nextTc)}
+            onToggleAutoFlipTwoPlayer={() => setAutoFlipTwoPlayer((v) => !v)}
+            onSelectBoardTheme={(nextTheme) => {
+              const unlocked = isItemUnlocked(arcadeState, 'chess-board', nextTheme);
+              if (unlocked) {
+                setBoardTheme(nextTheme);
+                setBoardUnlockNotice(null);
+                return;
+              }
+              const unlockDef = ARCADE_UNLOCKABLES.find(
+                (u) => u.category === 'chess-board' && u.targetId === nextTheme
+              );
+              if (unlockDef) {
+                const res = unlockArcadeItem(unlockDef.id);
+                setArcadeState(res.state);
+                if (res.ok) {
+                  setBoardTheme(nextTheme);
+                  setBoardUnlockNotice(`Unlocked ${unlockDef.name}!`);
+                } else if (res.error) {
+                  setBoardUnlockNotice(`${unlockDef.name}: ${res.error}`);
+                }
+              }
+            }}
+            onSelectPieceSet={(nextSet) => setPieceSet(nextSet)}
+            onStartMatch={() => {
+              setSidebarTab('moves');
+              startNewGame();
+            }}
+            authReady={authReady}
+            firebaseUser={firebaseUser}
+            onlineNickname={onlineNickname}
+            onSaveNickname={async (name) => {
+              if (!firebaseUser) return;
+              const saved = await saveUserNickname(firebaseUser, name);
+              setOnlineNickname(saved);
+            }}
+            onSignInGoogle={async () => {
+              try {
+                const u = await signInWithGoogle();
+                setFirebaseUser(u);
+              } catch (err) {
+                setOnlineError(err instanceof Error ? err.message : 'Google sign-in failed');
+              }
+            }}
+            onSignInGuest={handleSignInGuest}
+            onSignOut={async () => {
+              await signOutFirebase();
+              setFirebaseUser(null);
+              setActiveOnlineGame(null);
+            }}
+            activeOnlineGame={activeOnlineGame}
+            pendingInviteGame={pendingInviteGame}
+            openLobbyGames={openLobbyGames}
+            myOnlineGames={myOnlineGames}
+            rematchRoom={rematchRoom}
+            onlineBusy={onlineBusy}
+            onlineError={onlineError}
+            onClearOnlineError={() => setOnlineError(null)}
+            onCreateOnlineChallenge={handleCreateOnlineChallenge}
+            onJoinOnlineByCode={handleJoinOnlineByCode}
+            onAcceptOnlineChallenge={handleAcceptOnlineChallenge}
+            onCancelOnlineChallenge={handleCancelOnlineChallenge}
+            onOpenExistingOnlineGame={handleOpenExistingOnlineGame}
+            onLeaveActiveOnlineRoom={handleLeaveActiveOnlineRoom}
+            onRequestOnlineRematch={handleRequestOnlineRematch}
+            onAcceptOnlineDraw={handleAcceptOnlineDraw}
+            onDeclineOnlineDraw={handleDeclineOnlineDraw}
+          />
+        )}
+
+        {activeView === 'play' && chessPlayPhase === 'playing' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start">
             {/* Left Column: Board & Player Bars */}
             <div className="flex flex-col items-center">
               <div
@@ -3184,6 +3439,7 @@ export default function App() {
                     className={`grid gap-2 ${
                       moves.length > 0 &&
                       variant !== 'crazyhouse' &&
+                      variant !== 'bomb' &&
                       !analysisResult &&
                       !isAnalyzing
                         ? 'grid-cols-2'
@@ -3192,6 +3448,7 @@ export default function App() {
                   >
                     {moves.length > 0 &&
                       variant !== 'crazyhouse' &&
+                      variant !== 'bomb' &&
                       !analysisResult &&
                       !isAnalyzing && (
                         <button
@@ -3213,6 +3470,44 @@ export default function App() {
                   </div>
                 </section>
               )}
+
+              {/* Compact Match Context Strip */}
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-3.5 py-2.5 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    {GAME_VARIANTS.find((v) => v.id === variant)?.label ?? variant}
+                  </div>
+                  <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                    {gameMode === 'two-player'
+                      ? 'Pass & Play'
+                      : gameMode === 'online'
+                        ? 'Online 1v1'
+                        : opponentKind === 'bot'
+                          ? currentBot.name
+                          : `Stockfish ${currentLevelConfig.name}`}{' '}
+                    · {currentTimeControl.shortLabel}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setChessPlayPhase('setup')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-2.5 py-1.5 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors whitespace-nowrap"
+                  >
+                    <Sliders className="w-3 h-3" aria-hidden="true" />
+                    <span>Setup</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startNewGame()}
+                    title="Restart current match"
+                    aria-label="Restart current match"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
 
               {/* Quick Actions Bar */}
               <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2 space-y-1.5">
@@ -3294,8 +3589,8 @@ export default function App() {
                 )}
               </div>
 
-              {/* 4-Tab Studio Switcher */}
-              <div className="grid grid-cols-4 gap-1 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-1">
+              {/* Clean 3-Tab Studio Switcher */}
+              <div className="grid grid-cols-3 gap-1 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-1">
                 {(
                   [
                     {
@@ -3306,7 +3601,6 @@ export default function App() {
                       id: 'coach',
                       label: activeCoachLine ? 'Coach •' : 'Coach',
                     },
-                    { id: 'setup', label: 'Setup' },
                     {
                       id: 'analysis',
                       label: isAnalyzing
@@ -3332,7 +3626,7 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Tab 1b: Opening Explorer & Coach */}
+              {/* Opening Explorer & Coach */}
               {sidebarTab === 'coach' && (
                 <OpeningCoachPanel
                   activeLineId={activeCoachLineId}
@@ -3386,7 +3680,7 @@ export default function App() {
                 />
               )}
 
-              {/* Tab 1: Moves & SAN Entry */}
+              {/* Moves & SAN Entry */}
               {sidebarTab === 'moves' && (
                 <div className="space-y-3">
                   <MoveHistoryPanel
@@ -3402,6 +3696,7 @@ export default function App() {
 
                   {moves.length > 0 &&
                     variant !== 'crazyhouse' &&
+                    variant !== 'bomb' &&
                     !analysisResult &&
                     !isAnalyzing && (
                       <button
@@ -3416,518 +3711,7 @@ export default function App() {
                 </div>
               )}
 
-              {/* Tab 2: Game Setup, Variants & Appearance */}
-              {sidebarTab === 'setup' && (
-                <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-4">
-                  {/* Game Mode */}
-                  <div>
-                    <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2">
-                      Game Mode
-                    </label>
-                    <div className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (gameMode !== 'stockfish') {
-                            startNewGame({ mode: 'stockfish' });
-                          }
-                        }}
-                        className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                          gameMode === 'stockfish'
-                            ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                            : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                        }`}
-                      >
-                        <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>vs Engine</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (gameMode !== 'two-player') {
-                            startNewGame({ mode: 'two-player' });
-                          }
-                        }}
-                        className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                          gameMode === 'two-player'
-                            ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                            : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                        }`}
-                      >
-                        <Users className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>2 Players</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setGameMode('online');
-                          setActiveGame('chess');
-                          setActiveView('play');
-                          setSidebarTab('setup');
-                        }}
-                        className={`flex items-center justify-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                          gameMode === 'online'
-                            ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                            : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                        }`}
-                      >
-                        <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Online</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Variant Selection */}
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                        Chess Variant
-                      </span>
-                      <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 truncate max-w-[180px]">
-                        {GAME_VARIANTS.find((v) => v.id === variant)?.label}
-                      </span>
-                    </div>
-
-                    {(
-                      [
-                        { key: 'rules', label: 'Rules & Twists', cols: 'grid-cols-3' },
-                        { key: 'setups', label: 'Custom Armies & 960', cols: 'grid-cols-3' },
-                        { key: 'odds', label: 'Material Odds', cols: 'grid-cols-4' },
-                      ] as const
-                    ).map((group) => (
-                      <div key={group.key} className="space-y-1">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400 dark:text-stone-500">
-                          {group.label}
-                        </div>
-                        <div className={`grid ${group.cols} gap-1`}>
-                          {GAME_VARIANTS.filter((v) => v.category === group.key).map((v) => {
-                            const active = variant === v.id;
-                            return (
-                              <button
-                                key={v.id}
-                                type="button"
-                                title={v.description}
-                                onClick={() => startNewGame({ variant: v.id })}
-                                className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap truncate ${
-                                  active
-                                    ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
-                                    : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                                }`}
-                              >
-                                {v.shortLabel}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-
-                    <div className="rounded-lg border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 px-2.5 py-2 text-[11px] text-stone-600 dark:text-stone-300 leading-relaxed space-y-2">
-                      <div>
-                        {GAME_VARIANTS.find((v) => v.id === variant)?.description}
-                        {(variant === 'shuffle960' ||
-                          variant === 'double-960' ||
-                          (variant === 'crazyhouse' && crazyhouseSetup === '960')) && (
-                          <span className="block mt-0.5 text-[10px] text-stone-400 dark:text-stone-500">
-                            Castling is active when a side’s King begins on the e-file.
-                          </span>
-                        )}
-                      </div>
-
-                      {variant === 'crazyhouse' && (
-                        <div className="pt-1.5 border-t border-stone-200/70 dark:border-stone-700/70 space-y-1.5">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
-                            Crazyhouse Setup
-                          </div>
-                          <div className="grid grid-cols-3 gap-1">
-                            {(
-                              [
-                                { id: 'classic', label: 'Classic' },
-                                { id: '960', label: '960 Setup' },
-                                { id: 'starter', label: '+B·N·P Drop' },
-                              ] as { id: CrazyhouseSetupMode; label: string }[]
-                            ).map((modeOpt) => {
-                              const active = crazyhouseSetup === modeOpt.id;
-                              return (
-                                <button
-                                  key={modeOpt.id}
-                                  type="button"
-                                  onClick={() =>
-                                    startNewGame({
-                                      variant: 'crazyhouse',
-                                      crazyhouseSetup: modeOpt.id,
-                                    })
-                                  }
-                                  className={`rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors whitespace-nowrap ${
-                                    active
-                                      ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-600 text-white'
-                                      : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700'
-                                  }`}
-                                >
-                                  {modeOpt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Engine / Bots / Side */}
-                  {gameMode === 'stockfish' ? (
-                    <>
-                      <div>
-                        <div className="grid grid-cols-2 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-1 mb-3">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (opponentKind !== 'stockfish') {
-                                startNewGame({ opponentKind: 'stockfish' });
-                              }
-                            }}
-                            className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                              opponentKind === 'stockfish'
-                                ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                            }`}
-                          >
-                            <Cpu className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Stockfish (10)</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (opponentKind !== 'bot') {
-                                startNewGame({ opponentKind: 'bot' });
-                              }
-                            }}
-                            className={`flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                              opponentKind === 'bot'
-                                ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                                : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                            }`}
-                          >
-                            <Bot className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>Chess Bots ({BOT_PROFILES.length})</span>
-                          </button>
-                        </div>
-
-                        {opponentKind === 'stockfish' ? (
-                          <>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                                Stockfish Level
-                              </span>
-                              <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                                {currentLevelConfig.name} ({currentLevelConfig.eloLabel})
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-5 gap-1">
-                              {STOCKFISH_LEVELS.map((lvl) => {
-                                const active = stockfishLevel === lvl.level;
-                                return (
-                                  <button
-                                    key={lvl.level}
-                                    type="button"
-                                    title={`${lvl.level}. ${lvl.name} (${lvl.eloLabel})`}
-                                    onClick={() => setStockfishLevel(lvl.level)}
-                                    className={`flex flex-col items-center justify-center rounded-lg border px-1 py-1.5 text-center transition-colors ${
-                                      active
-                                        ? 'border-emerald-700 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
-                                        : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                                    }`}
-                                  >
-                                    <span className="text-xs font-semibold leading-tight tabular-nums">
-                                      {lvl.level}
-                                    </span>
-                                    <span className="font-mono text-[10px] opacity-75 mt-0.5 tabular-nums">
-                                      {lvl.eloLabel}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                                Select Opponent ({defeatedBots.length}/{BOT_PROFILES.length} Beat)
-                              </span>
-                              <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums">
-                                {currentBot.name} ({currentBot.eloLabel})
-                              </span>
-                            </div>
-                            <div className="grid grid-cols-5 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-0.5 mb-2">
-                              {(
-                                [
-                                  { id: 'all', label: 'All' },
-                                  { id: 'Casual', label: 'Casual' },
-                                  { id: 'Club', label: 'Club' },
-                                  { id: 'Master', label: 'Master' },
-                                  { id: 'Grandmaster', label: 'GM' },
-                                ] as { id: 'all' | BotTier; label: string }[]
-                              ).map((t) => (
-                                <button
-                                  key={t.id}
-                                  type="button"
-                                  onClick={() => setBotTierFilter(t.id)}
-                                  className={`rounded-md py-1 text-[10px] font-semibold transition-colors whitespace-nowrap ${
-                                    botTierFilter === t.id
-                                      ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                                  }`}
-                                >
-                                  {t.label}
-                                </button>
-                              ))}
-                            </div>
-                            <div className="grid grid-cols-2 gap-1.5 max-h-[268px] overflow-y-auto pr-1">
-                              {BOT_PROFILES.filter(
-                                (bot) => botTierFilter === 'all' || bot.tier === botTierFilter
-                              ).map((bot) => {
-                                const active = selectedBotId === bot.id;
-                                const beaten = defeatedBots.includes(bot.id);
-                                return (
-                                  <button
-                                    key={bot.id}
-                                    type="button"
-                                    onClick={() => {
-                                      if (selectedBotId !== bot.id) {
-                                        startNewGame({ opponentKind: 'bot', botId: bot.id });
-                                      }
-                                    }}
-                                    className={`flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors ${
-                                      active
-                                        ? 'border-emerald-700 bg-emerald-50/70 dark:border-emerald-500 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
-                                        : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                                    }`}
-                                  >
-                                    <div className="flex items-center justify-between gap-1 w-full">
-                                      <span className="inline-flex items-center gap-1 min-w-0 text-[11px] font-semibold leading-tight">
-                                        <span className="truncate">{bot.name}</span>
-                                        {beaten && (
-                                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                        )}
-                                      </span>
-                                      <span className="font-mono text-[10px] opacity-80 shrink-0 tabular-nums">
-                                        {bot.eloLabel}
-                                      </span>
-                                    </div>
-                                    <span className="text-[10px] opacity-70 mt-0.5 truncate w-full">
-                                      {bot.tagline}
-                                    </span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </>
-                        )}
-                      </div>
-
-                      <div>
-                        <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2">
-                          Play As
-                        </span>
-                        <div className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 dark:bg-stone-800 p-1">
-                          {(
-                            [
-                              { id: 'w', label: 'White' },
-                              { id: 'random', label: 'Random' },
-                              { id: 'b', label: 'Black' },
-                            ] as { id: SideChoice; label: string }[]
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => startNewGame({ side: opt.id })}
-                              className={`rounded-md py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                                sideChoice === opt.id
-                                  ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                                  : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="flex items-center justify-between rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 px-3 py-2.5">
-                      <div>
-                        <div className="text-xs font-semibold text-stone-800 dark:text-stone-200">
-                          Auto-Flip Board
-                        </div>
-                        <div className="text-[11px] text-stone-500 dark:text-stone-400">
-                          Rotate perspective after each move
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={autoFlipTwoPlayer}
-                        onClick={() => {
-                          const next = !autoFlipTwoPlayer;
-                          setAutoFlipTwoPlayer(next);
-                          if (next) setFlipped(turn === 'b');
-                        }}
-                        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                          autoFlipTwoPlayer
-                            ? 'bg-emerald-700'
-                            : 'bg-stone-300 dark:bg-stone-600'
-                        }`}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                            autoFlipTwoPlayer ? 'translate-x-4' : 'translate-x-0'
-                          }`}
-                        />
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Move Timer */}
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                        Move Timer
-                      </span>
-                      <span className="font-mono text-xs text-stone-500 dark:text-stone-400">
-                        {currentTimeControl.label}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-4 gap-1">
-                      {TIME_CONTROLS.map((tc) => (
-                        <button
-                          key={tc.id}
-                          type="button"
-                          onClick={() => startNewGame({ timeControl: tc.id })}
-                          className={`rounded-md border px-1.5 py-1.5 font-mono text-[11px] font-medium transition-colors whitespace-nowrap ${
-                            timeControlId === tc.id
-                              ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
-                              : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                          }`}
-                        >
-                          {tc.shortLabel}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Board Theme & Piece Set */}
-                  <div className="space-y-2.5 pt-1 border-t border-stone-200/80 dark:border-stone-800/80">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                          Board Style
-                        </span>
-                        <span className="font-mono text-[10px] text-stone-500 dark:text-stone-400 tabular-nums">
-                          {arcadeState.xp} XP
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {(
-                          [
-                            { id: 'tournament', label: 'Green', light: '#EEEED2', dark: '#769656' },
-                            { id: 'walnut', label: 'Walnut', light: '#F0D9B5', dark: '#B58863' },
-                            { id: 'slate', label: 'Slate', light: '#E6E9EE', dark: '#6B7D92' },
-                            { id: 'midnight', label: 'Midnight', light: '#CBD5E1', dark: '#1E293B' },
-                            { id: 'royal', label: 'Royal', light: '#F5EED6', dark: '#1B5E3F' },
-                          ] as const
-                        ).map((item) => {
-                          const unlocked = isItemUnlocked(arcadeState, 'chess-board', item.id);
-                          const unlockDef = ARCADE_UNLOCKABLES.find(
-                            (u) => u.category === 'chess-board' && u.targetId === item.id
-                          );
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                if (unlocked) {
-                                  setBoardTheme(item.id);
-                                  setBoardUnlockNotice(null);
-                                  return;
-                                }
-                                if (unlockDef) {
-                                  const res = unlockArcadeItem(unlockDef.id);
-                                  setArcadeState(res.state);
-                                  if (res.ok) {
-                                    setBoardTheme(item.id);
-                                    setBoardUnlockNotice(`Unlocked ${item.label} board!`);
-                                  } else if (res.error) {
-                                    setBoardUnlockNotice(`${item.label}: ${res.error}`);
-                                  }
-                                }
-                              }}
-                              aria-label={`${item.label} board theme`}
-                              className={`flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors ${
-                                boardTheme === item.id
-                                  ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-stone-900 dark:text-stone-100'
-                                  : unlocked
-                                  ? 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800'
-                                  : 'border-stone-200 dark:border-stone-800 text-stone-400 dark:text-stone-500 hover:bg-stone-50 dark:hover:bg-stone-800'
-                              }`}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="inline-block h-3 w-3 rounded-xs border border-stone-400/50"
-                                style={{
-                                  background: `linear-gradient(135deg, ${item.light} 50%, ${item.dark} 50%)`,
-                                }}
-                              />
-                              <span>{item.label}</span>
-                              {!unlocked && unlockDef && (
-                                <span className="inline-flex items-center gap-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400 tabular-nums">
-                                  <Lock className="w-2.5 h-2.5" aria-hidden="true" />
-                                  {unlockDef.costXp}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {boardUnlockNotice && (
-                        <p className="text-[11px] font-medium text-amber-700 dark:text-amber-400">
-                          {boardUnlockNotice}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
-                        Piece Set
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        {(
-                          [
-                            { id: 'classic', label: 'Classic' },
-                            { id: 'neo', label: 'Neo' },
-                            { id: 'pixel', label: 'Pixel' },
-                          ] as { id: PieceSet; label: string }[]
-                        ).map((setOpt) => (
-                          <button
-                            key={setOpt.id}
-                            type="button"
-                            onClick={() => setPieceSet(setOpt.id)}
-                            className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                              pieceSet === setOpt.id
-                                ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/40 text-stone-900 dark:text-stone-100'
-                                : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800'
-                            }`}
-                          >
-                            {setOpt.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                </section>
-              )}
-
-              {/* Tab 3: Stockfish Match Analysis */}
+              {/* Stockfish Match Analysis */}
               {sidebarTab === 'analysis' && (
                 <MatchAnalysisPanel
                   hasMoves={moves.length > 0}
@@ -3941,7 +3725,11 @@ export default function App() {
                   onStartAnalysis={handleStartAnalysis}
                   onCancelAnalysis={handleCancelAnalysis}
                   onSelectPly={handleSelectHistoryPly}
-                  onRetryFromPly={variant !== 'crazyhouse' ? handleRetryFromAnalysisPly : undefined}
+                  onRetryFromPly={
+                    variant !== 'crazyhouse' && variant !== 'bomb'
+                      ? handleRetryFromAnalysisPly
+                      : undefined
+                  }
                 />
               )}
             </aside>
@@ -3982,8 +3770,33 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-stone-200/80 dark:border-stone-800/80 py-3 px-4 text-center text-xs text-stone-500 dark:text-stone-400">
-        Made by Anas Messaoud
+      <footer className="border-t border-stone-200/80 dark:border-stone-800/80 py-5 px-4 sm:px-6 text-xs text-stone-500 dark:text-stone-400">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3">
+          <span>SquareEight Arcade · Made by Anas Messaoud</span>
+          <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setSoundEnabled((s) => !s)}
+              className="hover:text-stone-900 dark:hover:text-stone-200 transition-colors"
+            >
+              Sound: {soundEnabled ? 'On' : 'Off'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setDarkMode((d) => !d)}
+              className="hover:text-stone-900 dark:hover:text-stone-200 transition-colors"
+            >
+              Theme: {darkMode ? 'Dark' : 'Light'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="hover:text-stone-900 dark:hover:text-stone-200 transition-colors"
+            >
+              Preferences
+            </button>
+          </div>
+        </div>
       </footer>
 
       {/* Global Settings Modal */}
@@ -3996,17 +3809,17 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="global-settings-title"
-            className="w-full max-w-md rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 shadow-xl space-y-4 animate-chess-modal"
+            className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] p-6 shadow-xl space-y-5 animate-chess-modal"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2 border-b border-stone-200/80 dark:border-stone-800 pb-3">
+            <div className="flex items-center justify-between gap-2 border-b border-stone-200/80 dark:border-stone-800 pb-3.5">
               <div className="flex items-center gap-2">
                 <Settings className="w-4 h-4 text-emerald-700 dark:text-emerald-400" />
                 <h2
                   id="global-settings-title"
                   className="font-display text-base font-bold text-stone-900 dark:text-stone-100"
                 >
-                  Settings
+                  Preferences
                 </h2>
               </div>
               <button
@@ -4021,21 +3834,19 @@ export default function App() {
 
             <div className="space-y-4 text-xs">
               {/* Cork7 Ski Physics Mode */}
-              <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-stone-900 dark:text-stone-100">
-                      Cork7 Ski Physics
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
-                      {skiLegacyPhysics
-                        ? 'Legacy mode: original arcadey rail carving and fixed slope gravity.'
-                        : 'Pro Alpine: momentum drift carving, real slope pitch, crest airtime & landing pump.'}
-                    </p>
+              <div className="space-y-2.5">
+                <div>
+                  <div className="font-semibold text-stone-900 dark:text-stone-100">
+                    Cork7 Ski Physics
                   </div>
+                  <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                    {skiLegacyPhysics
+                      ? 'Legacy mode: original arcadey rail carving and fixed slope gravity.'
+                      : 'Pro Alpine: momentum drift carving, real slope pitch, crest airtime & landing pump.'}
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-stone-200/70 dark:bg-stone-900 p-1">
+                <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
                   <button
                     type="button"
                     onClick={() => setSkiLegacyPhysics(false)}
@@ -4045,7 +3856,7 @@ export default function App() {
                         : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
                     }`}
                   >
-                    Pro Alpine (Better)
+                    Pro Alpine
                   </button>
                   <button
                     type="button"
@@ -4062,15 +3873,15 @@ export default function App() {
               </div>
 
               {/* Sound & Appearance */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between rounded-lg border border-stone-200 dark:border-stone-800 px-3 py-2.5">
+              <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between py-3">
                   <span className="font-medium text-stone-800 dark:text-stone-200">
                     Game Sound Effects
                   </span>
                   <button
                     type="button"
                     onClick={() => setSoundEnabled((s) => !s)}
-                    className={`rounded-md px-3 py-1 font-semibold transition-colors ${
+                    className={`rounded-lg px-3 py-1.5 font-semibold transition-colors ${
                       soundEnabled
                         ? 'bg-emerald-700 text-white'
                         : 'bg-stone-200 dark:bg-stone-800 text-stone-600 dark:text-stone-400'
@@ -4080,18 +3891,22 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between rounded-lg border border-stone-200 dark:border-stone-800 px-3 py-2.5">
+                <div className="flex items-center justify-between py-3">
                   <span className="font-medium text-stone-800 dark:text-stone-200">
                     Appearance Theme
                   </span>
                   <button
                     type="button"
                     onClick={() => setDarkMode((d) => !d)}
-                    className="rounded-md border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 px-3 py-1 font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors"
+                    className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 px-3 py-1.5 font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors"
                   >
                     {darkMode ? 'Dark' : 'Light'}
                   </button>
                 </div>
+              </div>
+
+              <div className="pt-1">
+                <PWAInstallButton />
               </div>
             </div>
           </div>
