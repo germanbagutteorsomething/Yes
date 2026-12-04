@@ -2728,7 +2728,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         Delegated Moderators
                       </h3>
                       <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                        Primary Owner: <span className="font-mono">{ADMIN_OWNER_EMAIL}</span>. Add additional verified Google UIDs here to edit site controls.
+                        Primary Owners: <span className="font-mono">{ADMIN_OWNER_EMAIL}</span>. Add additional verified Google UIDs here to edit site controls.
                       </p>
                     </div>
 

@@ -8,9 +8,9 @@
 5. **Turn-Enforced Moves**: Only the UID matching `existing().turn` (`whiteUid` or `blackUid`) can submit a move while `status == 'active'`, incrementing `ply` by exactly `1`.
 6. **Terminal State Locking**: Once `status` becomes `'finished'` or `'aborted'`, no further updates are permitted.
 7. **Secure List Queries**: `allow list` on `/chessGames`, `/poolGames`, and `/driftRooms` explicitly checks `resource.data` (`visibility == 'public' && status == 'open'`, participant UID, or zero-DB-read `isEmailAdmin()`).
-8. **Termination & Admin Override**: Verified admins (`email_verified == true` matching owner email or `/admins/{uid}`) can inspect, abort, or delete stale multiplayer rooms across all games, while regular participants cannot alter finished rooms.
+8. **Termination & Admin Override**: Verified admins (`email_verified == true` matching owner emails `anadas.2013marokko@gmail.com` / `ananasdermehr@gmail.com` or `/admins/{uid}`) can inspect, abort, or delete stale multiplayer rooms across all games, while regular participants cannot alter finished rooms.
 9. **Global Config Write Lock**: `/arcadeConfig/global` is readable by signed-in players for live banners/toggles, never listable, and writable strictly by verified admins (`isAdmin()`).
-10. **Admin Roster Integrity**: `/admins/{userId}` can only be listed, created, updated, or deleted by the verified owner email; users cannot self-promote.
+10. **Admin Roster Integrity**: `/admins/{userId}` can only be listed, created, updated, or deleted by the verified owner emails; users cannot self-promote.
 11. **Live Presence Privacy**: `/onlinePresence/{userId}` contains zero PII, can only be written for `request.auth.uid == userId` with `lastSeenAt == request.time`, and can only be listed by verified owner admin (`isEmailAdmin()`).
 12. **Multiplayer Moderation Enforcement**: `/bannedUsers/{userId}` can only be read by its subject UID or verified admins and modified strictly by verified admins; banned players and global `multiplayerFrozen` lockouts are rejected server-side on room creation and join actions across `/chessGames`, `/poolGames`, and `/driftRooms`.
 13. **Targeted Player Alerts**: `/playerAlerts/{alertId}` can only be created/deleted by verified admins (`allow update: if false`), and players can only list/get alerts addressed to `request.auth.uid` or channel-wide `''`.

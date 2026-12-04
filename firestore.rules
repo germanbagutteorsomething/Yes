@@ -27,7 +27,10 @@ service cloud.firestore {
     function isEmailAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'anadas.2013marokko@gmail.com';
+        && (
+          request.auth.token.email == 'anadas.2013marokko@gmail.com'
+          || request.auth.token.email == 'ananasdermehr@gmail.com'
+        );
     }
 
     // Full admin check including /admins/{uid} allowlist (for single-doc get/write/delete)

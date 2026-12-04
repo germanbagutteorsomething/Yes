@@ -116,6 +116,17 @@ export const DIRTY_DOZEN_CASES = [
     expectDenied: true,
   },
   {
+    name: '14b. Spoofed unverified secondary admin email',
+    auth: {
+      uid: 'spoofUid2',
+      token: { email: 'ananasdermehr@gmail.com', email_verified: false },
+    },
+    op: 'update',
+    path: '/arcadeConfig/global',
+    payloadOverride: { bannerEnabled: true },
+    expectDenied: true,
+  },
+  {
     name: '15. Self-promotion in /admins',
     auth: { uid: 'userC', token: { email: 'userC@example.com', email_verified: true } },
     op: 'create',

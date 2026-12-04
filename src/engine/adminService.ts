@@ -40,7 +40,12 @@ import {
 import type { DailyChallengeMetric } from '../types/arcade';
 import { sanitizeNickname } from './onlineChessService';
 
-export const ADMIN_OWNER_EMAIL = 'anadas.2013marokko@gmail.com';
+export const ADMIN_OWNER_EMAILS: string[] = [
+  'anadas.2013marokko@gmail.com',
+  'ananasdermehr@gmail.com',
+];
+
+export const ADMIN_OWNER_EMAIL = ADMIN_OWNER_EMAILS.join(', ');
 
 const VALID_GAME_IDS = new Set<AdminControlledGameId>(
   ADMIN_CONTROLLED_GAMES.map((g) => g.id)
@@ -88,7 +93,8 @@ function toTimestampMs(val: unknown): number {
 
 export function isOwnerAdminUser(user: User | null): boolean {
   if (!user || user.isAnonymous || !user.emailVerified || !user.email) return false;
-  return user.email.toLowerCase() === ADMIN_OWNER_EMAIL;
+  const userEmail = user.email.toLowerCase();
+  return ADMIN_OWNER_EMAILS.some((email) => email.toLowerCase() === userEmail);
 }
 
 export async function checkIsUserAdmin(user: User | null): Promise<{
