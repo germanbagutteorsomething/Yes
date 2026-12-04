@@ -17,12 +17,15 @@ import {
   Lightbulb,
   Loader2,
   Maximize2,
+  Megaphone,
   Minimize2,
   Moon,
   Mountain,
   Puzzle,
+  RefreshCw,
   RotateCcw,
   Settings,
+  Shield,
   Sliders,
   Sun,
   Swords,
@@ -31,6 +34,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { AdminPanelModal } from './components/AdminPanelModal';
 import { ArchiveWorkspace } from './components/ArchiveWorkspace';
 import { ChessBoard } from './components/ChessBoard';
 import { ChessStartScreen, type SetupOpponentChoice } from './components/ChessStartScreen';
@@ -54,12 +58,13 @@ import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach'
 import { detectOpening } from './data/openings';
 import { useFullscreen } from './hooks/useFullscreen';
 import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from './firebase';
+import { checkIsUserAdmin, subscribeToGlobalArcadeConfig } from './engine/adminService';
 import { getBotMove } from './engine/botService';
 import {
   cancelOnlineChallenge,
   createOnlineChallenge,
   decodeMoveRecordToken,
-  fetchOnlineGameById,
+  fetchOnlineGameFromServer,
   finishOnlineGame,
   getDeterministicRematchId,
   joinOnlineChallenge,
@@ -74,6 +79,7 @@ import {
   sanitizeRoomCode,
   type OnlineChessGame,
   type OnlineVisibility,
+  type SnapshotMeta,
 } from './engine/onlineChessService';
 import { stockfishService } from './engine/stockfishService';
 
@@ -107,12 +113,14 @@ import {
   type StoredChessElo,
   type TimeControlId,
 } from './types/chess';
+import { DEFAULT_ARCADE_CONFIG, type ArcadeGlobalConfig } from './types/admin';
 import { ARCADE_UNLOCKABLES } from './types/arcade';
 import type { SkiMapId } from './types/ski';
 import {
   isItemUnlocked,
   loadArcadeState,
   recordDailyProgress,
+  setActiveXpMultiplier,
   unlockArcadeItem,
 } from './utils/arcadeProgress';
 import {
@@ -330,6 +338,18 @@ export default function App() {
   );
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
 
+  // Cross-Site Firestore Admin Panel & Live Global Config
+  const [globalArcadeConfig, setGlobalArcadeConfig] = useState<ArcadeGlobalConfig>(
+    DEFAULT_ARCADE_CONFIG
+  );
+  const [adminStatus, setAdminStatus] = useState<{
+    isAdmin: boolean;
+    isOwner: boolean;
+    role: 'owner' | 'moderator' | null;
+  }>({ isAdmin: false, isOwner: false, role: null });
+  const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
+  const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
+
   // Game configuration
   const [gameMode, setGameMode] = useState<GameMode>('stockfish');
   const [opponentKind, setOpponentKind] = useState<OpponentKind>('stockfish');
@@ -405,6 +425,21 @@ export default function App() {
   const [rematchRoom, setRematchRoom] = useState<OnlineChessGame | null>(null);
   const [onlineBusy, setOnlineBusy] = useState<boolean>(false);
   const [onlineError, setOnlineError] = useState<string | null>(null);
+  const [onlineSyncStatus, setOnlineSyncStatus] = useState<
+    'synced' | 'syncing' | 'reconnecting' | 'error'
+  >('synced');
+  const [onlineReconnectNonce, setOnlineReconnectNonce] = useState<number>(0);
+  const [isOnlineMoveSubmitting, setIsOnlineMoveSubmitting] = useState<boolean>(false);
+  const isOnlineMoveSubmittingRef = useRef<boolean>(false);
+  const activeOnlineGameRef = useRef<OnlineChessGame | null>(activeOnlineGame);
+  activeOnlineGameRef.current = activeOnlineGame;
+  const lastAppliedOnlineBoardRef = useRef<{
+    id: string;
+    ply: number;
+    fen: string;
+    status: string;
+  }>({ id: '', ply: -1, fen: '', status: '' });
+  const timeoutSubmittedForRoomRef = useRef<string | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -440,7 +475,10 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
+      const params = new URLSearchParams(window.location.search);
+    if (params.get('admin') === '1') {
+      setAdminModalOpen(true);
+    }
     const roomParam = params.get('room');
     const poolRoomParam = params.get('poolRoom');
     const driftRoomParam = params.get('driftRoom');
@@ -461,7 +499,7 @@ export default function App() {
     if (roomParam) {
       const clean = sanitizeRoomCode(roomParam);
       if (clean.length >= 4) {
-        fetchOnlineGameById(clean)
+        fetchOnlineGameFromServer(clean)
           .then((g) => {
             if (g) {
               setPendingInviteGame(g);
@@ -478,6 +516,46 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        e.preventDefault();
+        setAdminModalOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void checkIsUserAdmin(firebaseUser).then((res) => {
+      if (!cancelled) setAdminStatus(res);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const unsub = subscribeToGlobalArcadeConfig(
+      (cfg) => {
+        setGlobalArcadeConfig(cfg);
+      },
+      () => {
+        // Keep last valid / default config if offline
+      }
+    );
+    return () => unsub();
+  }, [firebaseUser]);
+
+  useEffect(() => {
+    setActiveXpMultiplier(globalArcadeConfig.xpMultiplier);
+  }, [globalArcadeConfig.xpMultiplier]);
+
+  useEffect(() => {
     if (!firebaseUser) {
       setOpenLobbyGames([]);
       setMyOnlineGames([]);
@@ -491,21 +569,131 @@ export default function App() {
     };
   }, [firebaseUser]);
 
+  const handleSyncOnlineRoomNow = useCallback(async (silent = false) => {
+    const current = activeOnlineGameRef.current;
+    if (!current?.id) return;
+    if (!silent) {
+      setOnlineSyncStatus('syncing');
+      setOnlineError(null);
+    }
+    try {
+      const latest = await fetchOnlineGameFromServer(current.id);
+      if (!latest) {
+        setActiveOnlineGame(null);
+        setOnlineSyncStatus('synced');
+        return;
+      }
+
+      const localPlacement = chessRef.current.fen().split(' ')[0];
+      const serverPlacement = latest.fen.split(' ')[0];
+      const localDrifted =
+        !isOnlineMoveSubmittingRef.current &&
+        (localPlacement !== serverPlacement ||
+          chessRef.current.turn() !== latest.turn ||
+          moves.length !== latest.ply);
+
+      const docChanged =
+        latest.ply !== current.ply ||
+        latest.status !== current.status ||
+        latest.fen !== current.fen ||
+        latest.drawOfferBy !== current.drawOfferBy ||
+        latest.guestUid !== current.guestUid ||
+        latest.winner !== current.winner;
+
+      if (localDrifted) {
+        lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+        setActiveOnlineGame({ ...latest });
+      } else if (docChanged) {
+        setActiveOnlineGame(latest);
+      }
+
+      setOnlineSyncStatus('synced');
+    } catch {
+      if (!silent) {
+        setOnlineSyncStatus('error');
+        setOnlineError('Unable to reach server — check your connection and tap Sync.');
+      } else {
+        setOnlineSyncStatus('reconnecting');
+      }
+    }
+  }, [moves.length]);
+
   useEffect(() => {
-    if (!activeOnlineGame?.id) return;
+    const roomId = activeOnlineGame?.id;
+    if (!roomId) {
+      lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+      timeoutSubmittedForRoomRef.current = null;
+      setOnlineSyncStatus('synced');
+      return;
+    }
+
+    let retryTimer: number | null = null;
     const unsub = subscribeToOnlineGame(
-      activeOnlineGame.id,
-      (updated) => {
+      roomId,
+      (updated: OnlineChessGame | null, meta: SnapshotMeta) => {
         if (!updated) {
           setActiveOnlineGame(null);
           return;
         }
+
+        const applied = lastAppliedOnlineBoardRef.current;
+        if (updated.id === applied.id && updated.ply < applied.ply && meta.fromCache) {
+          setOnlineSyncStatus('reconnecting');
+          return;
+        }
+
+        if (!isOnlineMoveSubmittingRef.current) {
+          setOnlineSyncStatus(
+            meta.hasPendingWrites ? 'syncing' : meta.fromCache ? 'reconnecting' : 'synced'
+          );
+        }
         setActiveOnlineGame(updated);
       },
-      () => {}
+      () => {
+        setOnlineSyncStatus('reconnecting');
+        if (retryTimer === null) {
+          retryTimer = window.setTimeout(() => {
+            setOnlineReconnectNonce((n) => n + 1);
+            void handleSyncOnlineRoomNow(true);
+          }, 2500);
+        }
+      }
     );
-    return () => unsub();
-  }, [activeOnlineGame?.id]);
+
+    return () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
+      unsub();
+    };
+  }, [activeOnlineGame?.id, handleSyncOnlineRoomNow, onlineReconnectNonce]);
+
+  useEffect(() => {
+    if (gameMode !== 'online' || !activeOnlineGame?.id) return;
+    const triggerSilentSync = () => {
+      void handleSyncOnlineRoomNow(true);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        triggerSilentSync();
+      }
+    };
+    window.addEventListener('focus', triggerSilentSync);
+    window.addEventListener('online', triggerSilentSync);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const interval =
+      activeOnlineGame.status === 'open' || activeOnlineGame.status === 'active'
+        ? window.setInterval(triggerSilentSync, 12000)
+        : null;
+
+    return () => {
+      window.removeEventListener('focus', triggerSilentSync);
+      window.removeEventListener('online', triggerSilentSync);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (interval !== null) window.clearInterval(interval);
+    };
+  }, [activeOnlineGame?.id, activeOnlineGame?.status, gameMode, handleSyncOnlineRoomNow]);
 
   useEffect(() => {
     if (!activeOnlineGame || activeOnlineGame.status !== 'finished') {
@@ -523,6 +711,7 @@ export default function App() {
     if (variant !== g.variant) setVariant(g.variant);
     if (crazyhouseSetup !== g.crazyhouseSetup) setCrazyhouseSetup(g.crazyhouseSetup);
     if (startFen !== g.startFen) setStartFen(g.startFen);
+    if (timeControlId !== g.timeControlId) setTimeControlId(g.timeControlId);
 
     const myColor = firebaseUser
       ? g.whiteUid === firebaseUser.uid
@@ -536,34 +725,121 @@ export default function App() {
       setFlipped(myColor === 'b');
     }
 
-    const decodedMoves = g.moves.map(decodeMoveRecordToken);
-    const replay =
-      g.variant === 'crazyhouse'
-        ? replayCrazyhouseChess(g.startFen, decodedMoves)
-        : g.variant === 'bomb'
-          ? replayBombChess(g.startFen, decodedMoves)
-          : (() => {
-              const r = new Chess(g.startFen);
-              for (const rec of decodedMoves) {
-                try {
-                  r.move(rec.lan);
-                } catch {
-                  try {
-                    r.move(rec.san);
-                  } catch {
-                    break;
-                  }
-                }
-              }
-              return r;
-            })();
+    const prevBoard = lastAppliedOnlineBoardRef.current;
+    const isSameRoom = prevBoard.id === g.id;
+    const boardChanged =
+      !isSameRoom ||
+      prevBoard.ply !== g.ply ||
+      prevBoard.fen !== g.fen ||
+      prevBoard.status !== g.status;
 
-    chessRef.current = replay;
-    setFen(replay.fen());
-    setMoves(decodedMoves);
-    setTurn(replay.turn());
-    setIsCheck(safeIsCheck(replay));
-    setClocksMs({ w: g.whiteClockMs, b: g.blackClockMs });
+    if (boardChanged) {
+      const decodedMoves = g.moves.map(decodeMoveRecordToken);
+      let replay =
+        g.variant === 'crazyhouse'
+          ? replayCrazyhouseChess(g.startFen, decodedMoves)
+          : g.variant === 'bomb'
+            ? replayBombChess(g.startFen, decodedMoves)
+            : (() => {
+                const r = new Chess(g.startFen);
+                for (const rec of decodedMoves) {
+                  let moved = false;
+                  if (rec.from && rec.to) {
+                    try {
+                      const promo =
+                        rec.lan.length > 4 ? (rec.lan[4] as PromotionPiece) : undefined;
+                      r.move({
+                        from: rec.from as Square,
+                        to: rec.to as Square,
+                        promotion: promo,
+                      });
+                      moved = true;
+                    } catch {
+                      moved = false;
+                    }
+                  }
+                  if (!moved) {
+                    try {
+                      r.move(rec.lan);
+                      moved = true;
+                    } catch {
+                      try {
+                        r.move(rec.san);
+                        moved = true;
+                      } catch {
+                        if (rec.fen) {
+                          try {
+                            r.load(rec.fen, { skipValidation: true });
+                            moved = true;
+                          } catch {
+                            moved = false;
+                          }
+                        }
+                      }
+                    }
+                  }
+                  if (!moved) break;
+                }
+                return r;
+              })();
+
+      // Authoritative server FEN reconciliation if local replay diverges
+      if (g.fen && decodedMoves.length === g.ply) {
+        const localPlacement = replay.fen().split(' ')[0];
+        const serverPlacement = g.fen.split(' ')[0];
+        if (localPlacement !== serverPlacement || replay.turn() !== g.turn) {
+          const authChess = new Chess();
+          try {
+            authChess.load(g.fen, { skipValidation: true });
+            replay = authChess;
+          } catch {
+            // keep replay if FEN load somehow fails
+          }
+        }
+      }
+
+      chessRef.current = replay;
+      setFen(replay.fen());
+      setMoves(decodedMoves);
+      setTurn(replay.turn());
+      setIsCheck(safeIsCheck(replay));
+      setClocksMs({ w: g.whiteClockMs, b: g.blackClockMs });
+      setPendingPromotion(null);
+      setSelectedDropPiece(null);
+      setPremove(null);
+      setHintArrow(null);
+      setHintDrop(null);
+      setViewIndex(null);
+
+      // Play remote opponent move audio cleanly
+      if (isSameRoom && prevBoard.ply >= 0 && g.ply > prevBoard.ply) {
+        const latestRec = decodedMoves[decodedMoves.length - 1];
+        if (latestRec && latestRec.color !== myColor) {
+          if (g.variant === 'bomb' && latestRec.isCapture) {
+            playChessSound('explosion', soundEnabled);
+          } else if (g.status === 'finished') {
+            playChessSound(g.winner === 'draw' ? 'draw' : 'gameover', soundEnabled);
+          } else if (latestRec.isCheck) {
+            playChessSound('check', soundEnabled);
+          } else if (latestRec.isPromotion) {
+            playChessSound('promote', soundEnabled);
+          } else if (latestRec.isCastle) {
+            playChessSound('castle', soundEnabled);
+          } else if (latestRec.isCapture) {
+            playChessSound('capture', soundEnabled);
+          } else {
+            playChessSound('move', soundEnabled);
+          }
+        }
+      }
+
+      lastAppliedOnlineBoardRef.current = {
+        id: g.id,
+        ply: g.ply,
+        fen: g.fen,
+        status: g.status,
+      };
+    }
 
     if (g.status === 'finished') {
       const winnerName = g.winner === 'w' ? 'White' : g.winner === 'b' ? 'Black' : 'Draw';
@@ -576,10 +852,14 @@ export default function App() {
     } else {
       setGameResult(null);
     }
-  }, [activeOnlineGame, gameMode, firebaseUser]);
+  }, [activeOnlineGame, crazyhouseSetup, firebaseUser, gameMode, soundEnabled, startFen, timeControlId, variant]);
 
   const handleCreateOnlineChallenge = async (visibility: OnlineVisibility) => {
     if (!firebaseUser) return;
+    if (visibility === 'public' && !globalArcadeConfig.publicLobbiesEnabled) {
+      setOnlineError('Public matchmaking lobbies are paused by an administrator. Use Friend Link instead.');
+      return;
+    }
     setOnlineBusy(true);
     setOnlineError(null);
     try {
@@ -592,6 +872,7 @@ export default function App() {
         crazyhouseSetup,
         timeControlId,
       });
+      lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
       setActiveOnlineGame(created);
       setGameMode('online');
       setActiveGame('chess');
@@ -610,6 +891,7 @@ export default function App() {
     setOnlineError(null);
     try {
       const joined = await joinOnlineChallenge(code, firebaseUser, onlineNickname);
+      lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
       setActiveOnlineGame(joined);
       setGameMode('online');
       setActiveGame('chess');
@@ -640,12 +922,18 @@ export default function App() {
   };
 
   const handleOpenExistingOnlineGame = (game: OnlineChessGame) => {
+    lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
     setActiveOnlineGame(game);
     setGameMode('online');
     setActiveGame('chess');
     setActiveView('play');
     setChessPlayPhase('playing');
     setPendingInviteGame(null);
+    void fetchOnlineGameFromServer(game.id)
+      .then((fresh) => {
+        if (fresh) setActiveOnlineGame(fresh);
+      })
+      .catch(() => {});
   };
 
   const handleSignInGuest = async () => {
@@ -671,6 +959,7 @@ export default function App() {
   };
 
   const handleLeaveActiveOnlineRoom = () => {
+    lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
     setActiveOnlineGame(null);
     setPendingInviteGame(null);
   };
@@ -680,6 +969,7 @@ export default function App() {
     setOnlineBusy(true);
     try {
       const rm = await requestOrJoinRematch(activeOnlineGame, firebaseUser, onlineNickname);
+      lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
       setActiveOnlineGame(rm);
     } catch (err) {
       setOnlineError(err instanceof Error ? err.message : 'Failed to request rematch.');
@@ -688,10 +978,29 @@ export default function App() {
     }
   };
 
+  const handleOfferOnlineDraw = async () => {
+    if (!activeOnlineGame || activeOnlineGame.status !== 'active' || !firebaseUser) return;
+    const myColor =
+      activeOnlineGame.whiteUid === firebaseUser.uid
+        ? 'w'
+        : activeOnlineGame.blackUid === firebaseUser.uid
+          ? 'b'
+          : null;
+    if (!myColor) return;
+    try {
+      await sendOnlineDrawOffer(
+        activeOnlineGame.id,
+        activeOnlineGame.drawOfferBy === myColor ? '' : myColor
+      );
+    } catch (err) {
+      setOnlineError(err instanceof Error ? err.message : 'Offer draw failed');
+    }
+  };
+
   const handleAcceptOnlineDraw = async () => {
     if (!activeOnlineGame) return;
     try {
-      await finishOnlineGame({
+      const finished = await finishOnlineGame({
         gameId: activeOnlineGame.id,
         winner: 'draw',
         reason: 'agreement',
@@ -700,6 +1009,7 @@ export default function App() {
         whiteClockMs: clocksMs.w,
         blackClockMs: clocksMs.b,
       });
+      if (finished) setActiveOnlineGame(finished);
     } catch (err) {
       setOnlineError(err instanceof Error ? err.message : 'Accept draw failed');
     }
@@ -974,6 +1284,34 @@ export default function App() {
           setPendingPromotion(null);
           setPremove(null);
 
+          if (
+            gameMode === 'online' &&
+            activeOnlineGameRef.current?.status === 'active' &&
+            timeoutSubmittedForRoomRef.current !== activeOnlineGameRef.current.id
+          ) {
+            const room = activeOnlineGameRef.current;
+            timeoutSubmittedForRoomRef.current = room.id;
+            const winnerName = opponent === 'w' ? 'White' : 'Black';
+            const loserName = turn === 'w' ? 'White' : 'Black';
+            void finishOnlineGame({
+              gameId: room.id,
+              winner: opponentCanWin ? opponent : 'draw',
+              reason: 'timeout',
+              headline: opponentCanWin
+                ? `${winnerName} wins on Time`
+                : 'Draw by Timeout vs Insufficient Material',
+              detail: opponentCanWin
+                ? `${loserName}'s move timer expired.`
+                : 'Timer expired, but the opponent lacks mating material.',
+              whiteClockMs: turn === 'w' ? 0 : prev.w,
+              blackClockMs: turn === 'b' ? 0 : prev.b,
+            })
+              .then((finished) => {
+                if (finished) setActiveOnlineGame(finished);
+              })
+              .catch(() => {});
+          }
+
           if (opponentCanWin) {
             const winnerName = opponent === 'w' ? 'White' : 'Black';
             const loserName = turn === 'w' ? 'White' : 'Black';
@@ -999,7 +1337,7 @@ export default function App() {
     }, 100);
 
     return () => window.clearInterval(interval);
-  }, [activeGame, activeView, chessPlayPhase, currentTimeControl.id, gameResult, moves.length, soundEnabled, turn, variant]);
+  }, [activeGame, activeView, chessPlayPhase, currentTimeControl.id, gameMode, gameResult, moves.length, soundEnabled, turn, variant]);
 
   const startNewGame = useCallback(
     (overrides?: {
@@ -1082,8 +1420,36 @@ export default function App() {
     [crazyhouseSetup, gameMode, sideChoice, timeControlId, variant]
   );
 
+  const computeNextClocks = useCallback(
+    (
+      prev: { w: number; b: number },
+      movedColor: PlayerColor,
+      hasGameEnded: boolean
+    ): { w: number; b: number } => {
+      if (currentTimeControl.id === 'none' || hasGameEnded) return prev;
+      if (currentTimeControl.perMove) {
+        return {
+          ...prev,
+          [movedColor]: currentTimeControl.baseSeconds * 1000,
+        };
+      }
+      if (currentTimeControl.incrementSeconds > 0) {
+        return {
+          ...prev,
+          [movedColor]: prev[movedColor] + currentTimeControl.incrementSeconds * 1000,
+        };
+      }
+      return prev;
+    },
+    [currentTimeControl]
+  );
+
   const syncFromChess = useCallback(
-    (newMoveRecord?: MoveRecord, overrideMoves?: MoveRecord[]) => {
+    (
+      newMoveRecord?: MoveRecord,
+      overrideMoves?: MoveRecord[],
+      overrideClocks?: { w: number; b: number }
+    ) => {
       const chess = chessRef.current;
       const nextFen = chess.fen();
       const nextTurn = chess.turn();
@@ -1108,23 +1474,11 @@ export default function App() {
         setAnalysisResult(null);
         setAnalysisError(null);
 
-        if (currentTimeControl.id !== 'none' && !result) {
-          setClocksMs((prev) => {
-            if (currentTimeControl.perMove) {
-              return {
-                ...prev,
-                [newMoveRecord.color]: currentTimeControl.baseSeconds * 1000,
-              };
-            }
-            if (currentTimeControl.incrementSeconds > 0) {
-              return {
-                ...prev,
-                [newMoveRecord.color]:
-                  prev[newMoveRecord.color] + currentTimeControl.incrementSeconds * 1000,
-              };
-            }
-            return prev;
-          });
+        if (overrideClocks) {
+          clocksMsRef.current = overrideClocks;
+          setClocksMs(overrideClocks);
+        } else if (currentTimeControl.id !== 'none' && !result) {
+          setClocksMs((prev) => computeNextClocks(prev, newMoveRecord.color, Boolean(result)));
         }
 
         if (variant === 'bomb' && newMoveRecord.isCapture) {
@@ -1150,14 +1504,35 @@ export default function App() {
     },
     [
       autoFlipTwoPlayer,
+      computeNextClocks,
       crazyhouseSetup,
-      currentTimeControl,
+      currentTimeControl.id,
       gameMode,
       moves,
       soundEnabled,
       startFen,
       variant,
     ]
+  );
+
+  const rollbackAndResyncOnlineRoom = useCallback(
+    async (preMoveGame: OnlineChessGame, err: unknown) => {
+      const msg =
+        err instanceof Error ? err.message : 'Move failed to sync — restoring server board.';
+      setOnlineError(msg);
+      setOnlineSyncStatus('syncing');
+      try {
+        const fresh = await fetchOnlineGameFromServer(preMoveGame.id);
+        lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+        setActiveOnlineGame(fresh ? { ...fresh } : { ...preMoveGame });
+        setOnlineSyncStatus('synced');
+      } catch {
+        lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+        setActiveOnlineGame({ ...preMoveGame });
+        setOnlineSyncStatus('error');
+      }
+    },
+    []
   );
 
   const executeMove = useCallback(
@@ -1169,14 +1544,18 @@ export default function App() {
     ): boolean => {
       const chess = chessRef.current;
       if (gameMode === 'online') {
-        if (!activeOnlineGame || activeOnlineGame.status !== 'active') return false;
-        const myColor = firebaseUser
-          ? activeOnlineGame.whiteUid === firebaseUser.uid
+        if (!activeOnlineGame || activeOnlineGame.status !== 'active' || !firebaseUser) {
+          return false;
+        }
+        if (isOnlineMoveSubmittingRef.current) {
+          return false;
+        }
+        const myColor =
+          activeOnlineGame.whiteUid === firebaseUser.uid
             ? 'w'
             : activeOnlineGame.blackUid === firebaseUser.uid
-            ? 'b'
-            : null
-          : null;
+              ? 'b'
+              : null;
         if (!myColor || chess.turn() !== myColor) {
           if (!silentOnIllegal) playChessSound('illegal', soundEnabled);
           return false;
@@ -1227,20 +1606,48 @@ export default function App() {
             isPromotion: move.isPromotion(),
           };
         }
-        syncFromChess(record);
 
-        if (gameMode === 'online' && activeOnlineGame) {
+        const nextMoves = [...moves, record];
+        const res = evaluateGameEnd(chess, variant, nextMoves, startFen, crazyhouseSetup);
+        const nextClocks = computeNextClocks(clocksMsRef.current, record.color, Boolean(res));
+        syncFromChess(record, nextMoves, nextClocks);
+
+        if (gameMode === 'online' && activeOnlineGame && firebaseUser) {
+          const preMoveGame = activeOnlineGame;
           const nextTurn = chess.turn();
-          const res = evaluateGameEnd(chess, variant, [...moves, record], startFen, crazyhouseSetup);
+          isOnlineMoveSubmittingRef.current = true;
+          setIsOnlineMoveSubmitting(true);
+          setOnlineSyncStatus('syncing');
+          setOnlineError(null);
+
           void submitOnlineMove({
-            game: activeOnlineGame,
+            game: preMoveGame,
+            callerUid: firebaseUser.uid,
+            expectedPly: preMoveGame.ply,
             move: record,
             nextFen: chess.fen(),
             nextTurn,
-            whiteClockMs: clocksMsRef.current.w,
-            blackClockMs: clocksMsRef.current.b,
+            whiteClockMs: nextClocks.w,
+            blackClockMs: nextClocks.b,
             result: res,
-          }).catch((err) => setOnlineError(err instanceof Error ? err.message : 'Move sync failed'));
+          })
+            .then((committed) => {
+              isOnlineMoveSubmittingRef.current = false;
+              setIsOnlineMoveSubmitting(false);
+              setOnlineSyncStatus('synced');
+              lastAppliedOnlineBoardRef.current = {
+                id: committed.id,
+                ply: committed.ply,
+                fen: committed.fen,
+                status: committed.status,
+              };
+              setActiveOnlineGame(committed);
+            })
+            .catch((err) => {
+              isOnlineMoveSubmittingRef.current = false;
+              setIsOnlineMoveSubmitting(false);
+              void rollbackAndResyncOnlineRoom(preMoveGame, err);
+            });
         }
 
         return true;
@@ -1251,7 +1658,19 @@ export default function App() {
         return false;
       }
     },
-    [activeOnlineGame, crazyhouseSetup, firebaseUser, gameMode, moves, soundEnabled, startFen, syncFromChess, variant]
+    [
+      activeOnlineGame,
+      computeNextClocks,
+      crazyhouseSetup,
+      firebaseUser,
+      gameMode,
+      moves,
+      rollbackAndResyncOnlineRoom,
+      soundEnabled,
+      startFen,
+      syncFromChess,
+      variant,
+    ]
   );
 
   const executeCrazyhouseDrop = useCallback(
@@ -1260,14 +1679,16 @@ export default function App() {
       const chess = chessRef.current;
       const active = chess.turn();
       if (gameMode === 'online') {
-        if (!activeOnlineGame || activeOnlineGame.status !== 'active') return false;
-        const myColor = firebaseUser
-          ? activeOnlineGame.whiteUid === firebaseUser.uid
+        if (!activeOnlineGame || activeOnlineGame.status !== 'active' || !firebaseUser) {
+          return false;
+        }
+        if (isOnlineMoveSubmittingRef.current) return false;
+        const myColor =
+          activeOnlineGame.whiteUid === firebaseUser.uid
             ? 'w'
             : activeOnlineGame.blackUid === firebaseUser.uid
-            ? 'b'
-            : null
-          : null;
+              ? 'b'
+              : null;
         if (!myColor || active !== myColor) {
           if (!silentOnIllegal) playChessSound('illegal', soundEnabled);
           return false;
@@ -1300,25 +1721,65 @@ export default function App() {
         isCastle: false,
         isPromotion: false,
       };
-      syncFromChess(record);
 
-      if (gameMode === 'online' && activeOnlineGame) {
+      const nextMoves = [...moves, record];
+      const res = evaluateGameEnd(chess, variant, nextMoves, startFen, crazyhouseSetup);
+      const nextClocks = computeNextClocks(clocksMsRef.current, record.color, Boolean(res));
+      syncFromChess(record, nextMoves, nextClocks);
+
+      if (gameMode === 'online' && activeOnlineGame && firebaseUser) {
+        const preMoveGame = activeOnlineGame;
         const nextTurn = chess.turn();
-        const res = evaluateGameEnd(chess, variant, [...moves, record], startFen, crazyhouseSetup);
+        isOnlineMoveSubmittingRef.current = true;
+        setIsOnlineMoveSubmitting(true);
+        setOnlineSyncStatus('syncing');
+        setOnlineError(null);
+
         void submitOnlineMove({
-          game: activeOnlineGame,
+          game: preMoveGame,
+          callerUid: firebaseUser.uid,
+          expectedPly: preMoveGame.ply,
           move: record,
           nextFen: chess.fen(),
           nextTurn,
-          whiteClockMs: clocksMsRef.current.w,
-          blackClockMs: clocksMsRef.current.b,
+          whiteClockMs: nextClocks.w,
+          blackClockMs: nextClocks.b,
           result: res,
-        }).catch((err) => setOnlineError(err instanceof Error ? err.message : 'Drop sync failed'));
+        })
+          .then((committed) => {
+            isOnlineMoveSubmittingRef.current = false;
+            setIsOnlineMoveSubmitting(false);
+            setOnlineSyncStatus('synced');
+            lastAppliedOnlineBoardRef.current = {
+              id: committed.id,
+              ply: committed.ply,
+              fen: committed.fen,
+              status: committed.status,
+            };
+            setActiveOnlineGame(committed);
+          })
+          .catch((err) => {
+            isOnlineMoveSubmittingRef.current = false;
+            setIsOnlineMoveSubmitting(false);
+            void rollbackAndResyncOnlineRoom(preMoveGame, err);
+          });
       }
 
       return true;
     },
-    [activeOnlineGame, crazyhouseSetup, firebaseUser, gameMode, moves, soundEnabled, startFen, syncFromChess, variant]
+    [
+      activeOnlineGame,
+      computeNextClocks,
+      crazyhouseSetup,
+      firebaseUser,
+      gameMode,
+      moves,
+      rollbackAndResyncOnlineRoom,
+      soundEnabled,
+      startFen,
+      syncFromChess,
+      variant,
+    ]
   );
 
   const executeMoveRef = useRef(executeMove);
@@ -1330,6 +1791,16 @@ export default function App() {
     (sanText: string): boolean => {
       if (gameResult || viewIndex !== null || isAnalyzing) return false;
       if (gameMode === 'stockfish' && turn !== humanColor) return false;
+      if (gameMode === 'online') {
+        if (
+          !activeOnlineGame ||
+          activeOnlineGame.status !== 'active' ||
+          isOnlineMoveSubmittingRef.current ||
+          turn !== humanColor
+        ) {
+          return false;
+        }
+      }
 
       const trimmed = sanText.trim();
       if (!trimmed) return false;
@@ -1365,43 +1836,32 @@ export default function App() {
       }
 
       try {
-        const move = chess.move(trimmed);
-        if (variant === 'racing-kings' && chess.isCheck()) {
-          chess.undo();
+        const probe = new Chess();
+        probe.load(chess.fen(), { skipValidation: true });
+        const move = probe.move(trimmed);
+        if (variant === 'racing-kings' && probe.isCheck()) {
           playChessSound('illegal', soundEnabled);
           return false;
         }
-        const record: MoveRecord = {
-          ply: moves.length + 1,
-          san: move.san,
-          lan: move.lan,
-          from: move.from,
-          to: move.to,
-          fen: chess.fen(),
-          color: move.color,
-          isCheck: chess.isCheck(),
-          isCheckmate: chess.isCheckmate(),
-          isCapture: move.isCapture(),
-          isCastle: move.isKingsideCastle() || move.isQueensideCastle(),
-          isPromotion: move.isPromotion(),
-        };
-        syncFromChess(record);
-        return true;
+        return executeMove(
+          move.from,
+          move.to,
+          move.promotion as PromotionPiece | undefined
+        );
       } catch {
         playChessSound('illegal', soundEnabled);
         return false;
       }
     },
     [
+      activeOnlineGame,
       executeCrazyhouseDrop,
       executeMove,
       gameMode,
       gameResult,
       humanColor,
       isAnalyzing,
-      moves.length,
       soundEnabled,
-      syncFromChess,
       turn,
       variant,
       viewIndex,
@@ -1580,7 +2040,9 @@ export default function App() {
     !gameResult &&
     !isAnalyzing &&
     (gameMode === 'two-player' ||
-      (turn === humanColor && (gameMode !== 'online' || activeOnlineGame?.status === 'active')));
+      (turn === humanColor &&
+        (gameMode !== 'online' ||
+          (activeOnlineGame?.status === 'active' && !isOnlineMoveSubmitting))));
 
   // Execute queued premove as soon as human's turn returns
   useEffect(() => {
@@ -1805,6 +2267,39 @@ export default function App() {
     setSelectedDropPiece(null);
     setPremove(null);
 
+    if (gameMode === 'online' && activeOnlineGame) {
+      if (activeOnlineGame.status !== 'active') return;
+      const myColor = firebaseUser
+        ? activeOnlineGame.whiteUid === firebaseUser.uid
+          ? 'w'
+          : activeOnlineGame.blackUid === firebaseUser.uid
+            ? 'b'
+            : null
+        : null;
+      const losingSide: PlayerColor = myColor ?? turn;
+      const winner: PlayerColor = losingSide === 'w' ? 'b' : 'w';
+      const winnerName = winner === 'w' ? 'White' : 'Black';
+      const loserName = losingSide === 'w' ? 'White' : 'Black';
+
+      void finishOnlineGame({
+        gameId: activeOnlineGame.id,
+        winner,
+        reason: 'resignation',
+        headline: `${winnerName} wins by Resignation`,
+        detail: `${loserName} resigned the game.`,
+        whiteClockMs: clocksMsRef.current.w,
+        blackClockMs: clocksMsRef.current.b,
+      })
+        .then((finished) => {
+          if (finished) setActiveOnlineGame(finished);
+          playChessSound('gameover', soundEnabled);
+        })
+        .catch((err) => {
+          setOnlineError(err instanceof Error ? err.message : 'Resign failed to sync.');
+        });
+      return;
+    }
+
     const losingSide: PlayerColor = gameMode === 'stockfish' ? humanColor : turn;
     const winner: PlayerColor = losingSide === 'w' ? 'b' : 'w';
     const winnerName = winner === 'w' ? 'White' : 'Black';
@@ -1817,7 +2312,7 @@ export default function App() {
       detail: `${loserName} resigned the game.`,
     });
     playChessSound('gameover', soundEnabled);
-  }, [gameMode, gameResult, humanColor, soundEnabled, turn]);
+  }, [activeOnlineGame, firebaseUser, gameMode, gameResult, humanColor, soundEnabled, turn]);
 
   const handleMutualDraw = useCallback(() => {
     if (gameResult || gameMode !== 'two-player') return;
@@ -2272,6 +2767,7 @@ export default function App() {
   );
 
   const canUndo =
+    gameMode !== 'online' &&
     !gameResult &&
     !isAnalyzing &&
     moves.length > 0 &&
@@ -2597,8 +3093,71 @@ export default function App() {
 
   const desktopGameNavItems = gameNavItems.filter((item) => item.id !== 'hub');
 
+  const bannerKey = `${globalArcadeConfig.bannerTone}:${globalArcadeConfig.bannerTitle}:${globalArcadeConfig.bannerMessage}`;
+  const showAnnouncementBanner =
+    globalArcadeConfig.bannerEnabled &&
+    Boolean(globalArcadeConfig.bannerTitle || globalArcadeConfig.bannerMessage) &&
+    bannerDismissedKey !== bannerKey;
+  const activeGameBlockedForPlayer =
+    activeGame !== 'hub' &&
+    globalArcadeConfig.disabledGames.includes(activeGame) &&
+    !adminStatus.isAdmin;
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2] dark:bg-[#0E0E0D] text-stone-900 dark:text-stone-100 transition-colors">
+      {/* Admin Maintenance Bypass Strip */}
+      {globalArcadeConfig.maintenanceMode && adminStatus.isAdmin && (
+        <div className="border-b border-rose-300/70 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/60 px-4 py-2 text-xs text-rose-900 dark:text-rose-200">
+          <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3">
+            <span className="font-semibold">
+              Maintenance Lock is ON — Regular players see the maintenance screen.
+            </span>
+            <button
+              type="button"
+              onClick={() => setAdminModalOpen(true)}
+              className="rounded-md bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 whitespace-nowrap"
+            >
+              Manage
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Cross-Site Live Announcement Banner */}
+      {showAnnouncementBanner && (
+        <div
+          className={`border-b px-4 py-2.5 text-xs ${
+            globalArcadeConfig.bannerTone === 'warning'
+              ? 'border-amber-300/80 dark:border-amber-900/80 bg-amber-50 dark:bg-amber-950/60 text-amber-950 dark:text-amber-200'
+              : globalArcadeConfig.bannerTone === 'info'
+                ? 'border-sky-300/80 dark:border-sky-900/80 bg-sky-50 dark:bg-sky-950/60 text-sky-950 dark:text-sky-200'
+                : 'border-emerald-300/80 dark:border-emerald-900/80 bg-emerald-50 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-200'
+          }`}
+        >
+          <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Megaphone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 truncate sm:whitespace-normal">
+                {globalArcadeConfig.bannerTitle && (
+                  <strong className="font-semibold mr-1.5">
+                    {globalArcadeConfig.bannerTitle}
+                  </strong>
+                )}
+                <span>{globalArcadeConfig.bannerMessage}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setBannerDismissedKey(bannerKey)}
+              aria-label="Dismiss announcement"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 3-Zone Top Navigation Bar */}
       <header className="border-b border-stone-200/80 dark:border-stone-800/80 bg-white/95 dark:bg-[#161614]/95">
         <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-8 px-4 sm:px-6">
@@ -2831,6 +3390,31 @@ export default function App() {
       )}
 
       {/* Active Game / Hub Workspace */}
+      {globalArcadeConfig.maintenanceMode && !adminStatus.isAdmin ? (
+        <main className="mx-auto w-full max-w-lg flex-1 flex items-center justify-center px-4 py-12">
+          <div className="w-full rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] p-7 text-center space-y-4 shadow-sm">
+            <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300">
+              <Shield className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <h1 className="font-display text-2xl font-bold text-stone-900 dark:text-stone-100">
+              SquareEight Maintenance
+            </h1>
+            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              {globalArcadeConfig.maintenanceMessage || DEFAULT_ARCADE_CONFIG.maintenanceMessage}
+            </p>
+            <div className="pt-2">
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 px-3.5 py-2 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+              >
+                <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Admin Sign-In</span>
+              </button>
+            </div>
+          </div>
+        </main>
+      ) : (
       <main
         className={`mx-auto w-full max-w-[1200px] flex-1 ${
           activeGame === 'ski' || activeGame === 'heist' || activeGame === 'drift'
@@ -2838,6 +3422,33 @@ export default function App() {
             : 'px-4 py-6 sm:px-6 sm:py-8'
         }`}
       >
+        {activeGameBlockedForPlayer ? (
+          <div className="mx-auto max-w-lg rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] p-7 text-center space-y-4 my-8">
+            <h2 className="font-display text-xl font-bold text-stone-900 dark:text-stone-100">
+              This game is temporarily offline
+            </h2>
+            <p className="text-sm text-stone-600 dark:text-stone-400">
+              An administrator has paused access to this world for quick updates.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleSelectHub}
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors"
+              >
+                Back to Arcade Hub
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminModalOpen(true)}
+                className="rounded-xl border border-stone-200 dark:border-stone-700 px-4 py-2 text-xs font-medium text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+              >
+                Admin Sign-In
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
         {activeGame === 'hub' && (
           <GamesHub
             onSelectChess={handleSelectChess}
@@ -2850,6 +3461,10 @@ export default function App() {
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled((s) => !s)}
             onOpenSettings={() => setSettingsOpen(true)}
+            disabledGames={globalArcadeConfig.disabledGames}
+            xpMultiplier={globalArcadeConfig.xpMultiplier}
+            isAdminUser={adminStatus.isAdmin}
+            onOpenAdmin={() => setAdminModalOpen(true)}
           />
         )}
 
@@ -3064,6 +3679,7 @@ export default function App() {
             onRequestOnlineRematch={handleRequestOnlineRematch}
             onAcceptOnlineDraw={handleAcceptOnlineDraw}
             onDeclineOnlineDraw={handleDeclineOnlineDraw}
+            publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
           />
         )}
 
@@ -3350,6 +3966,9 @@ export default function App() {
                   rematchRoom={rematchRoom}
                   onAcceptDrawOffer={handleAcceptOnlineDraw}
                   onDeclineDrawOffer={handleDeclineOnlineDraw}
+                  syncStatus={onlineSyncStatus}
+                  onSyncNow={() => void handleSyncOnlineRoomNow(false)}
+                  publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
                 />
               )}
               {/* Post-Game Summary Card */}
@@ -3460,13 +4079,28 @@ export default function App() {
                           <span>Analyze Match</span>
                         </button>
                       )}
-                    <button
-                      type="button"
-                      onClick={() => startNewGame()}
-                      className="w-full rounded-lg bg-emerald-700 py-2 px-3 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
-                    >
-                      Play Again
-                    </button>
+                    {gameMode === 'online' && activeOnlineGame ? (
+                      <button
+                        type="button"
+                        disabled={onlineBusy}
+                        onClick={() => void handleRequestOnlineRematch()}
+                        className="w-full rounded-lg bg-emerald-700 py-2 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+                      >
+                        {rematchRoom && rematchRoom.hostUid !== firebaseUser?.uid && rematchRoom.status === 'open'
+                          ? 'Accept Rematch'
+                          : rematchRoom && rematchRoom.hostUid === firebaseUser?.uid
+                            ? `Waiting (${rematchRoom.id})…`
+                            : 'Rematch'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => startNewGame()}
+                        className="w-full rounded-lg bg-emerald-700 py-2 px-3 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
+                      >
+                        Play Again
+                      </button>
+                    )}
                   </div>
                 </section>
               )}
@@ -3481,7 +4115,7 @@ export default function App() {
                     {gameMode === 'two-player'
                       ? 'Pass & Play'
                       : gameMode === 'online'
-                        ? 'Online 1v1'
+                        ? `Online 1v1${activeOnlineGame ? ` · ${activeOnlineGame.id}` : ''}`
                         : opponentKind === 'bot'
                           ? currentBot.name
                           : `Stockfish ${currentLevelConfig.name}`}{' '}
@@ -3497,95 +4131,167 @@ export default function App() {
                     <Sliders className="w-3 h-3" aria-hidden="true" />
                     <span>Setup</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => startNewGame()}
-                    title="Restart current match"
-                    aria-label="Restart current match"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                  {gameMode === 'online' && activeOnlineGame ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncOnlineRoomNow(false)}
+                      title="Force sync board from server"
+                      aria-label="Sync online board"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${onlineSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => startNewGame()}
+                      title="Restart current match"
+                      aria-label="Restart current match"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
 
               {/* Quick Actions Bar */}
               <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2 space-y-1.5">
-                <div className="grid grid-cols-4 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handleRequestHint}
-                    disabled={!canRequestHint}
-                    title={
-                      hintsRemaining !== null
-                        ? `${hintsRemaining} engine hints left this game`
-                        : 'Suggest best move'
-                    }
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50/70 dark:hover:bg-amber-950/30 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
-                  >
-                    {isFetchingHint ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
-                    )}
-                    <span>
-                      {hintsRemaining !== null ? `Hint (${hintsRemaining})` : 'Hint'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleUndo}
-                    disabled={!canUndo}
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Undo</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setFlipped((f) => !f)}
-                    title="Flip board (F)"
-                    className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
-                  >
-                    <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Flip</span>
-                  </button>
-
-                  {gameMode === 'two-player' ? (
+                {gameMode === 'online' ? (
+                  <div className="grid grid-cols-4 gap-1.5">
                     <button
                       type="button"
-                      onClick={handleMutualDraw}
-                      disabled={Boolean(gameResult)}
+                      onClick={() => void handleOfferOnlineDraw()}
+                      disabled={!activeOnlineGame || activeOnlineGame.status !== 'active'}
                       className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
                     >
                       <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Draw</span>
+                      <span>
+                        {activeOnlineGame &&
+                        firebaseUser &&
+                        activeOnlineGame.drawOfferBy ===
+                          (activeOnlineGame.whiteUid === firebaseUser.uid ? 'w' : 'b')
+                          ? 'Cancel'
+                          : 'Draw'}
+                      </span>
                     </button>
-                  ) : (
+
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncOnlineRoomNow(false)}
+                      disabled={!activeOnlineGame || onlineSyncStatus === 'syncing'}
+                      title="Force sync board from server"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${onlineSyncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                      <span>Sync</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFlipped((f) => !f)}
+                      title="Flip board (F)"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                    >
+                      <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Flip</span>
+                    </button>
+
                     <button
                       type="button"
                       onClick={handleResign}
-                      disabled={Boolean(gameResult) || moves.length === 0}
+                      disabled={Boolean(gameResult) || !activeOnlineGame || activeOnlineGame.status !== 'active'}
                       className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
                     >
                       <Flag className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Resign</span>
                     </button>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleRequestHint}
+                        disabled={!canRequestHint}
+                        title={
+                          hintsRemaining !== null
+                            ? `${hintsRemaining} engine hints left this game`
+                            : 'Suggest best move'
+                        }
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-amber-700 dark:text-amber-300 hover:bg-amber-50/70 dark:hover:bg-amber-950/30 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                      >
+                        {isFetchingHint ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Lightbulb className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {hintsRemaining !== null ? `Hint (${hintsRemaining})` : 'Hint'}
+                        </span>
+                      </button>
 
-                {gameMode === 'two-player' && (
-                  <button
-                    type="button"
-                    onClick={handleResign}
-                    disabled={Boolean(gameResult) || moves.length === 0}
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-3 py-1.5 text-[11px] font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:pointer-events-none transition-colors"
-                  >
-                    <Flag className="w-3 h-3" aria-hidden="true" />
-                    <span>Resign ({turn === 'w' ? 'White' : 'Black'})</span>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={handleUndo}
+                        disabled={!canUndo}
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Undo</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setFlipped((f) => !f)}
+                        title="Flip board (F)"
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                      >
+                        <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Flip</span>
+                      </button>
+
+                      {gameMode === 'two-player' ? (
+                        <button
+                          type="button"
+                          onClick={handleMutualDraw}
+                          disabled={Boolean(gameResult)}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                        >
+                          <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Draw</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleResign}
+                          disabled={Boolean(gameResult) || moves.length === 0}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                        >
+                          <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Resign</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {gameMode === 'two-player' && (
+                      <button
+                        type="button"
+                        onClick={handleResign}
+                        disabled={Boolean(gameResult) || moves.length === 0}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-3 py-1.5 text-[11px] font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+                      >
+                        <Flag className="w-3 h-3" aria-hidden="true" />
+                        <span>Resign ({turn === 'w' ? 'White' : 'Black'})</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -3768,7 +4474,10 @@ export default function App() {
             </div>
           </div>
         )}
+          </>
+        )}
       </main>
+      )}
 
       <footer className="border-t border-stone-200/80 dark:border-stone-800/80 py-5 px-4 sm:px-6 text-xs text-stone-500 dark:text-stone-400">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3">
@@ -3794,6 +4503,15 @@ export default function App() {
               className="hover:text-stone-900 dark:hover:text-stone-200 transition-colors"
             >
               Preferences
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdminModalOpen(true)}
+              className={`hover:text-stone-900 dark:hover:text-stone-200 transition-colors ${
+                adminStatus.isAdmin ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''
+              }`}
+            >
+              {adminStatus.isAdmin ? 'Admin Console' : 'Admin'}
             </button>
           </div>
         </div>
@@ -3912,6 +4630,23 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <AdminPanelModal
+        open={adminModalOpen}
+        onClose={() => setAdminModalOpen(false)}
+        user={firebaseUser}
+        adminStatus={adminStatus}
+        globalConfig={globalArcadeConfig}
+        onSignInGoogle={async () => {
+          const u = await signInWithGoogle();
+          setFirebaseUser(u);
+        }}
+        onSignOut={async () => {
+          await signOutFirebase();
+          setFirebaseUser(null);
+          setActiveOnlineGame(null);
+        }}
+      />
 
       <OfflineIndicator />
     </div>

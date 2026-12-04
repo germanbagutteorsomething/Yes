@@ -495,6 +495,105 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Server-verified administrator allowlist document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "moderator"]
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "role", "addedByUid", "updatedAt"]
+    },
+    "ArcadeConfig": {
+      "title": "ArcadeConfig",
+      "description": "Cross-site live configuration controlling announcement banner, maintenance mode, game availability, XP multiplier, and public lobbies across all deployments.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bannerEnabled": {
+          "type": "boolean"
+        },
+        "bannerTone": {
+          "type": "string",
+          "enum": ["info", "event", "warning"]
+        },
+        "bannerTitle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "bannerMessage": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "maintenanceMode": {
+          "type": "boolean"
+        },
+        "maintenanceMessage": {
+          "type": "string",
+          "maxLength": 220
+        },
+        "publicLobbiesEnabled": {
+          "type": "boolean"
+        },
+        "xpMultiplier": {
+          "type": "number"
+        },
+        "disabledGames": {
+          "type": "array"
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "bannerEnabled",
+        "bannerTone",
+        "bannerTitle",
+        "bannerMessage",
+        "maintenanceMode",
+        "maintenanceMessage",
+        "publicLobbiesEnabled",
+        "xpMultiplier",
+        "disabledGames",
+        "updatedByUid",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -503,6 +602,18 @@
         "$ref": "#/entities/UserProfile"
       },
       "description": "Stores a signed-in user's own non-PII online chess nickname."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminMember"
+      },
+      "description": "Server-verified admin roster managed by the bootstrapped owner."
+    },
+    "/arcadeConfig/{configId}": {
+      "schema": {
+        "$ref": "#/entities/ArcadeConfig"
+      },
+      "description": "Global cross-site settings synchronized across all deployments in real time."
     },
     "/chessGames/{gameId}": {
       "schema": {

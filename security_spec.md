@@ -7,9 +7,12 @@
 4. **Join Transition**: Only a signed-in user different from `hostUid` can join an `'open'` room, atomically setting `guestUid == request.auth.uid`, filling the open `whiteUid` or `blackUid`, and advancing `status` to `'active'`.
 5. **Turn-Enforced Moves**: Only the UID matching `existing().turn` (`whiteUid` or `blackUid`) can submit a move while `status == 'active'`, incrementing `ply` by exactly `1`.
 6. **Terminal State Locking**: Once `status` becomes `'finished'` or `'aborted'`, no further updates are permitted.
-7. **Secure List Queries**: `allow list` on `/chessGames` explicitly checks `resource.data` (`visibility == 'public' && status == 'open'`, or participant UID).
+7. **Secure List Queries**: `allow list` on `/chessGames`, `/poolGames`, and `/driftRooms` explicitly checks `resource.data` (`visibility == 'public' && status == 'open'`, participant UID, or zero-DB-read `isEmailAdmin()`).
+8. **Termination & Admin Override**: Verified admins (`email_verified == true` matching owner email or `/admins/{uid}`) can inspect, abort, or delete stale multiplayer rooms across all games, while regular participants cannot alter finished rooms.
+9. **Global Config Write Lock**: `/arcadeConfig/global` is readable by signed-in players for live banners/toggles, never listable, and writable strictly by verified admins (`isAdmin()`).
+10. **Admin Roster Integrity**: `/admins/{userId}` can only be listed, created, updated, or deleted by the verified owner email; users cannot self-promote.
 
-## Phase 2: "Dirty Dozen" Adversarial Payloads
+## Phase 2: "Dirty Dozen+" Adversarial Payloads
 1. **Unauthenticated create**: `auth = null` attempting `create /chessGames/ROOM01` -> `PERMISSION_DENIED`.
 2. **Unverified email write**: `email_verified = false` creating `/chessGames/ROOM02` -> `PERMISSION_DENIED`.
 3. **Identity spoofing on create**: `auth.uid = 'userA'` writing `hostUid: 'userB'` -> `PERMISSION_DENIED`.
@@ -22,3 +25,7 @@
 10. **Post-finish tampering**: Attempting to alter `winner` or `fen` when `existing().status == 'finished'` -> `PERMISSION_DENIED`.
 11. **Non-participant draw/resign**: Third-party `userC` attempting `Finish` or `DrawOffer` on someone else's match -> `PERMISSION_DENIED`.
 12. **Blanket private link scraping**: `list /chessGames` without matching `public+open` or participant UID -> `PERMISSION_DENIED`.
+13. **Anonymous or non-admin config edit**: Anonymous or non-admin user attempting `setDoc /arcadeConfig/global` -> `PERMISSION_DENIED`.
+14. **Spoofed unverified admin email**: Token with `email == owner` but `email_verified: false` writing `/arcadeConfig/global` -> `PERMISSION_DENIED`.
+15. **Self-promotion in `/admins`**: Non-owner creating `/admins/{myUid}` -> `PERMISSION_DENIED`.
+16. **Oversized config payload**: Writing `bannerMessage` > 220 chars or `xpMultiplier` > 5 -> `PERMISSION_DENIED`.

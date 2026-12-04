@@ -11,6 +11,7 @@ import {
   Mountain,
   Play,
   Settings,
+  Shield,
   Sparkles,
   Sun,
   Swords,
@@ -25,6 +26,7 @@ import poolHubCover from '../assets/images/pool_hub_cover_1795612322722.jpg';
 import skiHubCover from '../assets/images/ski_hub_cover_1795596698560.jpg';
 import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
+import type { AdminControlledGameId } from '../types/admin';
 import { ARCADE_UNLOCKABLES, type StoredArcadeState } from '../types/arcade';
 import type { AppView } from '../types/chess';
 import type { SkiMapId } from '../types/ski';
@@ -59,6 +61,10 @@ interface GamesHubProps {
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenSettings: () => void;
+  disabledGames?: AdminControlledGameId[];
+  xpMultiplier?: number;
+  isAdminUser?: boolean;
+  onOpenAdmin?: () => void;
 }
 
 type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist';
@@ -74,6 +80,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   soundEnabled,
   onToggleSound,
   onOpenSettings,
+  disabledGames = [],
+  xpMultiplier = 1,
+  isAdminUser = false,
+  onOpenAdmin,
 }) => {
   const [spotlightId, setSpotlightId] = useState<SpotlightId>('drift');
   const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
@@ -232,6 +242,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
+  const isGameOffline = (id: SpotlightId) => disabledGames.includes(id);
+  const spotlightOffline = isGameOffline(activeSpotlight.id);
 
   const handleUnlock = (unlockId: string) => {
     const res = unlockArcadeItem(unlockId);
@@ -306,6 +318,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <Settings className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" aria-hidden="true" />
                 <span>Preferences</span>
               </button>
+
+              {isAdminUser && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/40 dark:border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Admin</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -348,12 +371,25 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <div className="flex flex-wrap items-center gap-4 pt-1">
                   <button
                     type="button"
+                    disabled={spotlightOffline && !isAdminUser}
                     onClick={activeSpotlight.onLaunch}
-                    className="inline-flex items-center gap-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-6 py-3 text-sm font-semibold text-white shadow-xs transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 whitespace-nowrap shrink-0"
+                    className={`inline-flex items-center gap-2.5 rounded-xl px-6 py-3 text-sm font-semibold text-white shadow-xs transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] whitespace-nowrap shrink-0 ${
+                      spotlightOffline && !isAdminUser
+                        ? 'bg-stone-500 cursor-not-allowed opacity-75'
+                        : 'bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 hover:-translate-y-0.5'
+                    }`}
                   >
                     <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-                    <span>{activeSpotlight.ctaLabel}</span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {spotlightOffline
+                        ? isAdminUser
+                          ? `${activeSpotlight.ctaLabel} (Admin Preview)`
+                          : 'Temporarily Offline'
+                        : activeSpotlight.ctaLabel}
+                    </span>
+                    {(!spotlightOffline || isAdminUser) && (
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                    )}
                   </button>
 
                   <a
@@ -370,6 +406,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <span className="font-semibold text-stone-800 dark:text-stone-200">
                   {arcade.xp.toLocaleString()} XP earned
                 </span>
+                {xpMultiplier > 1 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      {xpMultiplier}x XP Event
+                    </span>
+                  </>
+                )}
                 <span aria-hidden="true">·</span>
                 <span>
                   {completedChallengeCount}/{dailyChallenges.length} daily goals complete
@@ -562,10 +606,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('chess') && !isAdminUser}
                   onClick={() => onSelectChess('play')}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-3 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-3 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Play Chess</span>
+                  <span>
+                    {isGameOffline('chess')
+                      ? isAdminUser
+                        ? 'Play Chess (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Chess'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
@@ -624,10 +675,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('drift') && !isAdminUser}
                   onClick={onSelectDrift}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-3 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-3 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Race Apex GT 3D</span>
+                  <span>
+                    {isGameOffline('drift')
+                      ? isAdminUser
+                        ? 'Race Apex GT 3D (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Race Apex GT 3D'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
@@ -693,10 +751,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('ski') && !isAdminUser}
                   onClick={() => onSelectSki()}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Open Ski Lodge</span>
+                  <span>
+                    {isGameOffline('ski')
+                      ? isAdminUser
+                        ? 'Open Ski Lodge (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Open Ski Lodge'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
@@ -755,10 +820,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('pool') && !isAdminUser}
                   onClick={onSelectPool}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Play Pool 2.0</span>
+                  <span>
+                    {isGameOffline('pool')
+                      ? isAdminUser
+                        ? 'Play Pool 2.0 (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Pool 2.0'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
@@ -821,10 +893,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('heist') && !isAdminUser}
                   onClick={onSelectHeist}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Play Metro Heist</span>
+                  <span>
+                    {isGameOffline('heist')
+                      ? isAdminUser
+                        ? 'Play Metro Heist (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Metro Heist'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>

@@ -58,6 +58,9 @@ interface OnlineChessPanelProps {
   rematchRoom: OnlineChessGame | null;
   onAcceptDrawOffer: () => void;
   onDeclineDrawOffer: () => void;
+  syncStatus?: 'synced' | 'syncing' | 'reconnecting' | 'error';
+  onSyncNow?: () => void;
+  publicLobbiesEnabled?: boolean;
 }
 
 export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
@@ -89,6 +92,9 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
   rematchRoom,
   onAcceptDrawOffer,
   onDeclineDrawOffer,
+  syncStatus = 'synced',
+  onSyncNow,
+  publicLobbiesEnabled = true,
 }) => {
   const [visibility, setVisibility] = useState<OnlineVisibility>('link');
   const [joinCode, setJoinCode] = useState<string>('');
@@ -313,22 +319,50 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
       {activeGame ? (
         <div className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Globe className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-              <span className="font-mono text-xs font-bold text-stone-900 dark:text-stone-100">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Globe className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" />
+              <span className="font-mono text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
                 Room {activeGame.id}
               </span>
-              <span className="text-[11px] text-stone-500 dark:text-stone-400">
+              <span className="text-[11px] text-stone-500 dark:text-stone-400 whitespace-nowrap">
                 · {activeGame.status === 'open' ? 'Waiting' : activeGame.status === 'active' ? 'Live' : 'Finished'}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={onLeaveActiveRoom}
-              className="text-[11px] font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 underline"
-            >
-              Lobby
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {onSyncNow && (
+                <button
+                  type="button"
+                  onClick={onSyncNow}
+                  disabled={syncStatus === 'syncing'}
+                  title="Force sync board from server"
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                    syncStatus === 'error'
+                      ? 'border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 bg-red-50/70 dark:bg-red-950/30'
+                      : syncStatus === 'reconnecting'
+                        ? 'border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 bg-amber-50/70 dark:bg-amber-950/30'
+                        : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300 bg-stone-50 dark:bg-stone-800 hover:bg-stone-100 dark:hover:bg-stone-700'
+                  }`}
+                >
+                  <RefreshCw className={`w-2.5 h-2.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                  <span>
+                    {syncStatus === 'syncing'
+                      ? 'Syncing…'
+                      : syncStatus === 'reconnecting'
+                        ? 'Reconnecting'
+                        : syncStatus === 'error'
+                          ? 'Retry Sync'
+                          : 'Synced'}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onLeaveActiveRoom}
+                className="text-[11px] font-medium text-stone-500 hover:text-stone-900 dark:hover:text-stone-200 underline"
+              >
+                Lobby
+              </button>
+            </div>
           </div>
 
           {activeGame.status === 'open' && (
@@ -459,7 +493,7 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
 
             <button
               type="button"
-              disabled={isBusy}
+              disabled={isBusy || (visibility === 'public' && !publicLobbiesEnabled)}
               onClick={() => void onCreateChallenge(visibility)}
               className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 py-2 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 transition-colors"
             >
@@ -469,9 +503,18 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
                 <Swords className="w-3.5 h-3.5" />
               )}
               <span>
-                {visibility === 'link' ? 'Create Invite Link & Code' : 'Post Open Challenge'}
+                {visibility === 'public' && !publicLobbiesEnabled
+                  ? 'Public Lobbies Paused — Use Friend Link'
+                  : visibility === 'link'
+                    ? 'Create Invite Link & Code'
+                    : 'Post Open Challenge'}
               </span>
             </button>
+            {!publicLobbiesEnabled && visibility === 'public' && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                Public matchmaking is temporarily paused by an administrator. Friend invite links still work normally.
+              </p>
+            )}
           </div>
 
           {/* Join by Code */}

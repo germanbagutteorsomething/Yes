@@ -9,6 +9,20 @@ import { ARCADE_UNLOCKABLES, POOL_CUE_STYLES } from '../types/arcade';
 
 const ARCADE_KEY = 'squareeight_arcade_v1';
 
+let activeXpMultiplier = 1;
+
+export function setActiveXpMultiplier(multiplier: number): void {
+  if (!Number.isFinite(multiplier)) {
+    activeXpMultiplier = 1;
+    return;
+  }
+  activeXpMultiplier = Math.min(5, Math.max(1, multiplier));
+}
+
+export function getActiveXpMultiplier(): number {
+  return activeXpMultiplier;
+}
+
 export function getTodayDateKey(date = new Date()): string {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -261,7 +275,7 @@ function evaluateAndAutoClaimDaily(state: StoredArcadeState): StoredArcadeState 
     const val = state.dailyCounters[ch.metric] ?? 0;
     if (val >= ch.target) {
       nextClaimed.push(ch.id);
-      nextXp += ch.rewardXp;
+      nextXp += Math.round(ch.rewardXp * activeXpMultiplier);
       claimedCount += 1;
     }
   }
@@ -302,9 +316,11 @@ export function recordDailyProgress(updates: {
     driftBestScore: Math.max(c.driftBestScore ?? 0, updates.driftScore ?? 0),
   };
 
+  const scaledBonus = Math.round((updates.bonusXp ?? 0) * activeXpMultiplier);
+
   const withBonus: StoredArcadeState = {
     ...cur,
-    xp: cur.xp + (updates.bonusXp ?? 0),
+    xp: cur.xp + scaledBonus,
     dailyCounters: nextCounters,
   };
 

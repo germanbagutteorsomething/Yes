@@ -1,6 +1,6 @@
 /**
- * Security Rules Verification Suite — SquareEight Online Chess
- * Covers the 12 "Dirty Dozen" adversarial payloads defined in security_spec.md.
+ * Security Rules Verification Suite — SquareEight Arcade
+ * Covers the 16 "Dirty Dozen+" adversarial payloads defined in security_spec.md.
  */
 
 export const DIRTY_DOZEN_CASES = [
@@ -94,6 +94,44 @@ export const DIRTY_DOZEN_CASES = [
     auth: { uid: 'userC', token: { email_verified: true } },
     op: 'list',
     path: '/chessGames',
+    expectDenied: true,
+  },
+  {
+    name: '13. Anonymous or non-admin config edit',
+    auth: { uid: 'anonUser', token: { firebase: { sign_in_provider: 'anonymous' } } },
+    op: 'update',
+    path: '/arcadeConfig/global',
+    payloadOverride: { maintenanceMode: true },
+    expectDenied: true,
+  },
+  {
+    name: '14. Spoofed unverified admin email',
+    auth: {
+      uid: 'spoofUid',
+      token: { email: 'anadas.2013marokko@gmail.com', email_verified: false },
+    },
+    op: 'update',
+    path: '/arcadeConfig/global',
+    payloadOverride: { bannerEnabled: true },
+    expectDenied: true,
+  },
+  {
+    name: '15. Self-promotion in /admins',
+    auth: { uid: 'userC', token: { email: 'userC@example.com', email_verified: true } },
+    op: 'create',
+    path: '/admins/userC',
+    payloadOverride: { uid: 'userC', email: 'userC@example.com', role: 'moderator' },
+    expectDenied: true,
+  },
+  {
+    name: '16. Oversized config payload',
+    auth: {
+      uid: 'ownerUid',
+      token: { email: 'anadas.2013marokko@gmail.com', email_verified: true },
+    },
+    op: 'update',
+    path: '/arcadeConfig/global',
+    payloadOverride: { xpMultiplier: 99, bannerMessage: 'x'.repeat(250) },
     expectDenied: true,
   },
 ];

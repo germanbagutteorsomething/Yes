@@ -23,6 +23,23 @@ service cloud.firestore {
         && (request.auth.token.firebase.sign_in_provider == 'anonymous' || request.auth.token.email_verified == true);
     }
 
+    // Zero-DB-read owner check (safe inside allow list queries)
+    function isEmailAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'anadas.2013marokko@gmail.com';
+    }
+
+    // Full admin check including /admins/{uid} allowlist (for single-doc get/write/delete)
+    function isAdmin() {
+      return isEmailAdmin()
+        || (
+          isSignedIn()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 4 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -38,6 +55,71 @@ service cloud.firestore {
         && data.uid == request.auth.uid
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 32
         && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'addedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'role', 'addedByUid', 'updatedAt'])
+        && isValidUid(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.role in ['owner', 'moderator']
+        && isValidUid(data.addedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArcadeConfig(data) {
+      return data.keys().hasAll([
+          'id', 'bannerEnabled', 'bannerTone', 'bannerTitle', 'bannerMessage',
+          'maintenanceMode', 'maintenanceMessage', 'publicLobbiesEnabled',
+          'xpMultiplier', 'disabledGames', 'updatedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'bannerEnabled', 'bannerTone', 'bannerTitle', 'bannerMessage',
+          'maintenanceMode', 'maintenanceMessage', 'publicLobbiesEnabled',
+          'xpMultiplier', 'disabledGames', 'updatedByUid', 'updatedAt'
+        ])
+        && data.id == 'global'
+        && data.bannerEnabled is bool
+        && data.bannerTone in ['info', 'event', 'warning']
+        && data.bannerTitle is string && data.bannerTitle.size() <= 80
+        && data.bannerMessage is string && data.bannerMessage.size() <= 220
+        && data.maintenanceMode is bool
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 220
+        && data.publicLobbiesEnabled is bool
+        && (data.xpMultiplier is int || data.xpMultiplier is float)
+        && data.xpMultiplier >= 1 && data.xpMultiplier <= 5
+        && data.disabledGames is list && data.disabledGames.size() <= 5
+        && (data.disabledGames.size() == 0 || (data.disabledGames[0] is string && data.disabledGames[0].size() <= 20))
+        && isValidUid(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    match /admins/{userId} {
+      allow get: if (
+          isSignedIn()
+          && request.auth.token.email_verified == true
+          && isValidUid(userId)
+          && request.auth.uid == userId
+        ) || isEmailAdmin();
+      allow list: if isEmailAdmin();
+      allow create, update: if isEmailAdmin()
+        && isValidUid(userId)
+        && isValidAdminMember(incoming())
+        && incoming().uid == userId
+        && incoming().addedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isEmailAdmin() && isValidUid(userId);
+    }
+
+    match /arcadeConfig/{configId} {
+      allow get: if isAuthorizedPlayer() && configId == 'global';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && configId == 'global'
+        && isValidArcadeConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
 
     function isValidChessGame(data) {
@@ -190,6 +272,15 @@ service cloud.firestore {
         ]);
     }
 
+    function isAdminChessAbort() {
+      return isAdmin()
+        && incoming().status == 'aborted'
+        && incoming().endReason == 'aborted'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'endReason', 'endHeadline', 'endDetail', 'updatedAt'
+        ]);
+    }
+
     match /users/{userId} {
       allow get: if isAuthorizedPlayer()
         && userId is string && userId.size() >= 1 && userId.size() <= 128 && userId.matches('^[a-zA-Z0-9_\\-]+$')
@@ -209,20 +300,23 @@ service cloud.firestore {
     }
 
     match /chessGames/{gameId} {
-      allow get: if isAuthorizedPlayer()
+      allow get: if (isAuthorizedPlayer()
         && isValidId(gameId)
         && (
           resource.data.status == 'open'
           || resource.data.visibility == 'public'
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
-        );
+        )) || (isAdmin() && isValidId(gameId));
 
-      allow list: if isAuthorizedPlayer()
-        && (
-          (resource.data.visibility == 'public' && resource.data.status == 'open')
-          || resource.data.hostUid == request.auth.uid
-          || resource.data.guestUid == request.auth.uid
+      allow list: if isEmailAdmin()
+        || (
+          isAuthorizedPlayer()
+          && (
+            (resource.data.visibility == 'public' && resource.data.status == 'open')
+            || resource.data.hostUid == request.auth.uid
+            || resource.data.guestUid == request.auth.uid
+          )
         );
 
       allow create: if isAuthorizedPlayer()
@@ -246,15 +340,21 @@ service cloud.firestore {
       allow update: if isAuthorizedPlayer()
         && isValidId(gameId)
         && isValidChessGame(incoming())
-        && !(existing().status in ['finished', 'aborted'])
         && hasImmutableGameFields()
         && incoming().updatedAt == request.time
-        && (isJoinAction() || isMoveAction() || isDrawOfferAction() || isFinishAction());
+        && (
+          (
+            !(existing().status in ['finished', 'aborted'])
+            && (isJoinAction() || isMoveAction() || isDrawOfferAction() || isFinishAction())
+          )
+          || isAdminChessAbort()
+        );
 
-      allow delete: if isAuthorizedPlayer()
+      allow delete: if (isAuthorizedPlayer()
         && isValidId(gameId)
         && resource.data.status == 'open'
-        && resource.data.hostUid == request.auth.uid;
+        && resource.data.hostUid == request.auth.uid)
+        || (isAdmin() && isValidId(gameId));
     }
 
     function isValidPoolGame(data) {
@@ -353,21 +453,32 @@ service cloud.firestore {
         ]);
     }
 
+    function isAdminPoolAbort() {
+      return isAdmin()
+        && incoming().status == 'aborted'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'endReason', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
     match /poolGames/{gameId} {
-      allow get: if isAuthorizedPlayer()
+      allow get: if (isAuthorizedPlayer()
         && isValidId(gameId)
         && (
           resource.data.status == 'open'
           || resource.data.visibility == 'public'
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
-        );
+        )) || (isAdmin() && isValidId(gameId));
 
-      allow list: if isAuthorizedPlayer()
-        && (
-          (resource.data.visibility == 'public' && resource.data.status == 'open')
-          || resource.data.hostUid == request.auth.uid
-          || resource.data.guestUid == request.auth.uid
+      allow list: if isEmailAdmin()
+        || (
+          isAuthorizedPlayer()
+          && (
+            (resource.data.visibility == 'public' && resource.data.status == 'open')
+            || resource.data.hostUid == request.auth.uid
+            || resource.data.guestUid == request.auth.uid
+          )
         );
 
       allow create: if isAuthorizedPlayer()
@@ -389,15 +500,21 @@ service cloud.firestore {
       allow update: if isAuthorizedPlayer()
         && isValidId(gameId)
         && isValidPoolGame(incoming())
-        && !(existing().status in ['finished', 'aborted'])
         && hasImmutablePoolFields()
         && incoming().updatedAt == request.time
-        && (isPoolJoinAction() || isPoolShotAction() || isPoolFinishAction());
+        && (
+          (
+            !(existing().status in ['finished', 'aborted'])
+            && (isPoolJoinAction() || isPoolShotAction() || isPoolFinishAction())
+          )
+          || isAdminPoolAbort()
+        );
 
-      allow delete: if isAuthorizedPlayer()
+      allow delete: if (isAuthorizedPlayer()
         && isValidId(gameId)
         && resource.data.status == 'open'
-        && resource.data.hostUid == request.auth.uid;
+        && resource.data.hostUid == request.auth.uid)
+        || (isAdmin() && isValidId(gameId));
     }
 
     function isValidDriftRoom(data) {
@@ -501,21 +618,32 @@ service cloud.firestore {
         ]);
     }
 
+    function isAdminDriftAbort() {
+      return isAdmin()
+        && incoming().status == 'aborted'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'endReason', 'updatedAt'
+        ]);
+    }
+
     match /driftRooms/{roomId} {
-      allow get: if isAuthorizedPlayer()
+      allow get: if (isAuthorizedPlayer()
         && isValidId(roomId)
         && (
           resource.data.status == 'open'
           || resource.data.visibility == 'public'
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
-        );
+        )) || (isAdmin() && isValidId(roomId));
 
-      allow list: if isAuthorizedPlayer()
-        && (
-          (resource.data.visibility == 'public' && resource.data.status == 'open')
-          || resource.data.hostUid == request.auth.uid
-          || resource.data.guestUid == request.auth.uid
+      allow list: if isEmailAdmin()
+        || (
+          isAuthorizedPlayer()
+          && (
+            (resource.data.visibility == 'public' && resource.data.status == 'open')
+            || resource.data.hostUid == request.auth.uid
+            || resource.data.guestUid == request.auth.uid
+          )
         );
 
       allow create: if isAuthorizedPlayer()
@@ -540,15 +668,21 @@ service cloud.firestore {
       allow update: if isAuthorizedPlayer()
         && isValidId(roomId)
         && isValidDriftRoom(incoming())
-        && !(existing().status in ['finished', 'aborted'])
         && hasImmutableDriftFields()
         && incoming().updatedAt == request.time
-        && (isDriftJoinAction() || isDriftHostSyncAction() || isDriftGuestSyncAction() || isDriftFinishAction());
+        && (
+          (
+            !(existing().status in ['finished', 'aborted'])
+            && (isDriftJoinAction() || isDriftHostSyncAction() || isDriftGuestSyncAction() || isDriftFinishAction())
+          )
+          || isAdminDriftAbort()
+        );
 
-      allow delete: if isAuthorizedPlayer()
+      allow delete: if (isAuthorizedPlayer()
         && isValidId(roomId)
         && resource.data.status == 'open'
-        && resource.data.hostUid == request.auth.uid;
+        && resource.data.hostUid == request.auth.uid)
+        || (isAdmin() && isValidId(roomId));
     }
   }
 }
