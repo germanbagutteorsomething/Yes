@@ -66,7 +66,10 @@ import {
   subscribeToBannedUsersAdmin,
   subscribeToFeedbackReportsAdmin,
   subscribeToOnlinePresence,
+  subscribeToAdminSingleplayerGames,
   subscribeToPlayerAlertsAdmin,
+  adminDeleteSingleplayerMatch,
+  type SingleplayerMatchRecord,
   triggerUpdateMode,
 } from '../engine/adminService';
 import {
@@ -109,7 +112,7 @@ interface AdminPanelModalProps {
   onSignOut: () => Promise<void>;
 }
 
-type AdminTab = 'controls' | 'presence' | 'rooms' | 'inbox' | 'audit' | 'access';
+type AdminTab = 'controls' | 'presence' | 'rooms' | 'inbox' | 'audit' | 'access' | 'singleplayer';
 
 const XP_OPTIONS = [1, 1.5, 2, 3];
 const UPDATE_DURATION_OPTIONS = [30, 60, 120];
@@ -233,6 +236,39 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [newModEmail, setNewModEmail] = useState('');
   const [modBusy, setModBusy] = useState(false);
   const [copiedUid, setCopiedUid] = useState<string | null>(null);
+
+  // Singleplayer Chess Games
+  const [singleplayerMatches, setSingleplayerMatches] = useState<SingleplayerMatchRecord[]>([]);
+  const [singleplayerFilterMode, setSingleplayerFilterMode] = useState<string>('all');
+  const [inspectingMatch, setInspectingMatch] = useState<SingleplayerMatchRecord | null>(null);
+  const [matchBusyId, setMatchBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open || !adminStatus.isAdmin) return;
+    return subscribeToAdminSingleplayerGames(setSingleplayerMatches, () => {});
+  }, [adminStatus.isAdmin, open]);
+
+  const filteredSingleplayerMatches = useMemo(() => {
+    if (singleplayerFilterMode === 'all') return singleplayerMatches;
+    return singleplayerMatches.filter((m) => m.mode === singleplayerFilterMode);
+  }, [singleplayerFilterMode, singleplayerMatches]);
+
+  const handleDeleteSingleplayerMatch = async (matchId: string) => {
+    setMatchBusyId(matchId);
+    setFeedback(null);
+    try {
+      await adminDeleteSingleplayerMatch(matchId, user ?? undefined);
+      setFeedback({ tone: 'ok', text: `Deleted singleplayer match record ${matchId}.` });
+      if (inspectingMatch?.id === matchId) setInspectingMatch(null);
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete match record.',
+      });
+    } finally {
+      setMatchBusyId(null);
+    }
+  };
 
   useEffect(() => {
     setDraft(globalConfig);
@@ -1021,6 +1057,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     },
                     { id: 'audit', label: 'Audit Log' },
                     { id: 'access', label: 'Access & Sites' },
+                    {
+                      id: 'singleplayer',
+                      label: adminStatus.isOwner ? `Singleplayer (${singleplayerMatches.length})` : 'Singleplayer',
+                    },
                   ] as { id: AdminTab; label: string }[]
                 ).map((tab) => {
                   const active = activeTab === tab.id;
@@ -2790,6 +2830,158 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </div>
                   </section>
                 )}
+              </div>
+            )}
+
+            {/* Tab 7: Singleplayer Chess Games */}
+            {activeTab === 'singleplayer' && (
+              <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <h3 className="font-bold text-stone-900 dark:text-stone-100">
+                      Singleplayer Chess History ({filteredSingleplayerMatches.length})
+                    </h3>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      View singleplayer, bot, and Stockfish chess games completed by players across all sites.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={singleplayerFilterMode}
+                      onChange={(e) => setSingleplayerFilterMode(e.target.value)}
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-1.5 text-xs text-stone-800 dark:text-stone-200"
+                    >
+                      <option value="all">All Modes</option>
+                      <option value="stockfish">Stockfish / Bot</option>
+                      <option value="two-player">Two-Player Local</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden bg-white dark:bg-stone-900">
+                  {filteredSingleplayerMatches.length === 0 ? (
+                    <div className="px-6 py-12 text-center text-xs text-stone-500 dark:text-stone-400">
+                      No singleplayer chess games recorded yet.
+                    </div>
+                  ) : (
+                    filteredSingleplayerMatches.map((m) => {
+                      const timeLabel = formatRelativeSeconds(m.playedAtMs, nowMs);
+                      const outcome =
+                        m.winner === 'draw'
+                          ? 'Draw'
+                          : m.winner === m.humanColor
+                            ? 'Victory'
+                            : 'Defeat';
+
+                      return (
+                        <div key={m.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`font-semibold ${
+                                  outcome === 'Victory'
+                                    ? 'text-emerald-700 dark:text-emerald-400'
+                                    : outcome === 'Defeat'
+                                      ? 'text-red-600 dark:text-red-400'
+                                      : 'text-stone-700 dark:text-stone-300'
+                                }`}
+                              >
+                                {outcome}
+                              </span>
+                              <span className="text-stone-400">·</span>
+                              <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                {m.nickname} vs {m.opponentLabel}
+                              </span>
+                              <span className="text-stone-400">·</span>
+                              <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                                {Math.ceil(m.movesCount / 2)} moves
+                              </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                              <span>Mode: {m.mode}</span>
+                              <span>·</span>
+                              <span>{timeLabel}</span>
+                              <span>·</span>
+                              <span className="text-stone-400">UID: {m.uid.slice(0, 8)}…</span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setInspectingMatch(m)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                              <span>Inspect Board</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={matchBusyId === m.id}
+                              onClick={() => void handleDeleteSingleplayerMatch(m.id)}
+                              className="inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                              title="Delete record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Inspect Board Modal */}
+            {inspectingMatch && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-lg rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4 shadow-2xl">
+                  <div className="flex items-center justify-between">
+                    <div className="font-display font-bold text-stone-900 dark:text-stone-100 text-sm">
+                      Singleplayer Match · {inspectingMatch.nickname} vs {inspectingMatch.opponentLabel}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setInspectingMatch(null)}
+                      className="rounded-lg p-1 text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="w-64 mx-auto aspect-square">
+                    <ChessBoard
+                      fen={inspectingMatch.startFen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'}
+                      flipped={inspectingMatch.humanColor === 'b'}
+                      canInteract={false}
+                      activeTurn="w"
+                      humanColor={inspectingMatch.humanColor === 'b' ? 'b' : 'w'}
+                      lastMove={null}
+                      checkedKingSquare={null}
+                      theme="tournament"
+                      pieceSet="classic"
+                      soundEnabled={false}
+                      pendingPromotion={null}
+                      onAttemptMove={() => {}}
+                      onSelectPromotion={() => {}}
+                      onCancelPromotion={() => {}}
+                      isReviewingHistory={false}
+                      onJumpToLive={() => {}}
+                    />
+                  </div>
+
+                  <div className="font-mono text-xs text-stone-600 dark:text-stone-300 bg-stone-50 dark:bg-stone-800 p-3 rounded-lg max-h-36 overflow-y-auto space-y-1">
+                    <div className="font-bold text-stone-900 dark:text-stone-100 mb-1">Move List ({inspectingMatch.movesCount}):</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {inspectingMatch.moves.map((m, idx) => (
+                        <span key={idx} className="bg-white dark:bg-stone-900 px-1.5 py-0.5 rounded border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">
+                          {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}{m}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </div>

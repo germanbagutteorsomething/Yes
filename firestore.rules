@@ -648,6 +648,18 @@ service cloud.firestore {
         || (isAdmin() && isValidId(gameId));
     }
 
+    match /singleplayerChessGames/{matchId} {
+      allow get: if (isAuthorizedPlayer() && isValidId(matchId) && resource.data.uid == request.auth.uid) || (isAdmin() && isValidId(matchId));
+      allow list: if isEmailAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
+      allow create: if isAuthorizedPlayer()
+        && isValidId(matchId)
+        && incoming().id == matchId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if (isAuthorizedPlayer() && resource.data.uid == request.auth.uid) || (isAdmin() && isValidId(matchId));
+    }
+
     function isValidPoolGame(data) {
       return data.keys().hasAll([
           'id', 'status', 'visibility', 'mode', 'hostUid', 'hostName',

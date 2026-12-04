@@ -1297,3 +1297,101 @@ export async function removeAdminModerator(
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
+
+export interface SingleplayerMatchRecord {
+  id: string;
+  uid: string;
+  nickname: string;
+  mode: string;
+  opponentLabel: string;
+  humanColor: string;
+  winner: string;
+  movesCount: number;
+  moves: string[];
+  startFen: string;
+  playedAtMs: number;
+}
+
+export async function publishSingleplayerMatch(user: User, match: {
+  id: string;
+  mode: string;
+  opponentLabel: string;
+  humanColor: string;
+  winner: string;
+  movesCount: number;
+  moves: (string | { san: string })[];
+  startFen: string;
+  playedAt: string | number;
+}): Promise<void> {
+  const path = `singleplayerChessGames/${match.id}`;
+  try {
+    await setDoc(doc(db, 'singleplayerChessGames', match.id), {
+      id: match.id,
+      uid: user.uid,
+      nickname: user.displayName || user.email || 'Player',
+      mode: match.mode,
+      opponentLabel: match.opponentLabel,
+      humanColor: match.humanColor,
+      winner: match.winner,
+      movesCount: match.movesCount,
+      moves: match.moves.map((m) => (typeof m === 'string' ? m : m.san || '')),
+      startFen: match.startFen,
+      playedAt: match.playedAt,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    console.warn('Could not publish singleplayer match to cloud:', err);
+  }
+}
+
+export function subscribeToAdminSingleplayerGames(
+  onData: (records: SingleplayerMatchRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'singleplayerChessGames'), orderBy('playedAt', 'desc'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const records = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: String(data.id ?? d.id),
+          uid: String(data.uid ?? ''),
+          nickname: String(data.nickname ?? 'Player'),
+          mode: String(data.mode ?? 'stockfish'),
+          opponentLabel: String(data.opponentLabel ?? 'Opponent'),
+          humanColor: String(data.humanColor ?? 'w'),
+          winner: String(data.winner ?? ''),
+          movesCount: Number(data.movesCount ?? 0),
+          moves: Array.isArray(data.moves) ? data.moves.map(String) : [],
+          startFen: String(data.startFen ?? ''),
+          playedAtMs: toTimestampMs(data.playedAt) || Number(data.playedAt ?? Date.now()),
+        };
+      });
+      onData(records);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function adminDeleteSingleplayerMatch(matchId: string, adminUser?: User): Promise<void> {
+  const cleanId = matchId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanId) return;
+  const path = `singleplayerChessGames/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'singleplayerChessGames', cleanId));
+    if (adminUser) {
+      void appendAdminAuditLog({
+        actorUser: adminUser,
+        action: 'SINGLEPLAYER_MATCH_DELETE',
+        target: cleanId,
+        detail: 'Deleted singleplayer chess match record',
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+

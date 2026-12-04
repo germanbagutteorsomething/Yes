@@ -64,6 +64,7 @@ import {
   clearOnlinePresence,
   isBanActive,
   publishOnlinePresence,
+  publishSingleplayerMatch,
   subscribeToGlobalArcadeConfig,
   subscribeToMyBanStatus,
   subscribeToMyPlayerAlerts,
@@ -1435,6 +1436,9 @@ export default function App() {
     };
 
     setSavedMatches(saveMatchToHistory(record));
+    if (firebaseUser) {
+      void publishSingleplayerMatch(firebaseUser, record);
+    }
 
     if (gameMode === 'stockfish' && gameResult.winner === humanColor) {
       if (opponentKind === 'bot') {
