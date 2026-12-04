@@ -11,6 +11,7 @@
 8. **Termination & Admin Override**: Verified admins (`email_verified == true` matching owner email or `/admins/{uid}`) can inspect, abort, or delete stale multiplayer rooms across all games, while regular participants cannot alter finished rooms.
 9. **Global Config Write Lock**: `/arcadeConfig/global` is readable by signed-in players for live banners/toggles, never listable, and writable strictly by verified admins (`isAdmin()`).
 10. **Admin Roster Integrity**: `/admins/{userId}` can only be listed, created, updated, or deleted by the verified owner email; users cannot self-promote.
+11. **Live Presence Privacy**: `/onlinePresence/{userId}` contains zero PII, can only be written for `request.auth.uid == userId` with `lastSeenAt == request.time`, and can only be listed by verified owner admin (`isEmailAdmin()`).
 
 ## Phase 2: "Dirty Dozen+" Adversarial Payloads
 1. **Unauthenticated create**: `auth = null` attempting `create /chessGames/ROOM01` -> `PERMISSION_DENIED`.
@@ -29,3 +30,5 @@
 14. **Spoofed unverified admin email**: Token with `email == owner` but `email_verified: false` writing `/arcadeConfig/global` -> `PERMISSION_DENIED`.
 15. **Self-promotion in `/admins`**: Non-owner creating `/admins/{myUid}` -> `PERMISSION_DENIED`.
 16. **Oversized config payload**: Writing `bannerMessage` > 220 chars or `xpMultiplier` > 5 -> `PERMISSION_DENIED`.
+17. **Presence scraping / spoofing**: Non-admin listing `/onlinePresence` or writing another user's `/onlinePresence/{otherUid}` -> `PERMISSION_DENIED`.
+18. **Out-of-bounds update timer**: Writing `updateCountdownSeconds: 9999` or negative duration to `/arcadeConfig/global` -> `PERMISSION_DENIED`.

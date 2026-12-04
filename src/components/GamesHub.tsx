@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -26,7 +26,7 @@ import poolHubCover from '../assets/images/pool_hub_cover_1795612322722.jpg';
 import skiHubCover from '../assets/images/ski_hub_cover_1795596698560.jpg';
 import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
-import type { AdminControlledGameId } from '../types/admin';
+import type { AdminControlledGameId, AdminFeaturedGame } from '../types/admin';
 import { ARCADE_UNLOCKABLES, type StoredArcadeState } from '../types/arcade';
 import type { AppView } from '../types/chess';
 import type { SkiMapId } from '../types/ski';
@@ -62,6 +62,7 @@ interface GamesHubProps {
   onToggleSound: () => void;
   onOpenSettings: () => void;
   disabledGames?: AdminControlledGameId[];
+  featuredSpotlight?: AdminFeaturedGame;
   xpMultiplier?: number;
   isAdminUser?: boolean;
   onOpenAdmin?: () => void;
@@ -81,11 +82,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onToggleSound,
   onOpenSettings,
   disabledGames = [],
+  featuredSpotlight = 'default',
   xpMultiplier = 1,
   isAdminUser = false,
   onOpenAdmin,
 }) => {
-  const [spotlightId, setSpotlightId] = useState<SpotlightId>('drift');
+  const [spotlightId, setSpotlightId] = useState<SpotlightId>(
+    featuredSpotlight !== 'default' ? featuredSpotlight : 'drift'
+  );
   const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
     drift: false,
     chess: false,
@@ -95,6 +99,12 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (featuredSpotlight && featuredSpotlight !== 'default') {
+      setSpotlightId(featuredSpotlight);
+    }
+  }, [featuredSpotlight]);
 
   const markImgError = (id: SpotlightId) => {
     setImgErrors((prev) => ({ ...prev, [id]: true }));

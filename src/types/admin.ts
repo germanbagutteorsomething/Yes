@@ -2,6 +2,12 @@ export type AdminBannerTone = 'info' | 'event' | 'warning';
 
 export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist';
 
+export type AdminActiveArea = 'hub' | AdminControlledGameId;
+
+export type AdminFeaturedGame = 'default' | AdminControlledGameId;
+
+export type AdminForceTheme = 'user' | 'dark' | 'light';
+
 export interface ArcadeGlobalConfig {
   id: 'global';
   bannerEnabled: boolean;
@@ -13,8 +19,24 @@ export interface ArcadeGlobalConfig {
   publicLobbiesEnabled: boolean;
   xpMultiplier: number;
   disabledGames: AdminControlledGameId[];
+  updateModeActive: boolean;
+  updateCountdownSeconds: number;
+  updateMessage: string;
+  guestPlayEnabled: boolean;
+  featuredGame: AdminFeaturedGame;
+  forceTheme: AdminForceTheme;
   updatedByUid: string;
   updatedAtMs: number;
+}
+
+export interface OnlinePresenceRecord {
+  uid: string;
+  nickname: string;
+  accountType: 'guest' | 'google';
+  activeGame: AdminActiveArea;
+  host: string;
+  userAgentKind: 'desktop' | 'mobile';
+  lastSeenAtMs: number;
 }
 
 export interface AdminMemberRecord {
@@ -50,6 +72,9 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'heist', label: 'Metro Heist 3D', subtitle: 'Vault Jobs & Police Chases' },
 ];
 
+export const DEFAULT_UPDATE_MESSAGE =
+  'A new SquareEight update is deploying. This site will automatically refresh when the countdown ends.';
+
 export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   id: 'global',
   bannerEnabled: false,
@@ -62,6 +87,12 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   publicLobbiesEnabled: true,
   xpMultiplier: 1,
   disabledGames: [],
+  updateModeActive: false,
+  updateCountdownSeconds: 60,
+  updateMessage: DEFAULT_UPDATE_MESSAGE,
+  guestPlayEnabled: true,
+  featuredGame: 'default',
+  forceTheme: 'user',
   updatedByUid: '',
   updatedAtMs: 0,
 };

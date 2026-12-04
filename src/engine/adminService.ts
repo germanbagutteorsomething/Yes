@@ -17,12 +17,17 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   ADMIN_CONTROLLED_GAMES,
   DEFAULT_ARCADE_CONFIG,
+  DEFAULT_UPDATE_MESSAGE,
+  type AdminActiveArea,
   type AdminBannerTone,
   type AdminControlledGameId,
+  type AdminFeaturedGame,
+  type AdminForceTheme,
   type AdminMemberRecord,
   type AdminRoomGameType,
   type AdminRoomSummary,
   type ArcadeGlobalConfig,
+  type OnlinePresenceRecord,
 } from '../types/admin';
 
 export const ADMIN_OWNER_EMAIL = 'anadas.2013marokko@gmail.com';
@@ -30,6 +35,15 @@ export const ADMIN_OWNER_EMAIL = 'anadas.2013marokko@gmail.com';
 const VALID_GAME_IDS = new Set<AdminControlledGameId>(
   ADMIN_CONTROLLED_GAMES.map((g) => g.id)
 );
+
+const VALID_ACTIVE_AREAS = new Set<AdminActiveArea>([
+  'hub',
+  'chess',
+  'drift',
+  'ski',
+  'pool',
+  'heist',
+]);
 
 function toTimestampMs(val: unknown): number {
   if (
@@ -76,10 +90,29 @@ function normalizeBannerTone(tone: unknown): AdminBannerTone {
   return 'event';
 }
 
+function normalizeFeaturedGame(val: unknown): AdminFeaturedGame {
+  if (val === 'default') return 'default';
+  if (typeof val === 'string' && VALID_GAME_IDS.has(val as AdminControlledGameId)) {
+    return val as AdminControlledGameId;
+  }
+  return 'default';
+}
+
+function normalizeForceTheme(val: unknown): AdminForceTheme {
+  if (val === 'dark' || val === 'light' || val === 'user') return val;
+  return 'user';
+}
+
 function clampXpMultiplier(val: unknown): number {
   const num = Number(val);
   if (!Number.isFinite(num)) return 1;
   return Math.min(5, Math.max(1, Math.round(num * 2) / 2));
+}
+
+function clampUpdateCountdown(val: unknown): number {
+  const num = Math.round(Number(val));
+  if (!Number.isFinite(num)) return 60;
+  return Math.min(300, Math.max(10, num));
 }
 
 function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
@@ -102,6 +135,14 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
       data.publicLobbiesEnabled === undefined ? true : Boolean(data.publicLobbiesEnabled),
     xpMultiplier: clampXpMultiplier(data.xpMultiplier ?? 1),
     disabledGames,
+    updateModeActive: Boolean(data.updateModeActive),
+    updateCountdownSeconds: clampUpdateCountdown(data.updateCountdownSeconds ?? 60),
+    updateMessage:
+      String(data.updateMessage ?? DEFAULT_UPDATE_MESSAGE).slice(0, 180) || DEFAULT_UPDATE_MESSAGE,
+    guestPlayEnabled:
+      data.guestPlayEnabled === undefined ? true : Boolean(data.guestPlayEnabled),
+    featuredGame: normalizeFeaturedGame(data.featuredGame),
+    forceTheme: normalizeForceTheme(data.forceTheme),
     updatedByUid: String(data.updatedByUid ?? ''),
     updatedAtMs: toTimestampMs(data.updatedAt),
   };
@@ -149,6 +190,13 @@ export async function saveGlobalArcadeConfig(
       publicLobbiesEnabled: Boolean(draft.publicLobbiesEnabled),
       xpMultiplier: clampXpMultiplier(draft.xpMultiplier),
       disabledGames: cleanDisabled,
+      updateModeActive: Boolean(draft.updateModeActive),
+      updateCountdownSeconds: clampUpdateCountdown(draft.updateCountdownSeconds),
+      updateMessage:
+        (draft.updateMessage.trim() || DEFAULT_UPDATE_MESSAGE).slice(0, 180),
+      guestPlayEnabled: Boolean(draft.guestPlayEnabled),
+      featuredGame: normalizeFeaturedGame(draft.featuredGame),
+      forceTheme: normalizeForceTheme(draft.forceTheme),
       updatedByUid: user.uid,
       updatedAt: serverTimestamp(),
     };
@@ -157,6 +205,122 @@ export async function saveGlobalArcadeConfig(
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
+}
+
+export async function triggerUpdateMode(
+  user: User,
+  currentConfig: ArcadeGlobalConfig,
+  seconds = 60,
+  customMessage?: string
+): Promise<void> {
+  await saveGlobalArcadeConfig(user, {
+    ...currentConfig,
+    updateModeActive: true,
+    updateCountdownSeconds: clampUpdateCountdown(seconds),
+    updateMessage: (customMessage ?? currentConfig.updateMessage).trim() || DEFAULT_UPDATE_MESSAGE,
+  });
+}
+
+export async function cancelUpdateMode(
+  user: User,
+  currentConfig: ArcadeGlobalConfig
+): Promise<void> {
+  await saveGlobalArcadeConfig(user, {
+    ...currentConfig,
+    updateModeActive: false,
+  });
+}
+
+function detectUserAgentKind(): 'desktop' | 'mobile' {
+  if (typeof navigator === 'undefined') return 'desktop';
+  return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile' : 'desktop';
+}
+
+export async function publishOnlinePresence(params: {
+  user: User;
+  nickname: string;
+  activeGame: AdminActiveArea;
+}): Promise<void> {
+  const { user, nickname, activeGame } = params;
+  const cleanNick = nickname.trim().slice(0, 40) || (user.isAnonymous ? 'Guest Player' : 'Player');
+  const safeArea: AdminActiveArea = VALID_ACTIVE_AREAS.has(activeGame) ? activeGame : 'hub';
+  const rawHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const cleanHost = (rawHost || 'localhost').slice(0, 80);
+
+  try {
+    await setDoc(doc(db, 'onlinePresence', user.uid), {
+      uid: user.uid,
+      nickname: cleanNick,
+      accountType: user.isAnonymous ? 'guest' : 'google',
+      activeGame: safeArea,
+      host: cleanHost,
+      userAgentKind: detectUserAgentKind(),
+      lastSeenAt: serverTimestamp(),
+    });
+  } catch {
+    // Background presence heartbeat should fail quietly when offline or blocked
+  }
+}
+
+export async function clearOnlinePresence(uid: string): Promise<void> {
+  if (!uid) return;
+  try {
+    await deleteDoc(doc(db, 'onlinePresence', uid));
+  } catch {
+    // Best effort on unload
+  }
+}
+
+export function subscribeToOnlinePresence(
+  onData: (records: OnlinePresenceRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'onlinePresence'), orderBy('lastSeenAt', 'desc'), limit(80));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const records: OnlinePresenceRecord[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const area = String(data.activeGame ?? 'hub') as AdminActiveArea;
+        return {
+          uid: String(data.uid ?? d.id),
+          nickname: String(data.nickname ?? 'Player').slice(0, 40),
+          accountType: data.accountType === 'google' ? 'google' : 'guest',
+          activeGame: VALID_ACTIVE_AREAS.has(area) ? area : 'hub',
+          host: String(data.host ?? 'localhost').slice(0, 80),
+          userAgentKind: data.userAgentKind === 'mobile' ? 'mobile' : 'desktop',
+          lastSeenAtMs: toTimestampMs(data.lastSeenAt),
+        };
+      });
+      onData(records);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function adminRemovePresence(uid: string): Promise<void> {
+  const cleanUid = uid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid) return;
+  const path = `onlinePresence/${cleanUid}`;
+  try {
+    await deleteDoc(doc(db, 'onlinePresence', cleanUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function adminPruneStalePresence(
+  records: OnlinePresenceRecord[],
+  staleAfterMs = 150_000
+): Promise<number> {
+  const now = Date.now();
+  const targets = records
+    .filter((r) => r.lastSeenAtMs === 0 || now - r.lastSeenAtMs > staleAfterMs)
+    .slice(0, 30);
+  await Promise.all(targets.map((r) => adminRemovePresence(r.uid)));
+  return targets.length;
 }
 
 export function subscribeToAdminChessRooms(

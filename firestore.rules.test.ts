@@ -134,4 +134,19 @@ export const DIRTY_DOZEN_CASES = [
     payloadOverride: { xpMultiplier: 99, bannerMessage: 'x'.repeat(250) },
     expectDenied: true,
   },
+  {
+    name: '17. Presence scraping by non-admin player',
+    auth: { uid: 'userC', token: { email: 'userC@example.com', email_verified: true } },
+    op: 'list',
+    path: '/onlinePresence',
+    expectDenied: true,
+  },
+  {
+    name: '18. Presence spoofing for another user UID',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    op: 'create',
+    path: '/onlinePresence/userB',
+    payloadOverride: { uid: 'userA', nickname: 'Spoof' },
+    expectDenied: true,
+  },
 ];

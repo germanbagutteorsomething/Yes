@@ -71,12 +71,18 @@ service cloud.firestore {
       return data.keys().hasAll([
           'id', 'bannerEnabled', 'bannerTone', 'bannerTitle', 'bannerMessage',
           'maintenanceMode', 'maintenanceMessage', 'publicLobbiesEnabled',
-          'xpMultiplier', 'disabledGames', 'updatedByUid', 'updatedAt'
+          'xpMultiplier', 'disabledGames',
+          'updateModeActive', 'updateCountdownSeconds', 'updateMessage',
+          'guestPlayEnabled', 'featuredGame', 'forceTheme',
+          'updatedByUid', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'id', 'bannerEnabled', 'bannerTone', 'bannerTitle', 'bannerMessage',
           'maintenanceMode', 'maintenanceMessage', 'publicLobbiesEnabled',
-          'xpMultiplier', 'disabledGames', 'updatedByUid', 'updatedAt'
+          'xpMultiplier', 'disabledGames',
+          'updateModeActive', 'updateCountdownSeconds', 'updateMessage',
+          'guestPlayEnabled', 'featuredGame', 'forceTheme',
+          'updatedByUid', 'updatedAt'
         ])
         && data.id == 'global'
         && data.bannerEnabled is bool
@@ -90,8 +96,36 @@ service cloud.firestore {
         && data.xpMultiplier >= 1 && data.xpMultiplier <= 5
         && data.disabledGames is list && data.disabledGames.size() <= 5
         && (data.disabledGames.size() == 0 || (data.disabledGames[0] is string && data.disabledGames[0].size() <= 20))
+        && data.updateModeActive is bool
+        && data.updateCountdownSeconds is int
+        && data.updateCountdownSeconds >= 10 && data.updateCountdownSeconds <= 300
+        && data.updateMessage is string && data.updateMessage.size() <= 180
+        && data.guestPlayEnabled is bool
+        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.forceTheme in ['user', 'dark', 'light']
         && isValidUid(data.updatedByUid)
         && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlinePresence(data) {
+      return data.keys().hasAll([
+          'uid', 'nickname', 'accountType', 'activeGame', 'host', 'userAgentKind', 'lastSeenAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'nickname', 'accountType', 'activeGame', 'host', 'userAgentKind', 'lastSeenAt'
+        ])
+        && isValidUid(data.uid)
+        && data.uid == request.auth.uid
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && (
+          (data.accountType == 'guest' && request.auth.token.firebase.sign_in_provider == 'anonymous')
+          || (data.accountType == 'google' && request.auth.token.firebase.sign_in_provider != 'anonymous')
+        )
+        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
+        && data.userAgentKind in ['desktop', 'mobile']
+        && data.lastSeenAt is timestamp
+        && data.lastSeenAt == request.time;
     }
 
     match /admins/{userId} {
@@ -120,6 +154,24 @@ service cloud.firestore {
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if false;
+    }
+
+    match /onlinePresence/{userId} {
+      allow get: if (
+          isAuthorizedPlayer()
+          && isValidUid(userId)
+          && request.auth.uid == userId
+        ) || (isAdmin() && isValidUid(userId));
+      allow list: if isEmailAdmin();
+      allow create, update: if isAuthorizedPlayer()
+        && isValidUid(userId)
+        && request.auth.uid == userId
+        && isValidOnlinePresence(incoming());
+      allow delete: if (
+          isAuthorizedPlayer()
+          && isValidUid(userId)
+          && request.auth.uid == userId
+        ) || (isAdmin() && isValidUid(userId));
     }
 
     function isValidChessGame(data) {

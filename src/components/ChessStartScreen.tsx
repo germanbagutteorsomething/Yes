@@ -117,6 +117,7 @@ interface ChessStartScreenProps {
   onAcceptOnlineDraw: () => void;
   onDeclineOnlineDraw: () => void;
   publicLobbiesEnabled?: boolean;
+  guestPlayEnabled?: boolean;
 }
 
 export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
@@ -176,6 +177,7 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
   onAcceptOnlineDraw,
   onDeclineOnlineDraw,
   publicLobbiesEnabled = true,
+  guestPlayEnabled = true,
 }) => {
   const activeVariantMeta = GAME_VARIANTS.find((v) => v.id === variant) ?? GAME_VARIANTS[0];
   const [variantTab, setVariantTab] = useState<VariantCategory>(activeVariantMeta.category);
@@ -530,6 +532,7 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
                 onAcceptDrawOffer={onAcceptOnlineDraw}
                 onDeclineDrawOffer={onDeclineOnlineDraw}
                 publicLobbiesEnabled={publicLobbiesEnabled}
+                guestPlayEnabled={guestPlayEnabled}
               />
             </div>
           )}

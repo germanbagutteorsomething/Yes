@@ -571,6 +571,27 @@
         "disabledGames": {
           "type": "array"
         },
+        "updateModeActive": {
+          "type": "boolean"
+        },
+        "updateCountdownSeconds": {
+          "type": "integer"
+        },
+        "updateMessage": {
+          "type": "string",
+          "maxLength": 180
+        },
+        "guestPlayEnabled": {
+          "type": "boolean"
+        },
+        "featuredGame": {
+          "type": "string",
+          "enum": ["default", "chess", "drift", "ski", "pool", "heist"]
+        },
+        "forceTheme": {
+          "type": "string",
+          "enum": ["user", "dark", "light"]
+        },
         "updatedByUid": {
           "type": "string",
           "maxLength": 128
@@ -591,8 +612,62 @@
         "publicLobbiesEnabled",
         "xpMultiplier",
         "disabledGames",
+        "updateModeActive",
+        "updateCountdownSeconds",
+        "updateMessage",
+        "guestPlayEnabled",
+        "featuredGame",
+        "forceTheme",
         "updatedByUid",
         "updatedAt"
+      ]
+    },
+    "OnlinePresence": {
+      "title": "OnlinePresence",
+      "description": "Lightweight non-PII live player heartbeat visible only to verified administrators.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["guest", "google"]
+        },
+        "activeGame": {
+          "type": "string",
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist"]
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "userAgentKind": {
+          "type": "string",
+          "enum": ["desktop", "mobile"]
+        },
+        "lastSeenAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "nickname",
+        "accountType",
+        "activeGame",
+        "host",
+        "userAgentKind",
+        "lastSeenAt"
       ]
     }
   },
@@ -614,6 +689,12 @@
         "$ref": "#/entities/ArcadeConfig"
       },
       "description": "Global cross-site settings synchronized across all deployments in real time."
+    },
+    "/onlinePresence/{userId}": {
+      "schema": {
+        "$ref": "#/entities/OnlinePresence"
+      },
+      "description": "Live non-PII player activity heartbeats for admin monitoring."
     },
     "/chessGames/{gameId}": {
       "schema": {

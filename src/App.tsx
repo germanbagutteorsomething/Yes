@@ -58,7 +58,12 @@ import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach'
 import { detectOpening } from './data/openings';
 import { useFullscreen } from './hooks/useFullscreen';
 import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from './firebase';
-import { checkIsUserAdmin, subscribeToGlobalArcadeConfig } from './engine/adminService';
+import {
+  checkIsUserAdmin,
+  clearOnlinePresence,
+  publishOnlinePresence,
+  subscribeToGlobalArcadeConfig,
+} from './engine/adminService';
 import { getBotMove } from './engine/botService';
 import {
   cancelOnlineChallenge,
@@ -349,6 +354,8 @@ export default function App() {
   }>({ isAdmin: false, isOwner: false, role: null });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
   const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
+  const [updateRemainingSeconds, setUpdateRemainingSeconds] = useState<number | null>(null);
+  const updateFallbackStartRef = useRef<{ key: string; startMs: number } | null>(null);
 
   // Game configuration
   const [gameMode, setGameMode] = useState<GameMode>('stockfish');
@@ -554,6 +561,121 @@ export default function App() {
   useEffect(() => {
     setActiveXpMultiplier(globalArcadeConfig.xpMultiplier);
   }, [globalArcadeConfig.xpMultiplier]);
+
+  // Publish lightweight live player heartbeat across all deployments for admin visibility
+  useEffect(() => {
+    if (!firebaseUser) return;
+    const sendBeat = () => {
+      void publishOnlinePresence({
+        user: firebaseUser,
+        nickname: onlineNickname,
+        activeGame,
+      });
+    };
+    sendBeat();
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        sendBeat();
+      }
+    }, 45_000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendBeat();
+      }
+    };
+    const onPageHide = () => {
+      void clearOnlinePresence(firebaseUser.uid);
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [activeGame, firebaseUser, onlineNickname]);
+
+  // Live 1-minute (configurable) Update Mode countdown with single-shot auto-refresh (loop-safe)
+  const triggerManualUpdateRefresh = useCallback(() => {
+    const cycleKey =
+      globalArcadeConfig.updatedAtMs > 0 ? String(globalArcadeConfig.updatedAtMs) : '';
+    if (cycleKey) {
+      try {
+        window.sessionStorage.setItem('sq8_reloaded_update_key', cycleKey);
+      } catch {
+        // ignore storage failures
+      }
+    }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => reg?.update())
+        .catch(() => {})
+        .finally(() => window.location.reload());
+      return;
+    }
+    window.location.reload();
+  }, [globalArcadeConfig.updatedAtMs]);
+
+  useEffect(() => {
+    if (!globalArcadeConfig.updateModeActive || globalArcadeConfig.updatedAtMs <= 0) {
+      setUpdateRemainingSeconds(null);
+      return;
+    }
+
+    const cycleKey = String(globalArcadeConfig.updatedAtMs);
+    try {
+      if (window.sessionStorage.getItem('sq8_reloaded_update_key') === cycleKey) {
+        setUpdateRemainingSeconds(null);
+        return;
+      }
+    } catch {
+      // continue if sessionStorage unavailable
+    }
+
+    const totalSec = Math.max(
+      10,
+      Math.min(300, Math.round(globalArcadeConfig.updateCountdownSeconds || 60))
+    );
+    const now = Date.now();
+    const rawElapsedMs = now - globalArcadeConfig.updatedAtMs;
+
+    // Ignore expired rollout cycles (> countdown + 45s) so late visitors don't get stuck reloading
+    if (Math.abs(rawElapsedMs) <= 600_000 && rawElapsedMs > (totalSec + 45) * 1000) {
+      setUpdateRemainingSeconds(null);
+      return;
+    }
+
+    let startMs = globalArcadeConfig.updatedAtMs;
+    if (Math.abs(rawElapsedMs) > 600_000) {
+      if (!updateFallbackStartRef.current || updateFallbackStartRef.current.key !== cycleKey) {
+        updateFallbackStartRef.current = { key: cycleKey, startMs: now };
+      }
+      startMs = updateFallbackStartRef.current.startMs;
+    }
+
+    let reloaded = false;
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((startMs + totalSec * 1000 - Date.now()) / 1000));
+      setUpdateRemainingSeconds(rem);
+      if (rem <= 0 && !reloaded) {
+        reloaded = true;
+        triggerManualUpdateRefresh();
+      }
+    };
+
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [
+    globalArcadeConfig.updateCountdownSeconds,
+    globalArcadeConfig.updateModeActive,
+    globalArcadeConfig.updatedAtMs,
+    triggerManualUpdateRefresh,
+  ]);
 
   useEffect(() => {
     if (!firebaseUser) {
@@ -856,6 +978,10 @@ export default function App() {
 
   const handleCreateOnlineChallenge = async (visibility: OnlineVisibility) => {
     if (!firebaseUser) return;
+    if (firebaseUser.isAnonymous && !globalArcadeConfig.guestPlayEnabled) {
+      setOnlineError('Guest online play is paused by an administrator — please sign in with Google.');
+      return;
+    }
     if (visibility === 'public' && !globalArcadeConfig.publicLobbiesEnabled) {
       setOnlineError('Public matchmaking lobbies are paused by an administrator. Use Friend Link instead.');
       return;
@@ -887,6 +1013,10 @@ export default function App() {
 
   const handleJoinOnlineByCode = async (code: string) => {
     if (!firebaseUser) return;
+    if (firebaseUser.isAnonymous && !globalArcadeConfig.guestPlayEnabled) {
+      setOnlineError('Guest online play is paused by an administrator — please sign in with Google.');
+      return;
+    }
     setOnlineBusy(true);
     setOnlineError(null);
     try {
@@ -937,6 +1067,10 @@ export default function App() {
   };
 
   const handleSignInGuest = async () => {
+    if (!globalArcadeConfig.guestPlayEnabled) {
+      setOnlineError('Guest login is currently paused by an administrator — please sign in with Google.');
+      return;
+    }
     setOnlineBusy(true);
     setOnlineError(null);
     try {
@@ -1046,14 +1180,21 @@ export default function App() {
     setArcadeState(loadArcadeState());
   }, []);
 
+  const effectiveDarkMode =
+    globalArcadeConfig.forceTheme === 'dark'
+      ? true
+      : globalArcadeConfig.forceTheme === 'light'
+        ? false
+        : darkMode;
+
   // Persist UI preferences & sync <html>.dark
   useEffect(() => {
     const root = document.documentElement;
-    if (darkMode) root.classList.add('dark');
+    if (effectiveDarkMode) root.classList.add('dark');
     else root.classList.remove('dark');
 
     savePreferences({ darkMode, soundEnabled, boardTheme, pieceSet, skiLegacyPhysics });
-  }, [boardTheme, darkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
+  }, [boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
 
   // Terminate worker on unmount
   useEffect(() => {
@@ -3105,6 +3246,37 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2] dark:bg-[#0E0E0D] text-stone-900 dark:text-stone-100 transition-colors">
+      {/* Live Update Mode Countdown Banner */}
+      {updateRemainingSeconds !== null && (
+        <div
+          role="alert"
+          aria-live="polite"
+          className="border-b border-amber-400/80 dark:border-amber-700/80 bg-amber-100 dark:bg-amber-950/90 px-4 py-2.5 text-xs text-amber-950 dark:text-amber-100"
+        >
+          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <RefreshCw className="w-4 h-4 shrink-0 text-amber-700 dark:text-amber-300 animate-spin" aria-hidden="true" />
+              <div className="min-w-0">
+                <span className="font-mono font-bold tabular-nums mr-2">
+                  Auto-refresh in {Math.floor(updateRemainingSeconds / 60)}:
+                  {String(updateRemainingSeconds % 60).padStart(2, '0')}
+                </span>
+                <span className="font-medium">
+                  {globalArcadeConfig.updateMessage}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={triggerManualUpdateRefresh}
+              className="rounded-md bg-amber-700 hover:bg-amber-800 px-3 py-1 text-[11px] font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Refresh Now
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Admin Maintenance Bypass Strip */}
       {globalArcadeConfig.maintenanceMode && adminStatus.isAdmin && (
         <div className="border-b border-rose-300/70 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/60 px-4 py-2 text-xs text-rose-900 dark:text-rose-200">
@@ -3456,12 +3628,13 @@ export default function App() {
             onSelectPool={handleSelectPool}
             onSelectHeist={handleSelectHeist}
             onSelectDrift={handleSelectDrift}
-            darkMode={darkMode}
+            darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled((s) => !s)}
             onOpenSettings={() => setSettingsOpen(true)}
             disabledGames={globalArcadeConfig.disabledGames}
+            featuredSpotlight={globalArcadeConfig.featuredGame}
             xpMultiplier={globalArcadeConfig.xpMultiplier}
             isAdminUser={adminStatus.isAdmin}
             onOpenAdmin={() => setAdminModalOpen(true)}
@@ -3680,6 +3853,7 @@ export default function App() {
             onAcceptOnlineDraw={handleAcceptOnlineDraw}
             onDeclineOnlineDraw={handleDeclineOnlineDraw}
             publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+            guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
           />
         )}
 
@@ -3969,6 +4143,7 @@ export default function App() {
                   syncStatus={onlineSyncStatus}
                   onSyncNow={() => void handleSyncOnlineRoomNow(false)}
                   publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+                  guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
                 />
               )}
               {/* Post-Game Summary Card */}
@@ -4637,6 +4812,7 @@ export default function App() {
         user={firebaseUser}
         adminStatus={adminStatus}
         globalConfig={globalArcadeConfig}
+        updateRemainingSeconds={updateRemainingSeconds}
         onSignInGoogle={async () => {
           const u = await signInWithGoogle();
           setFirebaseUser(u);
