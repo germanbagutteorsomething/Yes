@@ -18,15 +18,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Authenticated players (guests and signed-in accounts) can participate in games and presence
     function isAuthorizedPlayer() {
-      return isSignedIn()
-        && (request.auth.token.firebase.sign_in_provider == 'anonymous' || request.auth.token.email_verified == true);
+      return isSignedIn();
     }
 
-    // Zero-DB-read owner check (safe inside allow list queries)
+    // Zero-DB-read owner check (safe inside allow list queries).
+    // Accepts email_verified or direct Google OAuth provider authentication.
     function isEmailAdmin() {
       return isSignedIn()
-        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email_verified == true
+          || request.auth.token.firebase.sign_in_provider == 'google.com'
+        )
         && (
           request.auth.token.email == 'anadas.2013marokko@gmail.com'
           || request.auth.token.email == 'ananasdermehr@gmail.com'
@@ -38,7 +42,10 @@ service cloud.firestore {
       return isEmailAdmin()
         || (
           isSignedIn()
-          && request.auth.token.email_verified == true
+          && (
+            request.auth.token.email_verified == true
+            || request.auth.token.firebase.sign_in_provider == 'google.com'
+          )
           && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         );
     }
@@ -244,7 +251,7 @@ service cloud.firestore {
     match /admins/{userId} {
       allow get: if (
           isSignedIn()
-          && request.auth.token.email_verified == true
+          && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'google.com')
           && isValidUid(userId)
           && request.auth.uid == userId
         ) || isEmailAdmin();
@@ -430,11 +437,11 @@ service cloud.firestore {
         && data.baseMs is int && data.baseMs >= 0 && data.baseMs <= 3600000
         && data.incrementMs is int && data.incrementMs >= 0 && data.incrementMs <= 120000
         && data.perMove is bool
-        && data.startFen is string && data.startFen.size() >= 10 && data.startFen.size() <= 120
-        && data.fen is string && data.fen.size() >= 10 && data.fen.size() <= 120
+        && data.startFen is string && data.startFen.size() >= 10 && data.startFen.size() <= 160
+        && data.fen is string && data.fen.size() >= 10 && data.fen.size() <= 160
         && data.turn in ['w', 'b']
-        && data.ply is int && data.ply >= 0 && data.ply <= 400
-        && data.lastMoveSan is string && data.lastMoveSan.size() <= 20
+        && data.ply is int && data.ply >= 0 && data.ply <= 500
+        && data.lastMoveSan is string && data.lastMoveSan.size() <= 32
         && data.lastMoveLan is string && data.lastMoveLan.size() <= 20
         && data.lastMoveFrom is string && data.lastMoveFrom.size() <= 4
         && data.lastMoveTo is string && data.lastMoveTo.size() <= 4
@@ -444,7 +451,7 @@ service cloud.firestore {
         && data.lastMoveIsCapture is bool
         && data.lastMoveIsCastle is bool
         && data.lastMoveIsPromotion is bool
-        && data.moves is list && data.moves.size() <= 400
+        && data.moves is list && data.moves.size() <= 500
         && (data.moves.size() == 0 || data.moves[0] is string)
         && data.whiteClockMs is int && data.whiteClockMs >= 0 && data.whiteClockMs <= 3600000
         && data.blackClockMs is int && data.blackClockMs >= 0 && data.blackClockMs <= 3600000
@@ -587,7 +594,7 @@ service cloud.firestore {
         && isValidId(gameId)
         && (
           resource.data.status == 'open'
-          || resource.data.visibility == 'public'
+          || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
         )) || (isAdmin() && isValidId(gameId));
@@ -751,7 +758,7 @@ service cloud.firestore {
         && isValidId(gameId)
         && (
           resource.data.status == 'open'
-          || resource.data.visibility == 'public'
+          || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
         )) || (isAdmin() && isValidId(gameId));
@@ -918,7 +925,7 @@ service cloud.firestore {
         && isValidId(roomId)
         && (
           resource.data.status == 'open'
-          || resource.data.visibility == 'public'
+          || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
         )) || (isAdmin() && isValidId(roomId));

@@ -92,7 +92,9 @@ function toTimestampMs(val: unknown): number {
 }
 
 export function isOwnerAdminUser(user: User | null): boolean {
-  if (!user || user.isAnonymous || !user.emailVerified || !user.email) return false;
+  if (!user || user.isAnonymous || !user.email) return false;
+  const isGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
+  if (!user.emailVerified && !isGoogle) return false;
   const userEmail = user.email.toLowerCase();
   return ADMIN_OWNER_EMAILS.some((email) => email.toLowerCase() === userEmail);
 }
@@ -102,7 +104,11 @@ export async function checkIsUserAdmin(user: User | null): Promise<{
   isOwner: boolean;
   role: 'owner' | 'moderator' | null;
 }> {
-  if (!user || user.isAnonymous || !user.emailVerified) {
+  if (!user || user.isAnonymous) {
+    return { isAdmin: false, isOwner: false, role: null };
+  }
+  const isGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
+  if (!user.emailVerified && !isGoogle) {
     return { isAdmin: false, isOwner: false, role: null };
   }
   if (isOwnerAdminUser(user)) {
