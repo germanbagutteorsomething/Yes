@@ -1,3 +1,5 @@
+import type { DailyChallengeMetric } from './arcade';
+
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
 export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist';
@@ -25,6 +27,21 @@ export interface ArcadeGlobalConfig {
   guestPlayEnabled: boolean;
   featuredGame: AdminFeaturedGame;
   forceTheme: AdminForceTheme;
+  multiplayerFrozen: boolean;
+  blockedWords: string[];
+  featuredChessVariant: string;
+  featuredDriftTrackId: string;
+  featuredSkiMapId: string;
+  bonusQuestEnabled: boolean;
+  bonusQuestTitle: string;
+  bonusQuestDescription: string;
+  bonusQuestGame: AdminControlledGameId;
+  bonusQuestMetric: DailyChallengeMetric;
+  bonusQuestTarget: number;
+  bonusQuestRewardXp: number;
+  promoActive: boolean;
+  promoCode: string;
+  promoRewardXp: number;
   updatedByUid: string;
   updatedAtMs: number;
 }
@@ -60,6 +77,93 @@ export interface AdminRoomSummary {
   updatedAtMs: number;
 }
 
+export interface BannedUserRecord {
+  uid: string;
+  reason: string;
+  bannedByUid: string;
+  expiresAtMs: number; // 0 = permanent
+  updatedAtMs: number;
+}
+
+export interface PlayerAlertRecord {
+  id: string;
+  targetUid: string; // '' = broadcast to targetGame
+  targetGame: 'all' | AdminActiveArea;
+  title: string;
+  message: string;
+  tone: 'info' | 'warning';
+  createdByUid: string;
+  createdAtMs: number;
+}
+
+export type FeedbackReportCategory = 'bug' | 'player' | 'suggestion';
+export type FeedbackReportStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface FeedbackReportRecord {
+  id: string;
+  reporterUid: string;
+  reporterName: string;
+  reportedUid: string;
+  category: FeedbackReportCategory;
+  gameArea: AdminActiveArea;
+  subject: string;
+  message: string;
+  host: string;
+  status: FeedbackReportStatus;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AdminAuditLogRecord {
+  id: string;
+  actorUid: string;
+  actorEmail: string;
+  action: string;
+  target: string;
+  detail: string;
+  createdAtMs: number;
+}
+
+export interface AdminRoomPreviewData {
+  gameType: AdminRoomGameType;
+  id: string;
+  status: string;
+  visibility: string;
+  hostUid: string;
+  hostName: string;
+  guestUid: string;
+  guestName: string;
+  updatedAtMs: number;
+  chess?: {
+    variant: string;
+    fen: string;
+    turn: 'w' | 'b';
+    ply: number;
+    timeControlId: string;
+    whiteClockMs: number;
+    blackClockMs: number;
+    lastMoveSan: string;
+    endHeadline: string;
+  };
+  pool?: {
+    mode: string;
+    turn: number;
+    shotCount: number;
+    ballInHand: boolean;
+    activeBallCount: number;
+    lastStatusText: string;
+    winner: string;
+  };
+  drift?: {
+    trackId: string;
+    laps: number;
+    hostCarClass: string;
+    guestCarClass: string;
+    winnerName: string;
+    endReason: string;
+  };
+}
+
 export const ADMIN_CONTROLLED_GAMES: {
   id: AdminControlledGameId;
   label: string;
@@ -93,6 +197,21 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   guestPlayEnabled: true,
   featuredGame: 'default',
   forceTheme: 'user',
+  multiplayerFrozen: false,
+  blockedWords: [],
+  featuredChessVariant: 'none',
+  featuredDriftTrackId: '',
+  featuredSkiMapId: '',
+  bonusQuestEnabled: false,
+  bonusQuestTitle: 'Weekend Featured Challenge',
+  bonusQuestDescription: 'Complete the featured community objective to earn bonus Arcade XP.',
+  bonusQuestGame: 'chess',
+  bonusQuestMetric: 'chessWins',
+  bonusQuestTarget: 2,
+  bonusQuestRewardXp: 150,
+  promoActive: false,
+  promoCode: '',
+  promoRewardXp: 100,
   updatedByUid: '',
   updatedAtMs: 0,
 };

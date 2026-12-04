@@ -3,9 +3,16 @@ import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Ban,
+  Bell,
   Check,
+  CheckCircle2,
+  ClipboardList,
   Copy,
+  Eye,
+  Flag,
+  Gift,
   Globe,
+  Inbox,
   Laptop,
   Loader2,
   LogIn,
@@ -15,32 +22,51 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Send,
   Shield,
   ShieldAlert,
+  ShieldOff,
   Smartphone,
+  Snowflake,
   Sparkles,
   Trash2,
   UserCheck,
+  UserX,
   Users,
   X,
 } from 'lucide-react';
+import { DRIFT_TRACKS } from '../data/driftTracks';
+import { SKI_MAPS } from '../data/skiMaps';
 import { firebaseConfig } from '../firebase';
 import {
   ADMIN_OWNER_EMAIL,
   addAdminModerator,
   adminAbortRoom,
+  adminBanUser,
   adminCleanupFinishedRooms,
+  adminDeleteFeedbackReport,
+  adminDeletePlayerAlert,
   adminDeleteRoom,
+  adminFetchRoomPreview,
   adminPruneStalePresence,
   adminRemovePresence,
+  adminResetUserNickname,
+  adminSendPlayerAlert,
+  adminUnbanUser,
+  adminUpdateReportStatus,
   cancelUpdateMode,
+  isBanActive,
   removeAdminModerator,
   saveGlobalArcadeConfig,
+  subscribeToAdminAuditLogs,
   subscribeToAdminChessRooms,
   subscribeToAdminDriftRooms,
   subscribeToAdminMembers,
   subscribeToAdminPoolRooms,
+  subscribeToBannedUsersAdmin,
+  subscribeToFeedbackReportsAdmin,
   subscribeToOnlinePresence,
+  subscribeToPlayerAlertsAdmin,
   triggerUpdateMode,
 } from '../engine/adminService';
 import {
@@ -48,16 +74,25 @@ import {
   DEFAULT_ARCADE_CONFIG,
   DEFAULT_UPDATE_MESSAGE,
   type AdminActiveArea,
+  type AdminAuditLogRecord,
   type AdminBannerTone,
   type AdminControlledGameId,
   type AdminFeaturedGame,
   type AdminForceTheme,
   type AdminMemberRecord,
   type AdminRoomGameType,
+  type AdminRoomPreviewData,
   type AdminRoomSummary,
   type ArcadeGlobalConfig,
+  type BannedUserRecord,
+  type FeedbackReportRecord,
+  type FeedbackReportStatus,
   type OnlinePresenceRecord,
+  type PlayerAlertRecord,
 } from '../types/admin';
+import type { DailyChallengeMetric } from '../types/arcade';
+import { GAME_VARIANTS } from '../types/chess';
+import { ChessBoard } from './ChessBoard';
 
 interface AdminPanelModalProps {
   open: boolean;
@@ -74,7 +109,7 @@ interface AdminPanelModalProps {
   onSignOut: () => Promise<void>;
 }
 
-type AdminTab = 'controls' | 'presence' | 'rooms' | 'access';
+type AdminTab = 'controls' | 'presence' | 'rooms' | 'inbox' | 'audit' | 'access';
 
 const XP_OPTIONS = [1, 1.5, 2, 3];
 const UPDATE_DURATION_OPTIONS = [30, 60, 120];
@@ -89,15 +124,42 @@ const AREA_LABELS: Record<AdminActiveArea, string> = {
   heist: 'Metro Heist',
 };
 
-function formatRelativeSeconds(lastSeenMs: number, nowMs: number): string {
-  if (!lastSeenMs) return 'Syncing…';
-  const diffSec = Math.max(0, Math.floor((nowMs - lastSeenMs) / 1000));
+const QUEST_METRICS_BY_GAME: Record<
+  AdminControlledGameId,
+  { id: DailyChallengeMetric; label: string }[]
+> = {
+  chess: [
+    { id: 'chessWins', label: 'Chess Wins' },
+    { id: 'puzzlesSolved', label: 'Chess Puzzles Solved' },
+  ],
+  drift: [
+    { id: 'driftRaces', label: 'Apex GT Races Finished' },
+    { id: 'driftBestScore', label: 'Apex GT Single-Run Score' },
+  ],
+  ski: [
+    { id: 'skiRuns', label: 'Cork7 Ski Runs' },
+    { id: 'skiBestScore', label: 'Cork7 Single-Run Score' },
+  ],
+  pool: [
+    { id: 'poolWins', label: 'Pool 2.0 Wins' },
+    { id: 'poolBallsPotted', label: 'Pool Object Balls Potted' },
+  ],
+  heist: [
+    { id: 'heistRuns', label: 'Metro Heist Runs' },
+    { id: 'heistBestScore', label: 'Metro Heist Single-Run Score' },
+  ],
+};
+
+function formatRelativeSeconds(tsMs: number, nowMs: number): string {
+  if (!tsMs) return 'Syncing…';
+  const diffSec = Math.max(0, Math.floor((nowMs - tsMs) / 1000));
   if (diffSec < 10) return 'Just now';
   if (diffSec < 60) return `${diffSec}s ago`;
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
-  return `${hrs}h ago`;
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
 }
 
 function formatClockSeconds(totalSec: number): string {
@@ -119,23 +181,53 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('controls');
   const [draft, setDraft] = useState<ArcadeGlobalConfig>(globalConfig);
+  const [blockedWordsInput, setBlockedWordsInput] = useState(
+    globalConfig.blockedWords.join(', ')
+  );
   const [authBusy, setAuthBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
+  // Online Users & Bans
   const [presenceList, setPresenceList] = useState<OnlinePresenceRecord[]>([]);
   const [presenceSearch, setPresenceSearch] = useState('');
   const [presenceAreaFilter, setPresenceAreaFilter] = useState<'all' | AdminActiveArea>('all');
   const [presenceBusyId, setPresenceBusyId] = useState<string | null>(null);
+  const [bansList, setBansList] = useState<BannedUserRecord[]>([]);
+  const [banTargetUid, setBanTargetUid] = useState<string | null>(null);
+  const [banReason, setBanReason] = useState('');
+  const [banHours, setBanHours] = useState<number>(24);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
+  // Direct Alerts & Broadcast Alerts
+  const [alertsList, setAlertsList] = useState<PlayerAlertRecord[]>([]);
+  const [alertTargetUid, setAlertTargetUid] = useState('');
+  const [alertTargetGame, setAlertTargetGame] = useState<'all' | AdminActiveArea>('all');
+  const [alertTitle, setAlertTitle] = useState('');
+  const [alertMessage, setAlertMessage] = useState('');
+  const [alertTone, setAlertTone] = useState<'info' | 'warning'>('info');
+  const [alertBusy, setAlertBusy] = useState(false);
+
+  // Live Rooms & Match Preview
   const [chessRooms, setChessRooms] = useState<AdminRoomSummary[]>([]);
   const [poolRooms, setPoolRooms] = useState<AdminRoomSummary[]>([]);
   const [driftRooms, setDriftRooms] = useState<AdminRoomSummary[]>([]);
   const [roomFilter, setRoomFilter] = useState<'all' | AdminRoomGameType>('all');
   const [roomBusyId, setRoomBusyId] = useState<string | null>(null);
+  const [inspectedRoom, setInspectedRoom] = useState<AdminRoomPreviewData | null>(null);
+  const [inspectLoadingKey, setInspectLoadingKey] = useState<string | null>(null);
 
+  // Inbox Reports
+  const [reportsList, setReportsList] = useState<FeedbackReportRecord[]>([]);
+  const [reportFilter, setReportFilter] = useState<'all' | FeedbackReportStatus>('open');
+  const [reportBusyId, setReportBusyId] = useState<string | null>(null);
+
+  // Audit Logs
+  const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
+  const [auditSearch, setAuditSearch] = useState('');
+
+  // Moderators Access
   const [adminMembers, setAdminMembers] = useState<AdminMemberRecord[]>([]);
   const [newModUid, setNewModUid] = useState('');
   const [newModEmail, setNewModEmail] = useState('');
@@ -144,9 +236,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   useEffect(() => {
     setDraft(globalConfig);
+    setBlockedWordsInput(globalConfig.blockedWords.join(', '));
   }, [globalConfig, open]);
 
-  // Refresh relative timestamps smoothly while modal is open
   useEffect(() => {
     if (!open || !adminStatus.isAdmin) return;
     setNowMs(Date.now());
@@ -154,52 +246,35 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     return () => window.clearInterval(id);
   }, [adminStatus.isAdmin, open]);
 
-  // Subscribe to online presence for the primary owner while Admin Console is open
+  // Owner subscriptions: Online Users, Bans, Rooms, Inbox, Alerts, Audit Log
   useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner) {
-      return;
-    }
-    const unsub = subscribeToOnlinePresence(
-      (list) => setPresenceList(list),
-      () => {}
-    );
-    return () => unsub();
-  }, [adminStatus.isAdmin, adminStatus.isOwner, open]);
-
-  // Attach real-time room monitors when owner views overview or Live Rooms
-  useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner) {
-      return;
-    }
-    const unsubChess = subscribeToAdminChessRooms(
-      (list) => setChessRooms(list),
-      () => {}
-    );
-    const unsubPool = subscribeToAdminPoolRooms(
-      (list) => setPoolRooms(list),
-      () => {}
-    );
-    const unsubDrift = subscribeToAdminDriftRooms(
-      (list) => setDriftRooms(list),
-      () => {}
-    );
+    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner) return;
+    const unsubPresence = subscribeToOnlinePresence(setPresenceList, () => {});
+    const unsubBans = subscribeToBannedUsersAdmin(setBansList, () => {});
+    const unsubAlerts = subscribeToPlayerAlertsAdmin(setAlertsList, () => {});
+    const unsubChess = subscribeToAdminChessRooms(setChessRooms, () => {});
+    const unsubPool = subscribeToAdminPoolRooms(setPoolRooms, () => {});
+    const unsubDrift = subscribeToAdminDriftRooms(setDriftRooms, () => {});
+    const unsubReports = subscribeToFeedbackReportsAdmin(setReportsList, () => {});
     return () => {
+      unsubPresence();
+      unsubBans();
+      unsubAlerts();
       unsubChess();
       unsubPool();
       unsubDrift();
+      unsubReports();
     };
   }, [adminStatus.isAdmin, adminStatus.isOwner, open]);
 
-  // Attach moderator roster listener only on Access tab when owner
   useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'access') {
-      return;
-    }
-    const unsub = subscribeToAdminMembers(
-      (members) => setAdminMembers(members),
-      () => {}
-    );
-    return () => unsub();
+    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'audit') return;
+    return subscribeToAdminAuditLogs(setAuditLogs, () => {});
+  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open]);
+
+  useEffect(() => {
+    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'access') return;
+    return subscribeToAdminMembers(setAdminMembers, () => {});
   }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open]);
 
   const allRooms = useMemo(() => {
@@ -221,6 +296,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     );
   }, [nowMs, presenceList]);
 
+  const openReportsCount = useMemo(
+    () => reportsList.filter((r) => r.status === 'open').length,
+    [reportsList]
+  );
+
+  const activeBansMap = useMemo(() => {
+    const map = new Map<string, BannedUserRecord>();
+    for (const b of bansList) {
+      if (isBanActive(b, nowMs)) {
+        map.set(b.uid, b);
+      }
+    }
+    return map;
+  }, [bansList, nowMs]);
+
   const filteredPresence = useMemo(() => {
     const q = presenceSearch.trim().toLowerCase();
     return presenceList.filter((rec) => {
@@ -236,6 +326,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     });
   }, [presenceAreaFilter, presenceList, presenceSearch]);
 
+  const filteredReports = useMemo(() => {
+    if (reportFilter === 'all') return reportsList;
+    return reportsList.filter((r) => r.status === reportFilter);
+  }, [reportFilter, reportsList]);
+
+  const filteredAuditLogs = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    if (!q) return auditLogs;
+    return auditLogs.filter(
+      (l) =>
+        l.action.toLowerCase().includes(q) ||
+        l.actorEmail.toLowerCase().includes(q) ||
+        l.target.toLowerCase().includes(q) ||
+        l.detail.toLowerCase().includes(q)
+    );
+  }, [auditLogs, auditSearch]);
+
   const hostBreakdown = useMemo(() => {
     const map = new Map<string, number>();
     for (const r of onlineNowRecords) {
@@ -243,6 +350,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
   }, [onlineNowRecords]);
+
+  const parsedBlockedWords = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          blockedWordsInput
+            .split(',')
+            .map((w) => w.trim().toLowerCase().slice(0, 24))
+            .filter((w) => w.length >= 2)
+        )
+      ).slice(0, 30),
+    [blockedWordsInput]
+  );
 
   const isDirty = useMemo(() => {
     return (
@@ -259,10 +379,25 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       draft.guestPlayEnabled !== globalConfig.guestPlayEnabled ||
       draft.featuredGame !== globalConfig.featuredGame ||
       draft.forceTheme !== globalConfig.forceTheme ||
+      draft.multiplayerFrozen !== globalConfig.multiplayerFrozen ||
+      draft.featuredChessVariant !== globalConfig.featuredChessVariant ||
+      draft.featuredDriftTrackId !== globalConfig.featuredDriftTrackId ||
+      draft.featuredSkiMapId !== globalConfig.featuredSkiMapId ||
+      draft.bonusQuestEnabled !== globalConfig.bonusQuestEnabled ||
+      draft.bonusQuestTitle !== globalConfig.bonusQuestTitle ||
+      draft.bonusQuestDescription !== globalConfig.bonusQuestDescription ||
+      draft.bonusQuestGame !== globalConfig.bonusQuestGame ||
+      draft.bonusQuestMetric !== globalConfig.bonusQuestMetric ||
+      draft.bonusQuestTarget !== globalConfig.bonusQuestTarget ||
+      draft.bonusQuestRewardXp !== globalConfig.bonusQuestRewardXp ||
+      draft.promoActive !== globalConfig.promoActive ||
+      draft.promoCode !== globalConfig.promoCode ||
+      draft.promoRewardXp !== globalConfig.promoRewardXp ||
+      JSON.stringify(parsedBlockedWords) !== JSON.stringify(globalConfig.blockedWords) ||
       JSON.stringify([...draft.disabledGames].sort()) !==
         JSON.stringify([...globalConfig.disabledGames].sort())
     );
-  }, [draft, globalConfig]);
+  }, [draft, globalConfig, parsedBlockedWords]);
 
   if (!open) return null;
 
@@ -285,7 +420,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setSaveBusy(true);
     setFeedback(null);
     try {
-      await saveGlobalArcadeConfig(user, draft);
+      await saveGlobalArcadeConfig(user, {
+        ...draft,
+        blockedWords: parsedBlockedWords,
+      });
       setFeedback({
         tone: 'ok',
         text: 'Published live across all SquareEight sites.',
@@ -300,6 +438,41 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const handleToggleMultiplayerFreezeImmediate = async () => {
+    if (!user || !adminStatus.isAdmin) return;
+    setSaveBusy(true);
+    setFeedback(null);
+    const nextFrozen = !draft.multiplayerFrozen;
+    try {
+      await saveGlobalArcadeConfig(
+        user,
+        {
+          ...draft,
+          blockedWords: parsedBlockedWords,
+          multiplayerFrozen: nextFrozen,
+        },
+        nextFrozen ? 'MP_FREEZE_ON' : 'MP_FREEZE_OFF',
+        nextFrozen
+          ? 'Activated emergency multiplayer room freeze'
+          : 'Lifted emergency multiplayer room freeze'
+      );
+      setDraft((p) => ({ ...p, multiplayerFrozen: nextFrozen }));
+      setFeedback({
+        tone: 'ok',
+        text: nextFrozen
+          ? 'Emergency Multiplayer Freeze ON — new room creation & joining paused across Chess, Pool, and Apex GT.'
+          : 'Multiplayer Freeze lifted — online matchmaking resumed.',
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to toggle multiplayer freeze.',
+      });
+    } finally {
+      setSaveBusy(false);
+    }
+  };
+
   const handleActivateUpdateMode = async () => {
     if (!user || !adminStatus.isAdmin) return;
     setUpdateBusy(true);
@@ -307,13 +480,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       await triggerUpdateMode(
         user,
-        draft,
+        { ...draft, blockedWords: parsedBlockedWords },
         draft.updateCountdownSeconds || 60,
         draft.updateMessage || DEFAULT_UPDATE_MESSAGE
       );
       setFeedback({
         tone: 'ok',
-        text: `Update countdown started (${draft.updateCountdownSeconds}s). All connected browsers will auto-refresh at 0:00.`,
+        text: `Update countdown started (${draft.updateCountdownSeconds}s). Connected browsers will auto-refresh at 0:00.`,
       });
     } catch (err) {
       setFeedback({
@@ -330,11 +503,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setUpdateBusy(true);
     setFeedback(null);
     try {
-      await cancelUpdateMode(user, draft);
-      setFeedback({
-        tone: 'ok',
-        text: 'Update countdown cancelled.',
-      });
+      await cancelUpdateMode(user, { ...draft, blockedWords: parsedBlockedWords });
+      setFeedback({ tone: 'ok', text: 'Update countdown cancelled.' });
     } catch (err) {
       setFeedback({
         tone: 'err',
@@ -355,6 +525,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       if (preset === 'xp2') {
         next = {
           ...draft,
+          blockedWords: parsedBlockedWords,
           xpMultiplier: 2,
           bannerEnabled: true,
           bannerTone: 'event',
@@ -365,14 +536,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       } else if (preset === 'invite-only') {
         next = {
           ...draft,
+          blockedWords: parsedBlockedWords,
           publicLobbiesEnabled: false,
         };
         msg = 'Switched matchmaking to invite-only friend links.';
       } else {
         next = DEFAULT_ARCADE_CONFIG;
+        setBlockedWordsInput('');
         msg = 'Restored all default cross-site settings.';
       }
-      await saveGlobalArcadeConfig(user, next);
+      await saveGlobalArcadeConfig(user, next, 'PRESET_APPLY', msg);
       setDraft(next);
       setFeedback({ tone: 'ok', text: msg });
     } catch (err) {
@@ -404,7 +577,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setPresenceBusyId(uid);
     setFeedback(null);
     try {
-      await adminRemovePresence(uid);
+      await adminRemovePresence(uid, user ?? undefined);
       setFeedback({ tone: 'ok', text: 'Removed player presence record.' });
     } catch (err) {
       setFeedback({
@@ -416,14 +589,38 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const handleResetNickname = async (uid: string) => {
+    if (!user) return;
+    setPresenceBusyId(uid);
+    setFeedback(null);
+    try {
+      await adminResetUserNickname(user, uid);
+      setFeedback({ tone: 'ok', text: `Reset nickname for ${uid} to "Player".` });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to reset nickname.',
+      });
+    } finally {
+      setPresenceBusyId(null);
+    }
+  };
+
   const handlePruneStalePresence = async () => {
     setPresenceBusyId('prune');
     setFeedback(null);
     try {
-      const removed = await adminPruneStalePresence(presenceList);
+      const removed = await adminPruneStalePresence(
+        presenceList,
+        150_000,
+        user ?? undefined
+      );
       setFeedback({
         tone: 'ok',
-        text: removed > 0 ? `Cleaned up ${removed} stale presence sessions.` : 'No stale sessions to prune.',
+        text:
+          removed > 0
+            ? `Cleaned up ${removed} stale presence sessions.`
+            : 'No stale sessions to prune.',
       });
     } catch (err) {
       setFeedback({
@@ -435,13 +632,133 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const handleBanSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !banTargetUid) return;
+    setPresenceBusyId(banTargetUid);
+    setFeedback(null);
+    try {
+      await adminBanUser({
+        adminUser: user,
+        targetUid: banTargetUid,
+        reason: banReason || 'Unsportsmanlike conduct',
+        durationHours: banHours,
+      });
+      setFeedback({
+        tone: 'ok',
+        text: `Suspended ${banTargetUid} from multiplayer (${banHours === 0 ? 'Permanent' : `${banHours}h`}).`,
+      });
+      setBanTargetUid(null);
+      setBanReason('');
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to suspend player.',
+      });
+    } finally {
+      setPresenceBusyId(null);
+    }
+  };
+
+  const handleUnban = async (uid: string) => {
+    if (!user) return;
+    setPresenceBusyId(uid);
+    setFeedback(null);
+    try {
+      await adminUnbanUser(user, uid);
+      setFeedback({ tone: 'ok', text: `Lifted suspension for ${uid}.` });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to lift ban.',
+      });
+    } finally {
+      setPresenceBusyId(null);
+    }
+  };
+
+  const handleSendAlert = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setAlertBusy(true);
+    setFeedback(null);
+    try {
+      await adminSendPlayerAlert({
+        adminUser: user,
+        targetUid: alertTargetUid,
+        targetGame: alertTargetGame,
+        title: alertTitle,
+        message: alertMessage,
+        tone: alertTone,
+      });
+      setFeedback({
+        tone: 'ok',
+        text: alertTargetUid
+          ? `Sent direct alert to ${alertTargetUid}.`
+          : `Sent live popup alert to ${alertTargetGame === 'all' ? 'all players' : AREA_LABELS[alertTargetGame]}.`,
+      });
+      setAlertTitle('');
+      setAlertMessage('');
+      setAlertTargetUid('');
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to send alert.',
+      });
+    } finally {
+      setAlertBusy(false);
+    }
+  };
+
+  const handleDeleteAlert = async (id: string) => {
+    if (!user) return;
+    try {
+      await adminDeletePlayerAlert(user, id);
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete alert.',
+      });
+    }
+  };
+
+  const handleInspectRoom = async (room: AdminRoomSummary) => {
+    const key = `${room.gameType}-${room.id}`;
+    if (inspectedRoom && `${inspectedRoom.gameType}-${inspectedRoom.id}` === key) {
+      setInspectedRoom(null);
+      return;
+    }
+    setInspectLoadingKey(key);
+    setFeedback(null);
+    try {
+      const preview = await adminFetchRoomPreview(room.gameType, room.id);
+      if (!preview) {
+        setFeedback({ tone: 'err', text: `Room ${room.id} no longer exists.` });
+        setInspectedRoom(null);
+      } else {
+        setInspectedRoom(preview);
+      }
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to inspect room.',
+      });
+    } finally {
+      setInspectLoadingKey(null);
+    }
+  };
+
   const handleAbortRoom = async (room: AdminRoomSummary) => {
     const key = `${room.gameType}-${room.id}`;
     setRoomBusyId(key);
     setFeedback(null);
     try {
-      await adminAbortRoom(room.gameType, room.id);
+      await adminAbortRoom(room.gameType, room.id, user ?? undefined);
       setFeedback({ tone: 'ok', text: `Aborted room ${room.id}.` });
+      if (inspectedRoom?.id === room.id) {
+        const refreshed = await adminFetchRoomPreview(room.gameType, room.id);
+        setInspectedRoom(refreshed);
+      }
     } catch (err) {
       setFeedback({
         tone: 'err',
@@ -457,7 +774,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setRoomBusyId(key);
     setFeedback(null);
     try {
-      await adminDeleteRoom(room.gameType, room.id);
+      await adminDeleteRoom(room.gameType, room.id, user ?? undefined);
+      if (inspectedRoom?.id === room.id) {
+        setInspectedRoom(null);
+      }
       setFeedback({ tone: 'ok', text: `Deleted room ${room.id}.` });
     } catch (err) {
       setFeedback({
@@ -473,7 +793,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setRoomBusyId('cleanup');
     setFeedback(null);
     try {
-      const removed = await adminCleanupFinishedRooms(allRooms);
+      const removed = await adminCleanupFinishedRooms(allRooms, user ?? undefined);
       setFeedback({
         tone: 'ok',
         text: removed > 0 ? `Cleaned up ${removed} finished rooms.` : 'No finished rooms to remove.',
@@ -485,6 +805,38 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       });
     } finally {
       setRoomBusyId(null);
+    }
+  };
+
+  const handleTriageReport = async (reportId: string, status: FeedbackReportStatus) => {
+    if (!user) return;
+    setReportBusyId(reportId);
+    setFeedback(null);
+    try {
+      await adminUpdateReportStatus(user, reportId, status);
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update report status.',
+      });
+    } finally {
+      setReportBusyId(null);
+    }
+  };
+
+  const handleDeleteReport = async (reportId: string) => {
+    if (!user) return;
+    setReportBusyId(reportId);
+    setFeedback(null);
+    try {
+      await adminDeleteFeedbackReport(user, reportId);
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete report.',
+      });
+    } finally {
+      setReportBusyId(null);
     }
   };
 
@@ -512,7 +864,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setModBusy(true);
     setFeedback(null);
     try {
-      await removeAdminModerator(uid);
+      await removeAdminModerator(uid, user ?? undefined);
       setFeedback({ tone: 'ok', text: 'Moderator access revoked.' });
     } catch (err) {
       setFeedback({
@@ -543,7 +895,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="admin-console-title"
-        className="w-full max-w-3xl rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] shadow-2xl overflow-hidden my-auto animate-chess-modal"
+        className="w-full max-w-4xl rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] shadow-2xl overflow-hidden my-auto animate-chess-modal"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -585,7 +937,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </div>
         </div>
 
-        {/* Auth Gate when not signed in as verified Admin */}
+        {/* Auth Gate */}
         {!adminStatus.isAdmin ? (
           <div className="p-6 space-y-5">
             <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/60 p-4 space-y-2">
@@ -648,7 +1000,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             </div>
           </div>
         ) : (
-          /* Authenticated Admin Console */
           <div>
             {/* Navigation Tabs */}
             <div className="flex items-center justify-between gap-4 px-6 border-b border-stone-200/80 dark:border-stone-800/80 bg-stone-50/70 dark:bg-stone-900/50 overflow-x-auto">
@@ -664,6 +1015,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       id: 'rooms',
                       label: adminStatus.isOwner ? `Live Rooms (${activeRoomsCount})` : 'Live Rooms',
                     },
+                    {
+                      id: 'inbox',
+                      label: adminStatus.isOwner ? `Inbox (${openReportsCount})` : 'Inbox',
+                    },
+                    { id: 'audit', label: 'Audit Log' },
                     { id: 'access', label: 'Access & Sites' },
                   ] as { id: AdminTab; label: string }[]
                 ).map((tab) => {
@@ -688,7 +1044,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 })}
               </nav>
 
-              <span className="hidden md:inline font-mono text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold truncate">
+              <span className="hidden lg:inline font-mono text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold truncate">
                 {adminStatus.role === 'owner' ? 'Owner' : 'Moderator'} · {user?.email}
               </span>
             </div>
@@ -713,10 +1069,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
               <div className="px-5 py-2.5">
                 <div className="text-[10px] font-medium uppercase tracking-wide text-stone-500 dark:text-stone-400">
-                  XP Rate
+                  Matchmaking
                 </div>
-                <div className="font-mono text-sm font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                  {globalConfig.xpMultiplier}x
+                <div
+                  className={`font-mono text-sm font-bold tabular-nums ${
+                    globalConfig.multiplayerFrozen
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {globalConfig.multiplayerFrozen ? 'Frozen' : `${globalConfig.xpMultiplier}x XP`}
                 </div>
               </div>
               <div className="px-5 py-2.5">
@@ -849,12 +1211,29 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 </section>
 
-                {/* Quick Live Presets */}
+                {/* Quick Live Presets + Emergency Multiplayer Freeze */}
                 <section className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-stone-200/70 dark:border-stone-800/70">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-stone-500 dark:text-stone-400">
-                    One-Click Live Presets
+                    One-Click Safety & Presets
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={saveBusy}
+                      onClick={() => void handleToggleMultiplayerFreezeImmediate()}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        draft.multiplayerFrozen
+                          ? 'bg-rose-600 text-white hover:bg-rose-700'
+                          : 'border border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-950/60'
+                      }`}
+                    >
+                      <Snowflake className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>
+                        {draft.multiplayerFrozen
+                          ? 'Multiplayer Frozen (Click to Unfreeze)'
+                          : 'Emergency Multiplayer Freeze'}
+                      </span>
+                    </button>
                     <button
                       type="button"
                       disabled={saveBusy}
@@ -893,7 +1272,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           Cross-Site Announcement Banner
                         </h3>
                         <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                          Instant live banner across every hosted copy of SquareEight.
+                          Instant top banner across every hosted copy of SquareEight.
                         </p>
                       </div>
                     </div>
@@ -950,7 +1329,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 </section>
 
-                {/* Live XP Multiplier, Lobbies & Guest Play */}
+                {/* Live XP Multiplier, Lobbies, Guest Play, Theme */}
                 <section className="grid grid-cols-1 sm:grid-cols-2 gap-5 pb-5 border-b border-stone-200/70 dark:border-stone-800/70">
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-stone-900 dark:text-stone-100">
@@ -1032,8 +1411,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
 
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs font-bold text-stone-900 dark:text-stone-100">
-                      <span>Global Theme Override</span>
+                    <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                      Global Theme Override
                     </div>
                     <div className="grid grid-cols-3 gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
                       {(
@@ -1060,16 +1439,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 </section>
 
-                {/* Hub Hero Spotlight Control */}
-                <section className="space-y-2.5 pb-5 border-b border-stone-200/70 dark:border-stone-800/70">
+                {/* Featured Spotlight & Game Event Rules */}
+                <section className="space-y-4 pb-5 border-b border-stone-200/70 dark:border-stone-800/70">
                   <div>
                     <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
-                      Hub Hero Spotlight Game
+                      Hub Spotlight &amp; Featured Event Rules
                     </h3>
                     <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                      Choose which game leads the hero card when visitors arrive on the SquareEight Arcade hub.
+                      Pin a featured game on the Hub hero and optionally highlight or pre-select event variants, tracks, and runs.
                     </p>
                   </div>
+
                   <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
                     {(
                       [
@@ -1095,6 +1475,360 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       </button>
                     ))}
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div className="space-y-1">
+                      <label className="block font-semibold text-stone-700 dark:text-stone-300">
+                        Featured Chess Variant
+                      </label>
+                      <select
+                        value={draft.featuredChessVariant}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, featuredChessVariant: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100"
+                      >
+                        <option value="none">None (User Choice)</option>
+                        {GAME_VARIANTS.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block font-semibold text-stone-700 dark:text-stone-300">
+                        Featured Apex GT Track
+                      </label>
+                      <select
+                        value={draft.featuredDriftTrackId}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, featuredDriftTrackId: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100"
+                      >
+                        <option value="">None (User Choice)</option>
+                        {DRIFT_TRACKS.map((tr) => (
+                          <option key={tr.id} value={tr.id}>
+                            {tr.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="block font-semibold text-stone-700 dark:text-stone-300">
+                        Featured Cork7 Ski Run
+                      </label>
+                      <select
+                        value={draft.featuredSkiMapId}
+                        onChange={(e) =>
+                          setDraft((p) => ({ ...p, featuredSkiMapId: e.target.value }))
+                        }
+                        className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100"
+                      >
+                        <option value="">None (User Choice)</option>
+                        {SKI_MAPS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Bonus Admin Quest */}
+                <section className="space-y-3 pb-5 border-b border-stone-200/70 dark:border-stone-800/70">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                        Bonus Live Community Quest
+                      </h3>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        Appears pinned inside Daily Challenges on the Hub and auto-claims bonus XP when completed.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft((p) => ({ ...p, bonusQuestEnabled: !p.bonusQuestEnabled }))
+                      }
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        draft.bonusQuestEnabled
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {draft.bonusQuestEnabled ? 'Live Quest ON' : 'Off'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    <select
+                      value={draft.bonusQuestGame}
+                      onChange={(e) => {
+                        const nextGame = e.target.value as AdminControlledGameId;
+                        const firstMetric = QUEST_METRICS_BY_GAME[nextGame][0].id;
+                        setDraft((p) => ({
+                          ...p,
+                          bonusQuestGame: nextGame,
+                          bonusQuestMetric: firstMetric,
+                        }));
+                      }}
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    >
+                      {ADMIN_CONTROLLED_GAMES.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={draft.bonusQuestMetric}
+                      onChange={(e) =>
+                        setDraft((p) => ({
+                          ...p,
+                          bonusQuestMetric: e.target.value as DailyChallengeMetric,
+                        }))
+                      }
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    >
+                      {QUEST_METRICS_BY_GAME[draft.bonusQuestGame].map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      value={draft.bonusQuestTitle}
+                      maxLength={60}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, bonusQuestTitle: e.target.value }))
+                      }
+                      placeholder="Quest Title"
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    />
+                    <input
+                      type="text"
+                      value={draft.bonusQuestDescription}
+                      maxLength={140}
+                      onChange={(e) =>
+                        setDraft((p) => ({ ...p, bonusQuestDescription: e.target.value }))
+                      }
+                      placeholder="Short objective description"
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-stone-600 dark:text-stone-400 shrink-0">
+                        Goal Target
+                      </span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={100000}
+                        value={draft.bonusQuestTarget}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            bonusQuestTarget: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 font-mono text-xs text-stone-900 dark:text-stone-100"
+                      />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold text-stone-600 dark:text-stone-400 shrink-0">
+                        XP Reward
+                      </span>
+                      <input
+                        type="number"
+                        min={10}
+                        max={2000}
+                        step={10}
+                        value={draft.bonusQuestRewardXp}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            bonusQuestRewardXp: Math.max(10, Math.min(2000, Number(e.target.value) || 10)),
+                          }))
+                        }
+                        className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 font-mono text-xs text-stone-900 dark:text-stone-100"
+                      />
+                    </div>
+                  </div>
+                </section>
+
+                {/* Promo Code Drop & Word Filter */}
+                <section className="grid grid-cols-1 sm:grid-cols-2 gap-5 pb-5 border-b border-stone-200/70 dark:border-stone-800/70 text-xs">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-stone-900 dark:text-stone-100">
+                        <Gift className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                        <span>Promo Code XP Drop</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setDraft((p) => ({ ...p, promoActive: !p.promoActive }))}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                          draft.promoActive
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                        }`}
+                      >
+                        {draft.promoActive ? 'Redeemable' : 'Inactive'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={draft.promoCode}
+                        maxLength={24}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            promoCode: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
+                          }))
+                        }
+                        placeholder="WEEKEND200"
+                        className="col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        max={2000}
+                        step={25}
+                        value={draft.promoRewardXp}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            promoRewardXp: Math.max(0, Math.min(2000, Number(e.target.value) || 0)),
+                          }))
+                        }
+                        placeholder="XP"
+                        className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-2 font-mono text-xs text-stone-900 dark:text-stone-100"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="font-bold text-stone-900 dark:text-stone-100">
+                      Nickname Word Filter
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      Comma-separated blocked terms masked automatically across Chess, Pool, and Apex GT.
+                    </p>
+                    <input
+                      type="text"
+                      value={blockedWordsInput}
+                      onChange={(e) => setBlockedWordsInput(e.target.value)}
+                      placeholder="spamword1, spamword2"
+                      className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                    />
+                  </div>
+                </section>
+
+                {/* Send Instant Broadcast Popup Alert */}
+                <section className="space-y-3 pb-5 border-b border-stone-200/70 dark:border-stone-800/70">
+                  <div className="flex items-center gap-2">
+                    <Bell className="w-4 h-4 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                    <div>
+                      <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                        Instant Popup Alert (Channel or Direct)
+                      </h3>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        Push a dismissible modal notice immediately without altering the top banner.
+                      </p>
+                    </div>
+                  </div>
+
+                  <form onSubmit={(e) => void handleSendAlert(e)} className="grid grid-cols-1 sm:grid-cols-6 gap-2 text-xs">
+                    <select
+                      value={alertTargetGame}
+                      onChange={(e) =>
+                        setAlertTargetGame(e.target.value as 'all' | AdminActiveArea)
+                      }
+                      className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    >
+                      <option value="all">All Connected Players</option>
+                      <option value="hub">Arcade Hub Only</option>
+                      <option value="chess">SquareEight Chess Only</option>
+                      <option value="drift">Apex GT 3D Only</option>
+                      <option value="ski">Cork7 Ski Only</option>
+                      <option value="pool">Pool 2.0 Only</option>
+                      <option value="heist">Metro Heist Only</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={alertTargetUid}
+                      onChange={(e) => setAlertTargetUid(e.target.value)}
+                      placeholder="Optional UID (leave blank for all)"
+                      className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                    />
+                    <select
+                      value={alertTone}
+                      onChange={(e) => setAlertTone(e.target.value as 'info' | 'warning')}
+                      className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    >
+                      <option value="info">Info Notice</option>
+                      <option value="warning">Warning Alert</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={alertTitle}
+                      maxLength={80}
+                      onChange={(e) => setAlertTitle(e.target.value)}
+                      placeholder="Alert title"
+                      className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    />
+                    <input
+                      type="text"
+                      value={alertMessage}
+                      maxLength={240}
+                      onChange={(e) => setAlertMessage(e.target.value)}
+                      placeholder="Short popup message for recipients..."
+                      className="sm:col-span-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={alertBusy || !alertTitle.trim() || !alertMessage.trim()}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-2 text-xs font-semibold text-white disabled:opacity-45 whitespace-nowrap"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send</span>
+                    </button>
+                  </form>
+
+                  {alertsList.length > 0 && (
+                    <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden">
+                      {alertsList.slice(0, 6).map((al) => (
+                        <div
+                          key={al.id}
+                          className="flex items-center justify-between gap-3 px-3.5 py-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-semibold text-stone-900 dark:text-stone-100">
+                              {al.title}
+                            </span>{' '}
+                            <span className="text-stone-500 dark:text-stone-400">
+                              → {al.targetUid ? `UID ${al.targetUid.slice(0, 8)}…` : al.targetGame === 'all' ? 'All Players' : AREA_LABELS[al.targetGame]} · {al.message}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteAlert(al.id)}
+                            className="shrink-0 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[10px] font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </section>
 
                 {/* Maintenance Mode */}
@@ -1202,16 +1936,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
             )}
 
-            {/* Tab 2: Live Online Users Tracker */}
+            {/* Tab 2: Live Online Users Tracker & Moderation */}
             {activeTab === 'presence' && (
-              <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto">
+              <div className="p-6 space-y-5 max-h-[68vh] overflow-y-auto">
                 {!adminStatus.isOwner ? (
                   <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
-                    Live user presence listing is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                    Live user moderation is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
                   </div>
                 ) : (
                   <>
-                    {/* Active Host Breakdown & Stale Cleanup */}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums">
                         <span>
@@ -1244,6 +1977,55 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         <span>Prune Stale</span>
                       </button>
                     </div>
+
+                    {/* Inline Ban Composer when Ban button clicked */}
+                    {banTargetUid && (
+                      <form
+                        onSubmit={(e) => void handleBanSubmit(e)}
+                        className="rounded-xl border border-rose-300/80 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/30 p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-rose-900 dark:text-rose-200">
+                            Suspend UID <code className="font-mono">{banTargetUid}</code>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setBanTargetUid(null)}
+                            className="text-rose-700 dark:text-rose-300 hover:underline"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">
+                          <select
+                            value={banHours}
+                            onChange={(e) => setBanHours(Number(e.target.value))}
+                            className="sm:col-span-2 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-stone-900 px-2.5 py-1.5 text-xs text-stone-900 dark:text-stone-100"
+                          >
+                            <option value={1}>1 Hour Timeout</option>
+                            <option value={24}>24 Hour Ban</option>
+                            <option value={168}>7 Day Ban</option>
+                            <option value={0}>Permanent Ban</option>
+                          </select>
+                          <input
+                            type="text"
+                            required
+                            maxLength={160}
+                            value={banReason}
+                            onChange={(e) => setBanReason(e.target.value)}
+                            placeholder="Reason shown to player..."
+                            className="sm:col-span-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-stone-900 px-3 py-1.5 text-xs text-stone-900 dark:text-stone-100"
+                          />
+                          <button
+                            type="submit"
+                            disabled={presenceBusyId === banTargetUid}
+                            className="rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
+                          >
+                            Confirm Ban
+                          </button>
+                        </div>
+                      </form>
+                    )}
 
                     {/* Search + Active Game Filter */}
                     <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1301,6 +2083,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             rec.lastSeenAtMs > 0 && nowMs - rec.lastSeenAtMs <= ONLINE_WINDOW_MS;
                           const isSelf = user?.uid === rec.uid;
                           const busy = presenceBusyId === rec.uid;
+                          const isBanned = activeBansMap.has(rec.uid);
                           return (
                             <div
                               key={rec.uid}
@@ -1314,6 +2097,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   {isSelf && (
                                     <span className="font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                                       (You)
+                                    </span>
+                                  )}
+                                  {isBanned && (
+                                    <span className="font-mono text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                                      [BANNED]
                                     </span>
                                   )}
                                   <span aria-hidden="true" className="text-stone-400">·</span>
@@ -1345,33 +2133,55 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     {rec.accountType}
                                   </span>
                                   <span aria-hidden="true">·</span>
-                                  <span className="font-mono text-[10px] truncate max-w-[160px]">
+                                  <span className="font-mono text-[10px] truncate max-w-[150px]">
                                     {rec.uid}
                                   </span>
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => void handleCopyUid(rec.uid)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                                  onClick={() => {
+                                    setAlertTargetUid(rec.uid);
+                                    setAlertTargetGame('all');
+                                    setActiveTab('controls');
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
                                 >
-                                  {copiedUid === rec.uid ? (
-                                    <Check className="w-3 h-3 text-emerald-600" />
-                                  ) : (
-                                    <Copy className="w-3 h-3" />
-                                  )}
-                                  <span>{copiedUid === rec.uid ? 'Copied' : 'UID'}</span>
+                                  <Bell className="w-3 h-3" />
+                                  <span>Alert</span>
                                 </button>
+                                <button
+                                  type="button"
+                                  disabled={busy || rec.nickname === 'Player'}
+                                  onClick={() => void handleResetNickname(rec.uid)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40"
+                                >
+                                  <UserX className="w-3 h-3" />
+                                  <span>Reset Name</span>
+                                </button>
+                                {!isSelf && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => {
+                                      setBanTargetUid(rec.uid);
+                                      setBanReason('');
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-800 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 disabled:opacity-40"
+                                  >
+                                    <Ban className="w-3 h-3" />
+                                    <span>Ban</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   disabled={busy}
                                   onClick={() => void handleRemovePresence(rec.uid)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
+                                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
                                 >
                                   <Trash2 className="w-3 h-3" />
-                                  <span>Remove</span>
                                 </button>
                               </div>
                             </div>
@@ -1379,17 +2189,74 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         })}
                       </div>
                     )}
+
+                    {/* Active Multiplayer Suspensions */}
+                    <section className="space-y-2 pt-2">
+                      <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                        Active &amp; Recent Multiplayer Bans ({bansList.length})
+                      </h3>
+                      {bansList.length === 0 ? (
+                        <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 px-4 py-3 text-[11px] text-stone-500 dark:text-stone-400">
+                          No players currently banned from multiplayer rooms.
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden">
+                          {bansList.map((ban) => {
+                            const active = isBanActive(ban, nowMs);
+                            return (
+                              <div
+                                key={ban.uid}
+                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-mono font-bold text-stone-900 dark:text-stone-100">
+                                      {ban.uid}
+                                    </span>
+                                    <span
+                                      className={`font-mono text-[10px] font-semibold ${
+                                        active
+                                          ? 'text-rose-600 dark:text-rose-400'
+                                          : 'text-stone-400'
+                                      }`}
+                                    >
+                                      {ban.expiresAtMs === 0
+                                        ? 'Permanent'
+                                        : active
+                                          ? `Expires ${new Date(ban.expiresAtMs).toLocaleString()}`
+                                          : 'Expired'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-stone-600 dark:text-stone-400 truncate">
+                                    Reason: {ban.reason}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={presenceBusyId === ban.uid}
+                                  onClick={() => void handleUnban(ban.uid)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                                >
+                                  <ShieldOff className="w-3 h-3" />
+                                  <span>Unban</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
                   </>
                 )}
               </div>
             )}
 
-            {/* Tab 3: Live Room Moderator */}
+            {/* Tab 3: Live Room Moderator & Match Preview */}
             {activeTab === 'rooms' && (
               <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto">
                 {!adminStatus.isOwner ? (
                   <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
-                    Full room directory listing is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                    Full room directory inspection is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
                   </div>
                 ) : (
                   <>
@@ -1429,6 +2296,109 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       </button>
                     </div>
 
+                    {/* Live Match Preview Drawer */}
+                    {inspectedRoom && (
+                      <div className="rounded-xl border border-emerald-300/80 dark:border-emerald-800/70 bg-stone-50/80 dark:bg-stone-900/70 p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                            Live Match Preview ·{' '}
+                            <span className="font-mono">{inspectedRoom.id}</span> (
+                            {inspectedRoom.gameType.toUpperCase()})
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setInspectedRoom(null)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Close Preview</span>
+                          </button>
+                        </div>
+
+                        {inspectedRoom.gameType === 'chess' && inspectedRoom.chess && (
+                          <div className="flex flex-col sm:flex-row gap-4 items-start">
+                            <div className="w-[190px] shrink-0">
+                              <ChessBoard
+                                fen={inspectedRoom.chess.fen}
+                                flipped={false}
+                                canInteract={false}
+                                activeTurn={inspectedRoom.chess.turn}
+                                humanColor="w"
+                                lastMove={null}
+                                checkedKingSquare={null}
+                                theme="tournament"
+                                pieceSet="classic"
+                                soundEnabled={false}
+                                pendingPromotion={null}
+                                onAttemptMove={() => {}}
+                                onSelectPromotion={() => {}}
+                                onCancelPromotion={() => {}}
+                                isReviewingHistory={false}
+                                onJumpToLive={() => {}}
+                              />
+                            </div>
+                            <div className="space-y-1.5 text-xs min-w-0 flex-1">
+                              <div className="font-semibold text-stone-900 dark:text-stone-100">
+                                {inspectedRoom.hostName} vs {inspectedRoom.guestName || 'Open Seat'}
+                              </div>
+                              <div className="font-mono text-[11px] text-stone-600 dark:text-stone-300 tabular-nums">
+                                Variant: {inspectedRoom.chess.variant} · Turn:{' '}
+                                {inspectedRoom.chess.turn === 'w' ? 'White' : 'Black'} · Ply{' '}
+                                {inspectedRoom.chess.ply}
+                              </div>
+                              <div className="font-mono text-[11px] text-stone-600 dark:text-stone-300 tabular-nums">
+                                White Clock: {Math.round(inspectedRoom.chess.whiteClockMs / 1000)}s · Black Clock:{' '}
+                                {Math.round(inspectedRoom.chess.blackClockMs / 1000)}s
+                              </div>
+                              {inspectedRoom.chess.lastMoveSan && (
+                                <div className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                                  Last Move: {inspectedRoom.chess.lastMoveSan}
+                                </div>
+                              )}
+                              {inspectedRoom.chess.endHeadline && (
+                                <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                  {inspectedRoom.chess.endHeadline}
+                                </div>
+                              )}
+                              <div className="font-mono text-[10px] text-stone-400 break-all">
+                                FEN: {inspectedRoom.chess.fen}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {inspectedRoom.gameType === 'pool' && inspectedRoom.pool && (
+                          <div className="space-y-1 text-xs text-stone-700 dark:text-stone-300">
+                            <div className="font-semibold text-stone-900 dark:text-stone-100">
+                              {inspectedRoom.hostName} vs {inspectedRoom.guestName || 'Open Table'} ({inspectedRoom.pool.mode})
+                            </div>
+                            <div className="font-mono text-[11px] tabular-nums">
+                              Turn: Player {inspectedRoom.pool.turn} · Shots: {inspectedRoom.pool.shotCount} · Balls on Table: {inspectedRoom.pool.activeBallCount} · Ball in Hand: {inspectedRoom.pool.ballInHand ? 'Yes' : 'No'}
+                            </div>
+                            <div className="text-[11px] text-stone-600 dark:text-stone-400">
+                              Table status: {inspectedRoom.pool.lastStatusText || 'Waiting'}
+                            </div>
+                          </div>
+                        )}
+
+                        {inspectedRoom.gameType === 'drift' && inspectedRoom.drift && (
+                          <div className="space-y-1 text-xs text-stone-700 dark:text-stone-300">
+                            <div className="font-semibold text-stone-900 dark:text-stone-100">
+                              {inspectedRoom.hostName} vs {inspectedRoom.guestName || 'Open Grid'}
+                            </div>
+                            <div className="font-mono text-[11px] tabular-nums">
+                              Circuit: {inspectedRoom.drift.trackId} · Laps: {inspectedRoom.drift.laps} · Classes: {inspectedRoom.drift.hostCarClass || '—'} vs {inspectedRoom.drift.guestCarClass || '—'}
+                            </div>
+                            {inspectedRoom.drift.winnerName && (
+                              <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                Winner: {inspectedRoom.drift.winnerName} ({inspectedRoom.drift.endReason})
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {allRooms.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
                         No active or recent multiplayer rooms found.
@@ -1438,6 +2408,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         {allRooms.map((room) => {
                           const key = `${room.gameType}-${room.id}`;
                           const busy = roomBusyId === key;
+                          const inspecting = inspectLoadingKey === key;
                           const canAbort = room.status === 'open' || room.status === 'active';
                           return (
                             <div
@@ -1471,6 +2442,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               </div>
 
                               <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={inspecting}
+                                  onClick={() => void handleInspectRoom(room)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40"
+                                >
+                                  {inspecting ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Eye className="w-3 h-3" />
+                                  )}
+                                  <span>Preview</span>
+                                </button>
                                 {canAbort && (
                                   <button
                                     type="button"
@@ -1502,7 +2486,225 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
             )}
 
-            {/* Tab 4: Cross-Site Sync & Moderators */}
+            {/* Tab 4: Player Feedback & Bug/Abuse Inbox */}
+            {activeTab === 'inbox' && (
+              <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto">
+                {!adminStatus.isOwner ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
+                    Inbox report triage is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs font-bold text-stone-900 dark:text-stone-100">
+                        <Inbox className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                        <span>Player Reports &amp; Feedback Inbox</span>
+                      </div>
+
+                      <div className="inline-flex items-center gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
+                        {(
+                          [
+                            { id: 'open', label: `Open (${openReportsCount})` },
+                            { id: 'resolved', label: 'Resolved' },
+                            { id: 'dismissed', label: 'Dismissed' },
+                            { id: 'all', label: `All (${reportsList.length})` },
+                          ] as { id: 'all' | FeedbackReportStatus; label: string }[]
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setReportFilter(f.id)}
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap tabular-nums ${
+                              reportFilter === f.id
+                                ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
+                                : 'text-stone-600 dark:text-stone-400'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredReports.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 py-10 text-center text-xs text-stone-500 dark:text-stone-400">
+                        No reports in this folder right now.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden">
+                        {filteredReports.map((rep) => {
+                          const busy = reportBusyId === rep.id;
+                          return (
+                            <div key={rep.id} className="p-4 space-y-2 text-xs">
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="space-y-0.5 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-mono text-[10px] font-bold uppercase text-amber-700 dark:text-amber-400">
+                                      {rep.category}
+                                    </span>
+                                    <span aria-hidden="true" className="text-stone-400">·</span>
+                                    <span className="font-bold text-stone-900 dark:text-stone-100">
+                                      {rep.subject}
+                                    </span>
+                                    <span aria-hidden="true" className="text-stone-400">·</span>
+                                    <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                                      {AREA_LABELS[rep.gameArea]}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                                    From {rep.reporterName} ({rep.reporterUid.slice(0, 8)}…) on {rep.host} · {formatRelativeSeconds(rep.createdAtMs, nowMs)}
+                                    {rep.reportedUid && ` · Ref: ${rep.reportedUid}`}
+                                  </div>
+                                </div>
+
+                                <span
+                                  className={`font-mono text-[10px] font-bold uppercase ${
+                                    rep.status === 'open'
+                                      ? 'text-amber-600 dark:text-amber-400'
+                                      : rep.status === 'resolved'
+                                        ? 'text-emerald-700 dark:text-emerald-400'
+                                        : 'text-stone-400'
+                                  }`}
+                                >
+                                  {rep.status}
+                                </span>
+                              </div>
+
+                              <p className="text-xs text-stone-700 dark:text-stone-300 leading-relaxed whitespace-pre-wrap">
+                                {rep.message}
+                              </p>
+
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                {rep.status !== 'resolved' && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleTriageReport(rep.id, 'resolved')}
+                                    className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>Resolve</span>
+                                  </button>
+                                )}
+                                {rep.status !== 'dismissed' && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleTriageReport(rep.id, 'dismissed')}
+                                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                                  >
+                                    <Flag className="w-3 h-3" />
+                                    <span>Dismiss</span>
+                                  </button>
+                                )}
+                                {rep.reportedUid && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBanTargetUid(rep.reportedUid);
+                                      setActiveTab('presence');
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                                  >
+                                    <Ban className="w-3 h-3" />
+                                    <span>Inspect UID</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleDeleteReport(rep.id)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>Delete</span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Tab 5: Immutable Admin Audit Log */}
+            {activeTab === 'audit' && (
+              <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto">
+                {!adminStatus.isOwner ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
+                    Full audit log viewing is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2 text-xs font-bold text-stone-900 dark:text-stone-100">
+                        <ClipboardList className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                        <span>Immutable Moderation &amp; Live-Ops Log</span>
+                      </div>
+
+                      <div className="relative sm:w-64">
+                        <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={auditSearch}
+                          onChange={(e) => setAuditSearch(e.target.value)}
+                          placeholder="Filter action, target, or actor..."
+                          className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 pl-8 pr-3 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                        />
+                      </div>
+                    </div>
+
+                    {filteredAuditLogs.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                        No admin audit entries recorded yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden">
+                        {filteredAuditLogs.map((log) => (
+                          <div
+                            key={log.id}
+                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                                  {log.action}
+                                </span>
+                                {log.target && (
+                                  <>
+                                    <span aria-hidden="true" className="text-stone-400">→</span>
+                                    <span className="font-mono text-[11px] text-stone-800 dark:text-stone-200">
+                                      {log.target}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-stone-600 dark:text-stone-400">
+                                {log.detail}
+                              </div>
+                            </div>
+
+                            <div className="text-right font-mono text-[10px] text-stone-500 dark:text-stone-400 tabular-nums shrink-0">
+                              <div>{log.actorEmail}</div>
+                              <div>
+                                {log.createdAtMs
+                                  ? formatRelativeSeconds(log.createdAtMs, nowMs)
+                                  : 'Just now'}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Tab 6: Cross-Site Sync & Moderators */}
             {activeTab === 'access' && (
               <div className="p-6 space-y-6 max-h-[68vh] overflow-y-auto text-xs">
                 <section className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 p-4 space-y-2">
@@ -1511,7 +2713,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <span>Shared Cross-Site Backend</span>
                   </div>
                   <p className="text-stone-600 dark:text-stone-300 leading-relaxed">
-                    Every deployment using this Firebase config—including <span className="font-mono">squareeight.runs-on.dev</span>, preview mirrors, and localhost—reads <span className="font-mono">arcadeConfig/global</span> and writes live sessions to <span className="font-mono">onlinePresence</span> in real time. To ensure Google Admin sign-in works on a new domain, verify that domain is listed in Firebase Authentication → Settings → Authorized domains.
+                    Every deployment using this Firebase config—including <span className="font-mono">squareeight.runs-on.dev</span>, preview mirrors, and localhost—reads <span className="font-mono">arcadeConfig/global</span> and enforces suspensions, alerts, and inbox triage in real time. Verify your domain in Firebase Authentication → Settings → Authorized domains for Google Admin sign-in.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-mono text-[11px] text-stone-600 dark:text-stone-400">
                     <div className="truncate">Project: {firebaseConfig.projectId}</div>

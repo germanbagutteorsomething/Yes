@@ -92,12 +92,21 @@ import {
   type WebRtcConnectionState,
 } from '../engine/onlineDriftService';
 
+import { isBanActive } from '../engine/adminService';
+import type { BannedUserRecord } from '../types/admin';
+
 interface DriftGameWorkspaceProps {
   soundEnabled: boolean;
   onBackToHub?: () => void;
   onStatsChange?: () => void;
   initialDriftRoomCode?: string | null;
   onClearInitialDriftRoomCode?: () => void;
+  publicLobbiesEnabled?: boolean;
+  guestPlayEnabled?: boolean;
+  multiplayerFrozen?: boolean;
+  activeBan?: BannedUserRecord | null;
+  featuredTrackId?: string;
+  adminNicknameOverride?: string;
 }
 
 interface CupStandingDriver {
@@ -197,9 +206,20 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   onStatsChange,
   initialDriftRoomCode,
   onClearInitialDriftRoomCode,
+  publicLobbiesEnabled = true,
+  guestPlayEnabled = true,
+  multiplayerFrozen = false,
+  activeBan = null,
+  featuredTrackId = '',
+  adminNicknameOverride,
 }) => {
   const [progress, setProgress] = useState<StoredDriftProgress>(() => loadDriftProgress());
-  const [trackId, setTrackId] = useState<DriftTrackId>(() => loadDriftProgress().selectedTrackId);
+  const [trackId, setTrackId] = useState<DriftTrackId>(() => {
+    if (featuredTrackId && DRIFT_TRACKS.some((t) => t.id === featuredTrackId)) {
+      return featuredTrackId as DriftTrackId;
+    }
+    return loadDriftProgress().selectedTrackId;
+  });
   const [liveryId, setLiveryId] = useState<DriftLiveryId>(() => loadDriftProgress().selectedLiveryId);
   const [carClass, setCarClass] = useState<DriftCarClassId>(
     () => loadDriftProgress().selectedCarClass ?? 'gt3'
@@ -516,12 +536,40 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     setPhase('ready');
   }, [activeOnlineRoom]);
 
+  const driftBannedNow = isBanActive(activeBan);
+  const driftMatchmakingBlocked = driftBannedNow || multiplayerFrozen;
+
+  useEffect(() => {
+    if (adminNicknameOverride) {
+      setOnlineNickname(adminNicknameOverride);
+    }
+  }, [adminNicknameOverride]);
+
   const handleCreateOnlineRoom = async () => {
+    if (driftBannedNow) {
+      setOnlineError(`Online access suspended: ${activeBan?.reason || 'Moderator action'}`);
+      return;
+    }
+    if (multiplayerFrozen) {
+      setOnlineError('Online multiplayer is temporarily frozen by an administrator.');
+      return;
+    }
+    if (multiplayerVisibility === 'public' && !publicLobbiesEnabled) {
+      setOnlineError('Public Drift lobbies are paused by an administrator. Use Invite Code Only.');
+      return;
+    }
     setOnlineError(null);
     setOnlineCreating(true);
     try {
       let user = auth.currentUser;
-      if (!user) user = await signInGuestAnonymously();
+      if (!user) {
+        if (!guestPlayEnabled) {
+          throw new Error('Guest online play is paused by an administrator. Sign in with Google first.');
+        }
+        user = await signInGuestAnonymously();
+      } else if (user.isAnonymous && !guestPlayEnabled) {
+        throw new Error('Guest online play is paused by an administrator. Sign in with Google first.');
+      }
       const nick = sanitizeNickname(onlineNickname, user.displayName || 'Driver');
       await saveUserNickname(user, nick);
       const room = await createDriftRoom({
@@ -546,6 +594,14 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   };
 
   const handleJoinOnlineRoom = async (codeToJoin?: string) => {
+    if (driftBannedNow) {
+      setOnlineError(`Online access suspended: ${activeBan?.reason || 'Moderator action'}`);
+      return;
+    }
+    if (multiplayerFrozen) {
+      setOnlineError('Online multiplayer is temporarily frozen by an administrator.');
+      return;
+    }
     const code = sanitizeRoomCode(codeToJoin || roomCodeInput);
     if (code.length < 4) {
       setOnlineError('Please enter a valid 4-6 character room code.');
@@ -555,7 +611,14 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     setOnlineJoining(true);
     try {
       let user = auth.currentUser;
-      if (!user) user = await signInGuestAnonymously();
+      if (!user) {
+        if (!guestPlayEnabled) {
+          throw new Error('Guest online play is paused by an administrator. Sign in with Google first.');
+        }
+        user = await signInGuestAnonymously();
+      } else if (user.isAnonymous && !guestPlayEnabled) {
+        throw new Error('Guest online play is paused by an administrator. Sign in with Google first.');
+      }
       const nick = sanitizeNickname(onlineNickname, user.displayName || 'Rival');
       await saveUserNickname(user, nick);
       const room = await joinDriftRoom({
@@ -2512,6 +2575,16 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {driftBannedNow && (
+                    <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 px-3.5 py-2.5 text-xs text-rose-200">
+                      Multiplayer suspended: {activeBan?.reason}
+                    </div>
+                  )}
+                  {!driftBannedNow && multiplayerFrozen && (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-950/50 px-3.5 py-2.5 text-xs text-amber-200">
+                      Multiplayer matchmaking is temporarily frozen by an administrator.
+                    </div>
+                  )}
                   {/* Create Room Section */}
                   <div className="rounded-2xl border border-stone-800 bg-stone-950 p-4 space-y-3">
                     <div className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
@@ -2547,7 +2620,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                         </select>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -2570,14 +2643,31 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       </div>
                       <button
                         type="button"
-                        disabled={onlineCreating}
+                        disabled={
+                          onlineCreating ||
+                          driftMatchmakingBlocked ||
+                          (multiplayerVisibility === 'public' && !publicLobbiesEnabled)
+                        }
                         onClick={handleCreateOnlineRoom}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors"
                       >
                         <Globe className="w-3.5 h-3.5" />
-                        <span>{onlineCreating ? 'Creating Room...' : 'Create P2P Room'}</span>
+                        <span>
+                          {driftBannedNow
+                            ? 'Suspended'
+                            : multiplayerFrozen
+                              ? 'Matchmaking Frozen'
+                              : onlineCreating
+                                ? 'Creating Room...'
+                                : 'Create P2P Room'}
+                        </span>
                       </button>
                     </div>
+                    {multiplayerVisibility === 'public' && !publicLobbiesEnabled && (
+                      <p className="text-[11px] text-amber-300">
+                        Public Drift lobbies are paused by an administrator. Switch to Invite Code Only.
+                      </p>
+                    )}
                   </div>
 
                   {/* Join Room by Code */}
@@ -2597,7 +2687,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       />
                       <button
                         type="button"
-                        disabled={onlineJoining || roomCodeInput.trim().length < 4}
+                        disabled={onlineJoining || driftMatchmakingBlocked || roomCodeInput.trim().length < 4}
                         onClick={() => handleJoinOnlineRoom()}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50 transition-colors"
                       >
@@ -2634,8 +2724,9 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                               </div>
                               <button
                                 type="button"
+                                disabled={onlineJoining || driftMatchmakingBlocked}
                                 onClick={() => handleJoinOnlineRoom(rm.id)}
-                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500"
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
                               >
                                 Join
                               </button>

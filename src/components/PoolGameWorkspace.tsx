@@ -54,6 +54,8 @@ import {
   selectPoolCue,
   unlockArcadeItem,
 } from '../utils/arcadeProgress';
+import { isBanActive } from '../engine/adminService';
+import type { BannedUserRecord } from '../types/admin';
 import { playPoolSound } from '../utils/poolAudio';
 
 interface PoolGameWorkspaceProps {
@@ -62,6 +64,11 @@ interface PoolGameWorkspaceProps {
   onClearInitialRoomCode?: () => void;
   onBackToHub?: () => void;
   onStatsChange?: () => void;
+  publicLobbiesEnabled?: boolean;
+  guestPlayEnabled?: boolean;
+  multiplayerFrozen?: boolean;
+  activeBan?: BannedUserRecord | null;
+  adminNicknameOverride?: string;
 }
 
 type PoolOpponentMode = 'vs-ai' | 'two-player' | 'online';
@@ -189,6 +196,11 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   onClearInitialRoomCode,
   onBackToHub,
   onStatsChange,
+  publicLobbiesEnabled = true,
+  guestPlayEnabled = true,
+  multiplayerFrozen = false,
+  activeBan = null,
+  adminNicknameOverride,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const spinPadRef = useRef<HTMLDivElement>(null);
@@ -1716,8 +1728,31 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   };
 
   // Online Room Actions
+  const poolBannedNow = isBanActive(activeBan);
+  const poolMatchmakingBlocked = poolBannedNow || multiplayerFrozen;
+
+  useEffect(() => {
+    if (adminNicknameOverride) {
+      setOnlineNickname(adminNicknameOverride);
+    }
+  }, [adminNicknameOverride]);
+
   const ensureAuthUser = async (): Promise<User | null> => {
-    if (auth.currentUser) return auth.currentUser;
+    if (poolBannedNow) {
+      setOnlineError(`Online access suspended: ${activeBan?.reason || 'Moderator action'}`);
+      return null;
+    }
+    if (auth.currentUser) {
+      if (auth.currentUser.isAnonymous && !guestPlayEnabled) {
+        setOnlineError('Guest online play is paused by an administrator. Sign in with Google first.');
+        return null;
+      }
+      return auth.currentUser;
+    }
+    if (!guestPlayEnabled) {
+      setOnlineError('Guest online play is paused by an administrator. Sign in with Google first.');
+      return null;
+    }
     try {
       const guest = await signInGuestAnonymously();
       setFirebaseUser(guest);
@@ -1731,6 +1766,18 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   };
 
   const handleCreateOnlineRoom = async () => {
+    if (poolBannedNow) {
+      setOnlineError(`Online access suspended: ${activeBan?.reason || 'Moderator action'}`);
+      return;
+    }
+    if (multiplayerFrozen) {
+      setOnlineError('Online multiplayer is temporarily frozen by an administrator.');
+      return;
+    }
+    if (onlineVisibility === 'public' && !publicLobbiesEnabled) {
+      setOnlineError('Public Pool lobbies are paused by an administrator. Use Invite Link Only.');
+      return;
+    }
     setOnlineBusy(true);
     setOnlineError(null);
     try {
@@ -1765,6 +1812,14 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   };
 
   const handleJoinOnlineRoom = async (code: string) => {
+    if (poolBannedNow) {
+      setOnlineError(`Online access suspended: ${activeBan?.reason || 'Moderator action'}`);
+      return;
+    }
+    if (multiplayerFrozen) {
+      setOnlineError('Online multiplayer is temporarily frozen by an administrator.');
+      return;
+    }
     const clean = sanitizeRoomCode(code);
     if (clean.length < 4) {
       setOnlineError('Enter a valid 6-character room code.');
@@ -2410,6 +2465,16 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3 text-xs">
+                  {poolBannedNow && (
+                    <div className="rounded-lg border border-rose-300 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-[11px] text-rose-900 dark:text-rose-200">
+                      Multiplayer suspended: {activeBan?.reason}
+                    </div>
+                  )}
+                  {!poolBannedNow && multiplayerFrozen && (
+                    <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+                      Multiplayer matchmaking is temporarily frozen by an administrator.
+                    </div>
+                  )}
                   <div className="space-y-1">
                     <label className="block text-[11px] font-semibold text-stone-600 dark:text-stone-400">
                       Nickname
@@ -2449,14 +2514,30 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                     </button>
                   </div>
 
+                  {!publicLobbiesEnabled && onlineVisibility === 'public' && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Public Pool lobbies are paused. Switch to Invite Link Only.
+                    </p>
+                  )}
+
                   <button
                     type="button"
                     onClick={handleCreateOnlineRoom}
-                    disabled={onlineBusy}
+                    disabled={
+                      onlineBusy ||
+                      poolMatchmakingBlocked ||
+                      (onlineVisibility === 'public' && !publicLobbiesEnabled)
+                    }
                     className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-700 py-2 px-3 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50"
                   >
                     {onlineBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
-                    <span>Create {variant === '9-ball' ? '9-Ball' : '8-Ball'} Table</span>
+                    <span>
+                      {poolBannedNow
+                        ? 'Multiplayer Suspended'
+                        : multiplayerFrozen
+                          ? 'Matchmaking Frozen'
+                          : `Create ${variant === '9-ball' ? '9-Ball' : '8-Ball'} Table`}
+                    </span>
                   </button>
 
                   <div className="flex gap-1.5">
@@ -2471,8 +2552,8 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => handleJoinOnlineRoom(joinCodeInput)}
-                      disabled={onlineBusy}
-                      className="rounded-lg border border-stone-300 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-200 dark:hover:bg-stone-700"
+                      disabled={onlineBusy || poolMatchmakingBlocked}
+                      className="rounded-lg border border-stone-300 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-200 dark:hover:bg-stone-700 disabled:opacity-40"
                     >
                       Join
                     </button>
@@ -2488,8 +2569,9 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                           <button
                             key={r.id}
                             type="button"
+                            disabled={onlineBusy || poolMatchmakingBlocked}
                             onClick={() => handleJoinOnlineRoom(r.id)}
-                            className="flex w-full items-center justify-between rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/50 px-2.5 py-1.5 text-left text-[11px] hover:bg-stone-100 dark:hover:bg-stone-800"
+                            className="flex w-full items-center justify-between rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/50 px-2.5 py-1.5 text-left text-[11px] hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50"
                           >
                             <span className="font-semibold text-stone-800 dark:text-stone-100 truncate">
                               {r.hostName} · {r.mode}

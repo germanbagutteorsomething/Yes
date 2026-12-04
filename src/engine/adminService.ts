@@ -10,6 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
@@ -19,16 +20,25 @@ import {
   DEFAULT_ARCADE_CONFIG,
   DEFAULT_UPDATE_MESSAGE,
   type AdminActiveArea,
+  type AdminAuditLogRecord,
   type AdminBannerTone,
   type AdminControlledGameId,
   type AdminFeaturedGame,
   type AdminForceTheme,
   type AdminMemberRecord,
   type AdminRoomGameType,
+  type AdminRoomPreviewData,
   type AdminRoomSummary,
   type ArcadeGlobalConfig,
+  type BannedUserRecord,
+  type FeedbackReportCategory,
+  type FeedbackReportRecord,
+  type FeedbackReportStatus,
   type OnlinePresenceRecord,
+  type PlayerAlertRecord,
 } from '../types/admin';
+import type { DailyChallengeMetric } from '../types/arcade';
+import { sanitizeNickname } from './onlineChessService';
 
 export const ADMIN_OWNER_EMAIL = 'anadas.2013marokko@gmail.com';
 
@@ -44,6 +54,25 @@ const VALID_ACTIVE_AREAS = new Set<AdminActiveArea>([
   'pool',
   'heist',
 ]);
+
+const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
+  'puzzlesSolved',
+  'chessWins',
+  'skiRuns',
+  'skiBestScore',
+  'poolWins',
+  'poolBallsPotted',
+  'heistRuns',
+  'heistBestScore',
+  'driftRaces',
+  'driftBestScore',
+]);
+
+function generateRecordId(prefix: string): string {
+  const ts = Date.now().toString(36).toUpperCase();
+  const rnd = Math.random().toString(36).slice(2, 8).toUpperCase();
+  return `${prefix}_${ts}_${rnd}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+}
 
 function toTimestampMs(val: unknown): number {
   if (
@@ -98,6 +127,20 @@ function normalizeFeaturedGame(val: unknown): AdminFeaturedGame {
   return 'default';
 }
 
+function normalizeControlledGame(val: unknown): AdminControlledGameId {
+  if (typeof val === 'string' && VALID_GAME_IDS.has(val as AdminControlledGameId)) {
+    return val as AdminControlledGameId;
+  }
+  return 'chess';
+}
+
+function normalizeQuestMetric(val: unknown): DailyChallengeMetric {
+  if (typeof val === 'string' && VALID_QUEST_METRICS.has(val as DailyChallengeMetric)) {
+    return val as DailyChallengeMetric;
+  }
+  return 'chessWins';
+}
+
 function normalizeForceTheme(val: unknown): AdminForceTheme {
   if (val === 'dark' || val === 'light' || val === 'user') return val;
   return 'user';
@@ -115,12 +158,48 @@ function clampUpdateCountdown(val: unknown): number {
   return Math.min(300, Math.max(10, num));
 }
 
+function sanitizeBlockedWords(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const unique = new Set<string>();
+  for (const item of raw) {
+    const w = String(item ?? '').trim().toLowerCase().slice(0, 24);
+    if (w.length >= 2) {
+      unique.add(w);
+    }
+    if (unique.size >= 30) break;
+  }
+  return Array.from(unique);
+}
+
+function sanitizePromoCode(raw: unknown): string {
+  return String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 24);
+}
+
 function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
   const rawDisabled = Array.isArray(data.disabledGames) ? data.disabledGames : [];
   const disabledGames = rawDisabled
     .map((x) => String(x) as AdminControlledGameId)
     .filter((x) => VALID_GAME_IDS.has(x))
     .slice(0, 5);
+
+  const rawQuestTarget = Math.round(Number(data.bonusQuestTarget ?? 2));
+  const bonusQuestTarget = Number.isFinite(rawQuestTarget)
+    ? Math.min(100000, Math.max(1, rawQuestTarget))
+    : 2;
+
+  const rawQuestReward = Math.round(Number(data.bonusQuestRewardXp ?? 150));
+  const bonusQuestRewardXp = Number.isFinite(rawQuestReward)
+    ? Math.min(2000, Math.max(10, rawQuestReward))
+    : 150;
+
+  const rawPromoReward = Math.round(Number(data.promoRewardXp ?? 100));
+  const promoRewardXp = Number.isFinite(rawPromoReward)
+    ? Math.min(2000, Math.max(0, rawPromoReward))
+    : 100;
 
   return {
     id: 'global',
@@ -143,9 +222,54 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
       data.guestPlayEnabled === undefined ? true : Boolean(data.guestPlayEnabled),
     featuredGame: normalizeFeaturedGame(data.featuredGame),
     forceTheme: normalizeForceTheme(data.forceTheme),
+    multiplayerFrozen: Boolean(data.multiplayerFrozen),
+    blockedWords: sanitizeBlockedWords(data.blockedWords),
+    featuredChessVariant: String(data.featuredChessVariant ?? 'none').slice(0, 32) || 'none',
+    featuredDriftTrackId: String(data.featuredDriftTrackId ?? '').slice(0, 32),
+    featuredSkiMapId: String(data.featuredSkiMapId ?? '').slice(0, 32),
+    bonusQuestEnabled: Boolean(data.bonusQuestEnabled),
+    bonusQuestTitle:
+      String(data.bonusQuestTitle ?? DEFAULT_ARCADE_CONFIG.bonusQuestTitle).slice(0, 60) ||
+      DEFAULT_ARCADE_CONFIG.bonusQuestTitle,
+    bonusQuestDescription:
+      String(
+        data.bonusQuestDescription ?? DEFAULT_ARCADE_CONFIG.bonusQuestDescription
+      ).slice(0, 140) || DEFAULT_ARCADE_CONFIG.bonusQuestDescription,
+    bonusQuestGame: normalizeControlledGame(data.bonusQuestGame),
+    bonusQuestMetric: normalizeQuestMetric(data.bonusQuestMetric),
+    bonusQuestTarget,
+    bonusQuestRewardXp,
+    promoActive: Boolean(data.promoActive),
+    promoCode: sanitizePromoCode(data.promoCode),
+    promoRewardXp,
     updatedByUid: String(data.updatedByUid ?? ''),
     updatedAtMs: toTimestampMs(data.updatedAt),
   };
+}
+
+export async function appendAdminAuditLog(params: {
+  actorUser: User;
+  action: string;
+  target: string;
+  detail: string;
+}): Promise<void> {
+  const { actorUser, action, target, detail } = params;
+  const id = generateRecordId('LOG');
+  const email = (actorUser.email || actorUser.uid).slice(0, 160);
+  const safeEmail = email.length >= 3 ? email : 'admin@squareeight.local';
+  try {
+    await setDoc(doc(db, 'adminAuditLogs', id), {
+      id,
+      actorUid: actorUser.uid,
+      actorEmail: safeEmail,
+      action: action.trim().slice(0, 64) || 'ADMIN_ACTION',
+      target: target.trim().slice(0, 80),
+      detail: detail.trim().slice(0, 220) || 'Updated configuration',
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Audit logging never blocks the primary admin operation
+  }
 }
 
 export function subscribeToGlobalArcadeConfig(
@@ -170,13 +294,19 @@ export function subscribeToGlobalArcadeConfig(
 
 export async function saveGlobalArcadeConfig(
   user: User,
-  draft: Omit<ArcadeGlobalConfig, 'id' | 'updatedByUid' | 'updatedAtMs'>
+  draft: Omit<ArcadeGlobalConfig, 'id' | 'updatedByUid' | 'updatedAtMs'>,
+  auditLabel = 'CONFIG_PUBLISH',
+  auditDetail = 'Published updated cross-site settings'
 ): Promise<void> {
   const path = 'arcadeConfig/global';
   try {
     const cleanDisabled = Array.from(
       new Set(draft.disabledGames.filter((g) => VALID_GAME_IDS.has(g)))
     ).slice(0, 5);
+
+    const questTarget = Math.min(100000, Math.max(1, Math.round(Number(draft.bonusQuestTarget) || 1)));
+    const questReward = Math.min(2000, Math.max(10, Math.round(Number(draft.bonusQuestRewardXp) || 50)));
+    const promoReward = Math.min(2000, Math.max(0, Math.round(Number(draft.promoRewardXp) || 0)));
 
     const payload = {
       id: 'global',
@@ -197,11 +327,34 @@ export async function saveGlobalArcadeConfig(
       guestPlayEnabled: Boolean(draft.guestPlayEnabled),
       featuredGame: normalizeFeaturedGame(draft.featuredGame),
       forceTheme: normalizeForceTheme(draft.forceTheme),
+      multiplayerFrozen: Boolean(draft.multiplayerFrozen),
+      blockedWords: sanitizeBlockedWords(draft.blockedWords),
+      featuredChessVariant: draft.featuredChessVariant.trim().slice(0, 32) || 'none',
+      featuredDriftTrackId: draft.featuredDriftTrackId.trim().slice(0, 32),
+      featuredSkiMapId: draft.featuredSkiMapId.trim().slice(0, 32),
+      bonusQuestEnabled: Boolean(draft.bonusQuestEnabled),
+      bonusQuestTitle:
+        (draft.bonusQuestTitle.trim() || DEFAULT_ARCADE_CONFIG.bonusQuestTitle).slice(0, 60),
+      bonusQuestDescription:
+        (draft.bonusQuestDescription.trim() || DEFAULT_ARCADE_CONFIG.bonusQuestDescription).slice(0, 140),
+      bonusQuestGame: normalizeControlledGame(draft.bonusQuestGame),
+      bonusQuestMetric: normalizeQuestMetric(draft.bonusQuestMetric),
+      bonusQuestTarget: questTarget,
+      bonusQuestRewardXp: questReward,
+      promoActive: Boolean(draft.promoActive),
+      promoCode: sanitizePromoCode(draft.promoCode),
+      promoRewardXp: promoReward,
       updatedByUid: user.uid,
       updatedAt: serverTimestamp(),
     };
 
     await setDoc(doc(db, 'arcadeConfig', 'global'), payload);
+    void appendAdminAuditLog({
+      actorUser: user,
+      action: auditLabel,
+      target: 'arcadeConfig/global',
+      detail: auditDetail,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -213,22 +366,33 @@ export async function triggerUpdateMode(
   seconds = 60,
   customMessage?: string
 ): Promise<void> {
-  await saveGlobalArcadeConfig(user, {
-    ...currentConfig,
-    updateModeActive: true,
-    updateCountdownSeconds: clampUpdateCountdown(seconds),
-    updateMessage: (customMessage ?? currentConfig.updateMessage).trim() || DEFAULT_UPDATE_MESSAGE,
-  });
+  const clamped = clampUpdateCountdown(seconds);
+  await saveGlobalArcadeConfig(
+    user,
+    {
+      ...currentConfig,
+      updateModeActive: true,
+      updateCountdownSeconds: clamped,
+      updateMessage: (customMessage ?? currentConfig.updateMessage).trim() || DEFAULT_UPDATE_MESSAGE,
+    },
+    'UPDATE_MODE_START',
+    `Triggered ${clamped}s cross-site auto-refresh rollout`
+  );
 }
 
 export async function cancelUpdateMode(
   user: User,
   currentConfig: ArcadeGlobalConfig
 ): Promise<void> {
-  await saveGlobalArcadeConfig(user, {
-    ...currentConfig,
-    updateModeActive: false,
-  });
+  await saveGlobalArcadeConfig(
+    user,
+    {
+      ...currentConfig,
+      updateModeActive: false,
+    },
+    'UPDATE_MODE_CANCEL',
+    'Cancelled active update rollout countdown'
+  );
 }
 
 function detectUserAgentKind(): 'desktop' | 'mobile' {
@@ -242,7 +406,10 @@ export async function publishOnlinePresence(params: {
   activeGame: AdminActiveArea;
 }): Promise<void> {
   const { user, nickname, activeGame } = params;
-  const cleanNick = nickname.trim().slice(0, 40) || (user.isAnonymous ? 'Guest Player' : 'Player');
+  const cleanNick = sanitizeNickname(
+    nickname,
+    user.isAnonymous ? 'Guest Player' : 'Player'
+  ).slice(0, 40);
   const safeArea: AdminActiveArea = VALID_ACTIVE_AREAS.has(activeGame) ? activeGame : 'hub';
   const rawHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
   const cleanHost = (rawHost || 'localhost').slice(0, 80);
@@ -269,6 +436,23 @@ export async function clearOnlinePresence(uid: string): Promise<void> {
   } catch {
     // Best effort on unload
   }
+}
+
+export function subscribeToMyPresenceReset(
+  uid: string,
+  onNicknameReset: () => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'onlinePresence', uid),
+    (snap) => {
+      if (!snap.exists()) return;
+      const nick = String(snap.data()?.nickname ?? '');
+      if (nick === 'Player') {
+        onNicknameReset();
+      }
+    },
+    () => {}
+  );
 }
 
 export function subscribeToOnlinePresence(
@@ -300,12 +484,20 @@ export function subscribeToOnlinePresence(
   );
 }
 
-export async function adminRemovePresence(uid: string): Promise<void> {
+export async function adminRemovePresence(uid: string, adminUser?: User): Promise<void> {
   const cleanUid = uid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
   if (!cleanUid) return;
   const path = `onlinePresence/${cleanUid}`;
   try {
     await deleteDoc(doc(db, 'onlinePresence', cleanUid));
+    if (adminUser) {
+      void appendAdminAuditLog({
+        actorUser: adminUser,
+        action: 'PRESENCE_REMOVE',
+        target: cleanUid,
+        detail: 'Removed active session heartbeat',
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -313,15 +505,470 @@ export async function adminRemovePresence(uid: string): Promise<void> {
 
 export async function adminPruneStalePresence(
   records: OnlinePresenceRecord[],
-  staleAfterMs = 150_000
+  staleAfterMs = 150_000,
+  adminUser?: User
 ): Promise<number> {
   const now = Date.now();
   const targets = records
     .filter((r) => r.lastSeenAtMs === 0 || now - r.lastSeenAtMs > staleAfterMs)
     .slice(0, 30);
   await Promise.all(targets.map((r) => adminRemovePresence(r.uid)));
+  if (adminUser && targets.length > 0) {
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'PRESENCE_PRUNE',
+      target: `${targets.length} sessions`,
+      detail: `Pruned ${targets.length} stale presence records`,
+    });
+  }
   return targets.length;
 }
+
+export async function adminResetUserNickname(
+  adminUser: User,
+  targetUid: string
+): Promise<void> {
+  const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid) throw new Error('Invalid player UID.');
+
+  try {
+    const userRef = doc(db, 'users', cleanUid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      await updateDoc(userRef, {
+        nickname: 'Player',
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch {
+    // User may not have a saved profile document (e.g. guest)
+  }
+
+  try {
+    const presRef = doc(db, 'onlinePresence', cleanUid);
+    const presSnap = await getDoc(presRef);
+    if (presSnap.exists()) {
+      await updateDoc(presRef, {
+        nickname: 'Player',
+        lastSeenAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `onlinePresence/${cleanUid}`);
+  }
+
+  void appendAdminAuditLog({
+    actorUser: adminUser,
+    action: 'NICKNAME_RESET',
+    target: cleanUid,
+    detail: 'Reset player nickname to "Player"',
+  });
+}
+
+// ============================================================
+// Bans & Multiplayer Suspension
+// ============================================================
+
+export function isBanActive(ban: BannedUserRecord | null, nowMs = Date.now()): boolean {
+  if (!ban) return false;
+  if (ban.expiresAtMs === 0) return true;
+  return ban.expiresAtMs > nowMs;
+}
+
+export function subscribeToMyBanStatus(
+  uid: string,
+  onData: (ban: BannedUserRecord | null) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'bannedUsers', uid),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snap.data() as Record<string, unknown>;
+      onData({
+        uid: String(d.uid ?? snap.id),
+        reason: String(d.reason ?? 'Suspended by moderator'),
+        bannedByUid: String(d.bannedByUid ?? ''),
+        expiresAtMs: Number(d.expiresAtMs ?? 0),
+        updatedAtMs: toTimestampMs(d.updatedAt),
+      });
+    },
+    () => {
+      onData(null);
+    }
+  );
+}
+
+export function subscribeToBannedUsersAdmin(
+  onData: (bans: BannedUserRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'bannedUsers'), orderBy('updatedAt', 'desc'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const bans: BannedUserRecord[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          uid: String(data.uid ?? d.id),
+          reason: String(data.reason ?? 'Policy violation'),
+          bannedByUid: String(data.bannedByUid ?? ''),
+          expiresAtMs: Number(data.expiresAtMs ?? 0),
+          updatedAtMs: toTimestampMs(data.updatedAt),
+        };
+      });
+      onData(bans);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function adminBanUser(params: {
+  adminUser: User;
+  targetUid: string;
+  reason: string;
+  durationHours: number; // 0 = permanent
+}): Promise<void> {
+  const { adminUser, targetUid, reason, durationHours } = params;
+  const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid) throw new Error('Valid target UID is required.');
+  if (cleanUid === adminUser.uid) throw new Error('You cannot ban your own admin UID.');
+  const cleanReason = reason.trim().slice(0, 160) || 'Multiplayer conduct violation';
+  const expiresAtMs =
+    durationHours <= 0 ? 0 : Date.now() + Math.round(durationHours * 3600 * 1000);
+
+  const path = `bannedUsers/${cleanUid}`;
+  try {
+    await setDoc(doc(db, 'bannedUsers', cleanUid), {
+      uid: cleanUid,
+      reason: cleanReason,
+      bannedByUid: adminUser.uid,
+      expiresAtMs,
+      updatedAt: serverTimestamp(),
+    });
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'USER_BAN',
+      target: cleanUid,
+      detail: `${durationHours <= 0 ? 'Permanent' : `${durationHours}h`} ban: ${cleanReason}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function adminUnbanUser(adminUser: User, targetUid: string): Promise<void> {
+  const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid) return;
+  const path = `bannedUsers/${cleanUid}`;
+  try {
+    await deleteDoc(doc(db, 'bannedUsers', cleanUid));
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'USER_UNBAN',
+      target: cleanUid,
+      detail: 'Lifted multiplayer suspension',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================
+// Direct Player Alerts & Broadcast Notices
+// ============================================================
+
+function docToPlayerAlert(id: string, data: Record<string, unknown>): PlayerAlertRecord {
+  const area = String(data.targetGame ?? 'all');
+  const validTarget =
+    area === 'all' || VALID_ACTIVE_AREAS.has(area as AdminActiveArea)
+      ? (area as PlayerAlertRecord['targetGame'])
+      : 'all';
+  return {
+    id: String(data.id ?? id),
+    targetUid: String(data.targetUid ?? ''),
+    targetGame: validTarget,
+    title: String(data.title ?? 'Notice'),
+    message: String(data.message ?? ''),
+    tone: data.tone === 'warning' ? 'warning' : 'info',
+    createdByUid: String(data.createdByUid ?? ''),
+    createdAtMs: toTimestampMs(data.createdAt),
+  };
+}
+
+export function subscribeToPlayerAlertsAdmin(
+  onData: (alerts: PlayerAlertRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'playerAlerts'), orderBy('createdAt', 'desc'), limit(40));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => docToPlayerAlert(d.id, d.data() as Record<string, unknown>)));
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export function subscribeToMyPlayerAlerts(
+  uid: string,
+  onData: (alerts: PlayerAlertRecord[]) => void
+): Unsubscribe {
+  let directAlerts: PlayerAlertRecord[] = [];
+  let channelAlerts: PlayerAlertRecord[] = [];
+
+  const emit = () => {
+    const map = new Map<string, PlayerAlertRecord>();
+    for (const a of [...directAlerts, ...channelAlerts]) {
+      map.set(a.id, a);
+    }
+    const sorted = Array.from(map.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+    onData(sorted.slice(0, 15));
+  };
+
+  // Single-field filters only (no orderBy) to avoid composite index requirements
+  const qDirect = query(collection(db, 'playerAlerts'), where('targetUid', '==', uid), limit(15));
+  const qChannel = query(collection(db, 'playerAlerts'), where('targetUid', '==', ''), limit(15));
+
+  const unsub1 = onSnapshot(
+    qDirect,
+    (snap) => {
+      directAlerts = snap.docs.map((d) => docToPlayerAlert(d.id, d.data() as Record<string, unknown>));
+      emit();
+    },
+    () => {}
+  );
+  const unsub2 = onSnapshot(
+    qChannel,
+    (snap) => {
+      channelAlerts = snap.docs.map((d) => docToPlayerAlert(d.id, d.data() as Record<string, unknown>));
+      emit();
+    },
+    () => {}
+  );
+
+  return () => {
+    unsub1();
+    unsub2();
+  };
+}
+
+export async function adminSendPlayerAlert(params: {
+  adminUser: User;
+  targetUid: string; // '' = broadcast
+  targetGame: 'all' | AdminActiveArea;
+  title: string;
+  message: string;
+  tone: 'info' | 'warning';
+}): Promise<string> {
+  const { adminUser, targetUid, targetGame, title, message, tone } = params;
+  const cleanTargetUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const cleanTitle = title.trim().slice(0, 80);
+  const cleanMessage = message.trim().slice(0, 240);
+  if (!cleanTitle || !cleanMessage) {
+    throw new Error('Alert title and message are required.');
+  }
+
+  const id = generateRecordId('ALR');
+  const path = `playerAlerts/${id}`;
+  try {
+    await setDoc(doc(db, 'playerAlerts', id), {
+      id,
+      targetUid: cleanTargetUid,
+      targetGame,
+      title: cleanTitle,
+      message: cleanMessage,
+      tone: tone === 'warning' ? 'warning' : 'info',
+      createdByUid: adminUser.uid,
+      createdAt: serverTimestamp(),
+    });
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'PLAYER_ALERT_SEND',
+      target: cleanTargetUid || `channel:${targetGame}`,
+      detail: `${cleanTitle} — ${cleanMessage}`.slice(0, 220),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+    return id;
+  }
+}
+
+export async function adminDeletePlayerAlert(adminUser: User, alertId: string): Promise<void> {
+  const path = `playerAlerts/${alertId}`;
+  try {
+    await deleteDoc(doc(db, 'playerAlerts', alertId));
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'PLAYER_ALERT_DELETE',
+      target: alertId,
+      detail: 'Dismissed alert from active delivery',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================
+// Player Feedback & Bug/Abuse Reports Inbox
+// ============================================================
+
+function docToFeedbackReport(id: string, data: Record<string, unknown>): FeedbackReportRecord {
+  const area = String(data.gameArea ?? 'hub') as AdminActiveArea;
+  const cat = String(data.category ?? 'bug') as FeedbackReportCategory;
+  const st = String(data.status ?? 'open') as FeedbackReportStatus;
+  return {
+    id: String(data.id ?? id),
+    reporterUid: String(data.reporterUid ?? ''),
+    reporterName: String(data.reporterName ?? 'Player'),
+    reportedUid: String(data.reportedUid ?? ''),
+    category: cat === 'player' || cat === 'suggestion' ? cat : 'bug',
+    gameArea: VALID_ACTIVE_AREAS.has(area) ? area : 'hub',
+    subject: String(data.subject ?? ''),
+    message: String(data.message ?? ''),
+    host: String(data.host ?? 'localhost'),
+    status: st === 'resolved' || st === 'dismissed' ? st : 'open',
+    createdAtMs: toTimestampMs(data.createdAt),
+    updatedAtMs: toTimestampMs(data.updatedAt),
+  };
+}
+
+export async function submitFeedbackReport(params: {
+  user: User;
+  reporterName: string;
+  reportedUid?: string;
+  category: FeedbackReportCategory;
+  gameArea: AdminActiveArea;
+  subject: string;
+  message: string;
+}): Promise<string> {
+  const { user, reporterName, reportedUid = '', category, gameArea, subject, message } = params;
+  const cleanSubject = subject.trim().slice(0, 80);
+  const cleanMsg = message.trim().slice(0, 500);
+  if (cleanSubject.length < 3 || cleanMsg.length < 5) {
+    throw new Error('Please provide a subject (3+ chars) and details (5+ chars).');
+  }
+  const cleanReporter = sanitizeNickname(
+    reporterName,
+    user.isAnonymous ? 'Guest' : 'Player'
+  ).slice(0, 40);
+  const cleanReportedUid = reportedUid.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const rawHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+
+  const id = generateRecordId('REP');
+  const path = `feedbackReports/${id}`;
+  try {
+    await setDoc(doc(db, 'feedbackReports', id), {
+      id,
+      reporterUid: user.uid,
+      reporterName: cleanReporter,
+      reportedUid: cleanReportedUid,
+      category,
+      gameArea: VALID_ACTIVE_AREAS.has(gameArea) ? gameArea : 'hub',
+      subject: cleanSubject,
+      message: cleanMsg,
+      host: (rawHost || 'localhost').slice(0, 80),
+      status: 'open',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+    return id;
+  }
+}
+
+export function subscribeToFeedbackReportsAdmin(
+  onData: (reports: FeedbackReportRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'feedbackReports'), orderBy('updatedAt', 'desc'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      onData(snap.docs.map((d) => docToFeedbackReport(d.id, d.data() as Record<string, unknown>)));
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function adminUpdateReportStatus(
+  adminUser: User,
+  reportId: string,
+  status: FeedbackReportStatus
+): Promise<void> {
+  const path = `feedbackReports/${reportId}`;
+  try {
+    await updateDoc(doc(db, 'feedbackReports', reportId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'REPORT_TRIAGE',
+      target: reportId,
+      detail: `Marked report status as ${status}`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeleteFeedbackReport(
+  adminUser: User,
+  reportId: string
+): Promise<void> {
+  const path = `feedbackReports/${reportId}`;
+  try {
+    await deleteDoc(doc(db, 'feedbackReports', reportId));
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'REPORT_DELETE',
+      target: reportId,
+      detail: 'Deleted inbox report',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================
+// Admin Audit Log
+// ============================================================
+
+export function subscribeToAdminAuditLogs(
+  onData: (logs: AdminAuditLogRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'adminAuditLogs'), orderBy('createdAt', 'desc'), limit(80));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const logs: AdminAuditLogRecord[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: String(data.id ?? d.id),
+          actorUid: String(data.actorUid ?? ''),
+          actorEmail: String(data.actorEmail ?? ''),
+          action: String(data.action ?? ''),
+          target: String(data.target ?? ''),
+          detail: String(data.detail ?? ''),
+          createdAtMs: toTimestampMs(data.createdAt),
+        };
+      });
+      onData(logs);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+// ============================================================
+// Live Room Monitors & Match Preview Inspector
+// ============================================================
 
 export function subscribeToAdminChessRooms(
   onData: (rooms: AdminRoomSummary[]) => void,
@@ -416,9 +1063,71 @@ function getCollectionForGameType(gameType: AdminRoomGameType): string {
   return 'driftRooms';
 }
 
-export async function adminAbortRoom(
+export async function adminFetchRoomPreview(
   gameType: AdminRoomGameType,
   roomId: string
+): Promise<AdminRoomPreviewData | null> {
+  const col = getCollectionForGameType(gameType);
+  const path = `${col}/${roomId}`;
+  try {
+    const snap = await getDoc(doc(db, col, roomId));
+    if (!snap.exists()) return null;
+    const d = snap.data() as Record<string, unknown>;
+    const base: AdminRoomPreviewData = {
+      gameType,
+      id: String(d.id ?? snap.id),
+      status: String(d.status ?? 'open'),
+      visibility: String(d.visibility ?? 'link'),
+      hostUid: String(d.hostUid ?? ''),
+      hostName: String(d.hostName ?? 'Host'),
+      guestUid: String(d.guestUid ?? ''),
+      guestName: String(d.guestName ?? ''),
+      updatedAtMs: toTimestampMs(d.updatedAt),
+    };
+    if (gameType === 'chess') {
+      base.chess = {
+        variant: String(d.variant ?? 'standard'),
+        fen: String(d.fen ?? ''),
+        turn: d.turn === 'b' ? 'b' : 'w',
+        ply: Number(d.ply ?? 0),
+        timeControlId: String(d.timeControlId ?? 'none'),
+        whiteClockMs: Number(d.whiteClockMs ?? 0),
+        blackClockMs: Number(d.blackClockMs ?? 0),
+        lastMoveSan: String(d.lastMoveSan ?? ''),
+        endHeadline: String(d.endHeadline ?? ''),
+      };
+    } else if (gameType === 'pool') {
+      const balls = Array.isArray(d.balls) ? d.balls : [];
+      base.pool = {
+        mode: String(d.mode ?? '8-ball'),
+        turn: Number(d.turn ?? 1),
+        shotCount: Number(d.shotCount ?? 0),
+        ballInHand: Boolean(d.ballInHand),
+        activeBallCount: balls.length,
+        lastStatusText: String(d.lastStatusText ?? ''),
+        winner: String(d.winner ?? ''),
+      };
+    } else {
+      base.drift = {
+        trackId: String(d.trackId ?? 'coastal-twilight'),
+        laps: Number(d.laps ?? 2),
+        hostCarClass: String(d.hostCarClass ?? ''),
+        guestCarClass: String(d.guestCarClass ?? ''),
+        winnerName: String(d.winnerName ?? ''),
+        endReason: String(d.endReason ?? ''),
+      };
+    }
+    return base;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+    return null;
+  }
+}
+
+export async function adminAbortRoom(
+  gameType: AdminRoomGameType,
+  roomId: string,
+  adminUser?: User
 ): Promise<void> {
   const col = getCollectionForGameType(gameType);
   const path = `${col}/${roomId}`;
@@ -445,6 +1154,14 @@ export async function adminAbortRoom(
         updatedAt: serverTimestamp(),
       });
     }
+    if (adminUser) {
+      void appendAdminAuditLog({
+        actorUser: adminUser,
+        action: 'ROOM_ABORT',
+        target: `${gameType}/${roomId}`,
+        detail: `Aborted live ${gameType} match`,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -452,22 +1169,42 @@ export async function adminAbortRoom(
 
 export async function adminDeleteRoom(
   gameType: AdminRoomGameType,
-  roomId: string
+  roomId: string,
+  adminUser?: User
 ): Promise<void> {
   const col = getCollectionForGameType(gameType);
   const path = `${col}/${roomId}`;
   try {
     await deleteDoc(doc(db, col, roomId));
+    if (adminUser) {
+      void appendAdminAuditLog({
+        actorUser: adminUser,
+        action: 'ROOM_DELETE',
+        target: `${gameType}/${roomId}`,
+        detail: `Deleted ${gameType} room document`,
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
 
-export async function adminCleanupFinishedRooms(rooms: AdminRoomSummary[]): Promise<number> {
+export async function adminCleanupFinishedRooms(
+  rooms: AdminRoomSummary[],
+  adminUser?: User
+): Promise<number> {
   const targets = rooms
     .filter((r) => r.status === 'finished' || r.status === 'aborted')
     .slice(0, 25);
   await Promise.all(targets.map((r) => adminDeleteRoom(r.gameType, r.id)));
+  if (adminUser && targets.length > 0) {
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'ROOMS_CLEANUP',
+      target: `${targets.length} rooms`,
+      detail: `Cleaned ${targets.length} finished or aborted rooms`,
+    });
+  }
   return targets.length;
 }
 
@@ -516,17 +1253,34 @@ export async function addAdminModerator(
       addedByUid: ownerUser.uid,
       updatedAt: serverTimestamp(),
     });
+    void appendAdminAuditLog({
+      actorUser: ownerUser,
+      action: 'MOD_GRANT',
+      target: cleanUid,
+      detail: `Granted moderator role to ${cleanEmail}`,
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
-export async function removeAdminModerator(targetUid: string): Promise<void> {
+export async function removeAdminModerator(
+  targetUid: string,
+  ownerUser?: User
+): Promise<void> {
   const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
   if (!cleanUid) return;
   const path = `admins/${cleanUid}`;
   try {
     await deleteDoc(doc(db, 'admins', cleanUid));
+    if (ownerUser) {
+      void appendAdminAuditLog({
+        actorUser: ownerUser,
+        action: 'MOD_REVOKE',
+        target: cleanUid,
+        detail: 'Revoked moderator privileges',
+      });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

@@ -67,6 +67,7 @@ interface SkiGameWorkspaceProps {
   onToggleLegacyPhysics?: () => void;
   requestedMapId?: SkiMapId | null;
   requestedStartNonce?: number;
+  featuredMapId?: string;
   onBackToHub?: () => void;
   onStatsChange?: () => void;
 }
@@ -165,13 +166,18 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
   onToggleLegacyPhysics,
   requestedMapId = null,
   requestedStartNonce = 0,
+  featuredMapId = '',
   onBackToHub,
   onStatsChange,
 }) => {
   const [progress, setProgress] = useState<StoredSkiProgress>(() => loadSkiProgress());
-  const [mapId, setMapId] = useState<SkiMapId>(
-    () => requestedMapId ?? progress.selectedMapId
-  );
+  const [mapId, setMapId] = useState<SkiMapId>(() => {
+    if (requestedMapId) return requestedMapId;
+    if (featuredMapId && SKI_MAPS.some((m) => m.id === featuredMapId)) {
+      return featuredMapId as SkiMapId;
+    }
+    return progress.selectedMapId;
+  });
   const [gearId, setGearId] = useState<string>(() => progress.selectedGearId);
   const [phase, setPhase] = useState<SkiPhase>(() =>
     requestedMapId ? 'playing' : 'menu'

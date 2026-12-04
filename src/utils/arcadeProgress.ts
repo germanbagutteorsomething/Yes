@@ -420,3 +420,116 @@ export function getGameLabel(game: ArcadeGameId): string {
   if (game === 'drift') return 'Apex Drift';
   return 'Metro Heist';
 }
+
+const CLAIMED_BONUS_QUESTS_KEY = 'sq8_claimed_bonus_quests_v1';
+const REDEEMED_PROMOS_KEY = 'sq8_redeemed_promos_v1';
+
+function loadStringList(key: string): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((x) => String(x)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStringList(key: string, items: string[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(items.slice(-40)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function buildBonusQuestKey(params: {
+  title: string;
+  metric: DailyChallengeMetric;
+  target: number;
+}): string {
+  return `${params.title.trim().toLowerCase()}|${params.metric}|${params.target}`;
+}
+
+export function syncBonusAdminQuest(quest: {
+  enabled: boolean;
+  title: string;
+  metric: DailyChallengeMetric;
+  target: number;
+  rewardXp: number;
+}): {
+  state: StoredArcadeState;
+  current: number;
+  completed: boolean;
+  claimedNow: boolean;
+} {
+  const cur = loadArcadeState();
+  const current = getChallengeMetricValue(cur.dailyCounters, quest.metric);
+  if (!quest.enabled || !quest.title.trim()) {
+    return { state: cur, current, completed: false, claimedNow: false };
+  }
+  const qKey = `${cur.dailyDateKey}:${buildBonusQuestKey(quest)}`;
+  const claimed = loadStringList(CLAIMED_BONUS_QUESTS_KEY);
+  const alreadyClaimed = claimed.includes(qKey);
+  if (alreadyClaimed) {
+    return { state: cur, current, completed: true, claimedNow: false };
+  }
+  if (current >= quest.target) {
+    const awarded = Math.round(Math.max(10, quest.rewardXp) * activeXpMultiplier);
+    const nextState = saveArcadeState({
+      ...cur,
+      xp: cur.xp + awarded,
+      totalChallengesClaimed: cur.totalChallengesClaimed + 1,
+    });
+    saveStringList(CLAIMED_BONUS_QUESTS_KEY, [...claimed, qKey]);
+    return { state: nextState, current, completed: true, claimedNow: true };
+  }
+  return { state: cur, current, completed: false, claimedNow: false };
+}
+
+export function hasRedeemedPromoCode(code: string): boolean {
+  const normalized = code.trim().toUpperCase();
+  if (!normalized) return false;
+  return loadStringList(REDEEMED_PROMOS_KEY).includes(normalized);
+}
+
+export function redeemPromoCode(
+  enteredCode: string,
+  livePromo: { active: boolean; code: string; rewardXp: number }
+): {
+  ok: boolean;
+  xpAwarded: number;
+  message: string;
+  state: StoredArcadeState;
+} {
+  const cur = loadArcadeState();
+  const normalizedInput = enteredCode.trim().toUpperCase();
+  const expectedCode = livePromo.code.trim().toUpperCase();
+  if (!livePromo.active || !expectedCode || livePromo.rewardXp <= 0) {
+    return { ok: false, xpAwarded: 0, message: 'No promo drop is active right now.', state: cur };
+  }
+  if (!normalizedInput) {
+    return { ok: false, xpAwarded: 0, message: 'Enter a promo code first.', state: cur };
+  }
+  if (normalizedInput !== expectedCode) {
+    return { ok: false, xpAwarded: 0, message: 'That promo code is invalid or expired.', state: cur };
+  }
+  const redeemed = loadStringList(REDEEMED_PROMOS_KEY);
+  if (redeemed.includes(expectedCode)) {
+    return { ok: false, xpAwarded: 0, message: 'Code already redeemed on this browser.', state: cur };
+  }
+  const awarded = Math.max(0, Math.min(2000, Math.round(livePromo.rewardXp)));
+  const nextState = saveArcadeState({
+    ...cur,
+    xp: cur.xp + awarded,
+  });
+  saveStringList(REDEEMED_PROMOS_KEY, [...redeemed, expectedCode]);
+  return {
+    ok: true,
+    xpAwarded: awarded,
+    message: `Redeemed ${expectedCode} for +${awarded} XP!`,
+    state: nextState,
+  };
+}

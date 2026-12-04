@@ -84,13 +84,38 @@ export function generateRoomCode(length = 6): string {
   return code;
 }
 
+let activeBlockedWords: string[] = [];
+
+export function setActiveBlockedWords(words: string[]): void {
+  activeBlockedWords = words
+    .map((w) => w.trim().toLowerCase())
+    .filter((w) => w.length >= 2)
+    .slice(0, 30);
+}
+
+export function getActiveBlockedWords(): string[] {
+  return activeBlockedWords;
+}
+
 export function sanitizeRoomCode(raw: string): string {
   return raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32).toUpperCase();
 }
 
 export function sanitizeNickname(raw: string, fallback = 'Player'): string {
-  const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 32);
-  return cleaned.length >= 1 ? cleaned : fallback.slice(0, 32) || 'Player';
+  let cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 32);
+  if (cleaned && activeBlockedWords.length > 0) {
+    const lower = cleaned.toLowerCase();
+    for (const term of activeBlockedWords) {
+      if (lower.includes(term)) {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        cleaned = cleaned.replace(new RegExp(escaped, 'gi'), '***').trim();
+      }
+    }
+    if (/^\*+$/.test(cleaned.replace(/\s+/g, ''))) {
+      cleaned = '';
+    }
+  }
+  return cleaned.length >= 1 ? cleaned.slice(0, 32) : fallback.slice(0, 32) || 'Player';
 }
 
 export function buildChallengeInviteUrl(gameId: string): string {

@@ -12,6 +12,10 @@
 9. **Global Config Write Lock**: `/arcadeConfig/global` is readable by signed-in players for live banners/toggles, never listable, and writable strictly by verified admins (`isAdmin()`).
 10. **Admin Roster Integrity**: `/admins/{userId}` can only be listed, created, updated, or deleted by the verified owner email; users cannot self-promote.
 11. **Live Presence Privacy**: `/onlinePresence/{userId}` contains zero PII, can only be written for `request.auth.uid == userId` with `lastSeenAt == request.time`, and can only be listed by verified owner admin (`isEmailAdmin()`).
+12. **Multiplayer Moderation Enforcement**: `/bannedUsers/{userId}` can only be read by its subject UID or verified admins and modified strictly by verified admins; banned players and global `multiplayerFrozen` lockouts are rejected server-side on room creation and join actions across `/chessGames`, `/poolGames`, and `/driftRooms`.
+13. **Targeted Player Alerts**: `/playerAlerts/{alertId}` can only be created/deleted by verified admins (`allow update: if false`), and players can only list/get alerts addressed to `request.auth.uid` or channel-wide `''`.
+14. **Report Inbox Ownership**: Players can submit `/feedbackReports/{reportId}` only with `reporterUid == request.auth.uid` and `status == 'open'`, read only their own reports, and cannot change report status or tamper with others' submissions; verified admins can triage status or delete reports.
+15. **Immutable Admin Audit Log**: `/adminAuditLogs/{logId}` is readable only by verified admins, append-only (`actorUid == request.auth.uid`, `createdAt == request.time`), and forbids all updates and deletes.
 
 ## Phase 2: "Dirty Dozen+" Adversarial Payloads
 1. **Unauthenticated create**: `auth = null` attempting `create /chessGames/ROOM01` -> `PERMISSION_DENIED`.
@@ -32,3 +36,8 @@
 16. **Oversized config payload**: Writing `bannerMessage` > 220 chars or `xpMultiplier` > 5 -> `PERMISSION_DENIED`.
 17. **Presence scraping / spoofing**: Non-admin listing `/onlinePresence` or writing another user's `/onlinePresence/{otherUid}` -> `PERMISSION_DENIED`.
 18. **Out-of-bounds update timer**: Writing `updateCountdownSeconds: 9999` or negative duration to `/arcadeConfig/global` -> `PERMISSION_DENIED`.
+19. **Banned user room creation/join**: Player with active `/bannedUsers/{uid}` record attempting `create /chessGames/ROOM06` -> `PERMISSION_DENIED`.
+20. **Non-admin alert forgery**: Non-admin user creating `/playerAlerts/ALERT01` -> `PERMISSION_DENIED`.
+21. **Report status tampering**: Reporter updating `status: 'resolved'` on their own `/feedbackReports/REP01` -> `PERMISSION_DENIED`.
+22. **Private alert snooping**: `userA` reading `playerAlerts/ALERT02` targeted at `userB` -> `PERMISSION_DENIED`.
+23. **Audit log tampering**: Admin or player attempting `update` or `delete` on `/adminAuditLogs/LOG01` -> `PERMISSION_DENIED`.

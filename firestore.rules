@@ -48,11 +48,29 @@ service cloud.firestore {
       return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    // Single-doc moderation & emergency multiplayer freeze checks (only call in get/create/update, never allow list)
+    function isNotCurrentlyBanned() {
+      return !exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid))
+        || (
+          get(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)).data.expiresAtMs > 0
+          && request.time.toMillis() > get(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)).data.expiresAtMs
+        );
+    }
+
+    function isMultiplayerAllowed() {
+      return isAdmin() || (
+        isNotCurrentlyBanned()
+        && (
+          !exists(/databases/$(database)/documents/arcadeConfig/global)
+          || get(/databases/$(database)/documents/arcadeConfig/global).data.get('multiplayerFrozen', false) != true
+        )
+      );
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'nickname', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'nickname', 'updatedAt'])
         && isValidUid(data.uid)
-        && data.uid == request.auth.uid
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 32
         && data.updatedAt is timestamp && data.updatedAt == request.time;
     }
@@ -74,6 +92,11 @@ service cloud.firestore {
           'xpMultiplier', 'disabledGames',
           'updateModeActive', 'updateCountdownSeconds', 'updateMessage',
           'guestPlayEnabled', 'featuredGame', 'forceTheme',
+          'multiplayerFrozen', 'blockedWords',
+          'featuredChessVariant', 'featuredDriftTrackId', 'featuredSkiMapId',
+          'bonusQuestEnabled', 'bonusQuestTitle', 'bonusQuestDescription',
+          'bonusQuestGame', 'bonusQuestMetric', 'bonusQuestTarget', 'bonusQuestRewardXp',
+          'promoActive', 'promoCode', 'promoRewardXp',
           'updatedByUid', 'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -82,6 +105,11 @@ service cloud.firestore {
           'xpMultiplier', 'disabledGames',
           'updateModeActive', 'updateCountdownSeconds', 'updateMessage',
           'guestPlayEnabled', 'featuredGame', 'forceTheme',
+          'multiplayerFrozen', 'blockedWords',
+          'featuredChessVariant', 'featuredDriftTrackId', 'featuredSkiMapId',
+          'bonusQuestEnabled', 'bonusQuestTitle', 'bonusQuestDescription',
+          'bonusQuestGame', 'bonusQuestMetric', 'bonusQuestTarget', 'bonusQuestRewardXp',
+          'promoActive', 'promoCode', 'promoRewardXp',
           'updatedByUid', 'updatedAt'
         ])
         && data.id == 'global'
@@ -103,6 +131,26 @@ service cloud.firestore {
         && data.guestPlayEnabled is bool
         && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist']
         && data.forceTheme in ['user', 'dark', 'light']
+        && data.multiplayerFrozen is bool
+        && data.blockedWords is list && data.blockedWords.size() <= 30
+        && (data.blockedWords.size() == 0 || (data.blockedWords[0] is string && data.blockedWords[0].size() <= 24))
+        && data.featuredChessVariant is string && data.featuredChessVariant.size() <= 32
+        && data.featuredDriftTrackId is string && data.featuredDriftTrackId.size() <= 32
+        && data.featuredSkiMapId is string && data.featuredSkiMapId.size() <= 32
+        && data.bonusQuestEnabled is bool
+        && data.bonusQuestTitle is string && data.bonusQuestTitle.size() <= 60
+        && data.bonusQuestDescription is string && data.bonusQuestDescription.size() <= 140
+        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist']
+        && data.bonusQuestMetric in [
+          'puzzlesSolved', 'chessWins', 'skiRuns', 'skiBestScore',
+          'poolWins', 'poolBallsPotted', 'heistRuns', 'heistBestScore',
+          'driftRaces', 'driftBestScore'
+        ]
+        && data.bonusQuestTarget is int && data.bonusQuestTarget >= 1 && data.bonusQuestTarget <= 100000
+        && data.bonusQuestRewardXp is int && data.bonusQuestRewardXp >= 10 && data.bonusQuestRewardXp <= 2000
+        && data.promoActive is bool
+        && data.promoCode is string && data.promoCode.size() <= 24 && data.promoCode.matches('^[A-Z0-9_\\-]*$')
+        && data.promoRewardXp is int && data.promoRewardXp >= 0 && data.promoRewardXp <= 2000
         && isValidUid(data.updatedByUid)
         && data.updatedAt is timestamp;
     }
@@ -115,17 +163,79 @@ service cloud.firestore {
           'uid', 'nickname', 'accountType', 'activeGame', 'host', 'userAgentKind', 'lastSeenAt'
         ])
         && isValidUid(data.uid)
-        && data.uid == request.auth.uid
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
-        && (
-          (data.accountType == 'guest' && request.auth.token.firebase.sign_in_provider == 'anonymous')
-          || (data.accountType == 'google' && request.auth.token.firebase.sign_in_provider != 'anonymous')
-        )
+        && data.accountType in ['guest', 'google']
         && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist']
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
         && data.userAgentKind in ['desktop', 'mobile']
         && data.lastSeenAt is timestamp
         && data.lastSeenAt == request.time;
+    }
+
+    function isValidBannedUser(data) {
+      return data.keys().hasAll(['uid', 'reason', 'bannedByUid', 'expiresAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'reason', 'bannedByUid', 'expiresAtMs', 'updatedAt'])
+        && isValidUid(data.uid)
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 160
+        && isValidUid(data.bannedByUid)
+        && data.expiresAtMs is int && data.expiresAtMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerAlert(data) {
+      return data.keys().hasAll([
+          'id', 'targetUid', 'targetGame', 'title', 'message', 'tone', 'createdByUid', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'targetUid', 'targetGame', 'title', 'message', 'tone', 'createdByUid', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && (data.targetUid == '' || isValidUid(data.targetUid))
+        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
+        && data.tone in ['info', 'warning']
+        && isValidUid(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFeedbackReport(data) {
+      return data.keys().hasAll([
+          'id', 'reporterUid', 'reporterName', 'reportedUid', 'category',
+          'gameArea', 'subject', 'message', 'host', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'reporterUid', 'reporterName', 'reportedUid', 'category',
+          'gameArea', 'subject', 'message', 'host', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidUid(data.reporterUid)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 40
+        && data.reportedUid is string && data.reportedUid.size() <= 128
+        && data.category in ['bug', 'player', 'suggestion']
+        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
+        && data.status in ['open', 'resolved', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'actorUid', 'actorEmail', 'action', 'target', 'detail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'actorUid', 'actorEmail', 'action', 'target', 'detail', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidUid(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 160
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 64
+        && data.target is string && data.target.size() <= 80
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 220
+        && data.createdAt is timestamp;
     }
 
     match /admins/{userId} {
@@ -163,15 +273,121 @@ service cloud.firestore {
           && request.auth.uid == userId
         ) || (isAdmin() && isValidUid(userId));
       allow list: if isEmailAdmin();
-      allow create, update: if isAuthorizedPlayer()
+      allow create: if isAuthorizedPlayer()
         && isValidUid(userId)
         && request.auth.uid == userId
-        && isValidOnlinePresence(incoming());
+        && isValidOnlinePresence(incoming())
+        && incoming().uid == request.auth.uid
+        && (
+          (incoming().accountType == 'guest' && request.auth.token.firebase.sign_in_provider == 'anonymous')
+          || (incoming().accountType == 'google' && request.auth.token.firebase.sign_in_provider != 'anonymous')
+        );
+      allow update: if (
+          isAuthorizedPlayer()
+          && isValidUid(userId)
+          && request.auth.uid == userId
+          && isValidOnlinePresence(incoming())
+          && incoming().uid == request.auth.uid
+          && (
+            (incoming().accountType == 'guest' && request.auth.token.firebase.sign_in_provider == 'anonymous')
+            || (incoming().accountType == 'google' && request.auth.token.firebase.sign_in_provider != 'anonymous')
+          )
+        ) || (
+          isAdmin()
+          && isValidUid(userId)
+          && isValidOnlinePresence(incoming())
+          && incoming().uid == existing().uid
+          && incoming().nickname == 'Player'
+          && incoming().accountType == existing().accountType
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'lastSeenAt'])
+        );
       allow delete: if (
           isAuthorizedPlayer()
           && isValidUid(userId)
           && request.auth.uid == userId
         ) || (isAdmin() && isValidUid(userId));
+    }
+
+    match /bannedUsers/{userId} {
+      allow get: if (isAdmin() && isValidUid(userId))
+        || (isAuthorizedPlayer() && isValidUid(userId) && request.auth.uid == userId);
+      allow list: if isEmailAdmin();
+      allow create, update: if isAdmin()
+        && isValidUid(userId)
+        && isValidBannedUser(incoming())
+        && incoming().uid == userId
+        && incoming().bannedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidUid(userId);
+    }
+
+    match /playerAlerts/{alertId} {
+      allow get: if (isAdmin() && isValidId(alertId))
+        || (
+          isAuthorizedPlayer()
+          && isValidId(alertId)
+          && (resource.data.targetUid == request.auth.uid || resource.data.targetUid == '')
+        );
+      allow list: if isEmailAdmin()
+        || (
+          isAuthorizedPlayer()
+          && (resource.data.targetUid == request.auth.uid || resource.data.targetUid == '')
+        );
+      allow create: if isAdmin()
+        && isValidId(alertId)
+        && isValidPlayerAlert(incoming())
+        && incoming().id == alertId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(alertId);
+    }
+
+    match /feedbackReports/{reportId} {
+      allow get: if (isAdmin() && isValidId(reportId))
+        || (
+          isAuthorizedPlayer()
+          && isValidId(reportId)
+          && resource.data.reporterUid == request.auth.uid
+        );
+      allow list: if isEmailAdmin()
+        || (isAuthorizedPlayer() && resource.data.reporterUid == request.auth.uid);
+      allow create: if isAuthorizedPlayer()
+        && isValidId(reportId)
+        && isValidFeedbackReport(incoming())
+        && incoming().id == reportId
+        && incoming().reporterUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidFeedbackReport(incoming())
+        && incoming().id == existing().id
+        && incoming().reporterUid == existing().reporterUid
+        && incoming().reporterName == existing().reporterName
+        && incoming().reportedUid == existing().reportedUid
+        && incoming().category == existing().category
+        && incoming().gameArea == existing().gameArea
+        && incoming().subject == existing().subject
+        && incoming().message == existing().message
+        && incoming().host == existing().host
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    match /adminAuditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isEmailAdmin();
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidAdminAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
     }
 
     function isValidChessGame(data) {
@@ -268,6 +484,7 @@ service cloud.firestore {
 
     function isJoinAction() {
       return existing().status == 'open'
+        && isMultiplayerAllowed()
         && existing().guestUid == ''
         && request.auth.uid != existing().hostUid
         && incoming().status == 'active'
@@ -334,20 +551,31 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isAuthorizedPlayer()
-        && userId is string && userId.size() >= 1 && userId.size() <= 128 && userId.matches('^[a-zA-Z0-9_\\-]+$')
-        && request.auth.uid == userId;
+      allow get: if (isAuthorizedPlayer()
+        && isValidUid(userId)
+        && request.auth.uid == userId)
+        || (isAdmin() && isValidUid(userId));
       allow list: if false;
       allow create: if isAuthorizedPlayer()
-        && userId is string && userId.size() >= 1 && userId.size() <= 128 && userId.matches('^[a-zA-Z0-9_\\-]+$')
-        && request.auth.uid == userId
-        && isValidUserProfile(incoming());
-      allow update: if isAuthorizedPlayer()
-        && userId is string && userId.size() >= 1 && userId.size() <= 128 && userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidUid(userId)
         && request.auth.uid == userId
         && isValidUserProfile(incoming())
-        && incoming().uid == existing().uid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt']);
+        && incoming().uid == request.auth.uid;
+      allow update: if (
+          isAuthorizedPlayer()
+          && isValidUid(userId)
+          && request.auth.uid == userId
+          && isValidUserProfile(incoming())
+          && incoming().uid == existing().uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
+        ) || (
+          isAdmin()
+          && isValidUid(userId)
+          && isValidUserProfile(incoming())
+          && incoming().uid == existing().uid
+          && incoming().nickname == 'Player'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
+        );
       allow delete: if false;
     }
 
@@ -372,6 +600,7 @@ service cloud.firestore {
         );
 
       allow create: if isAuthorizedPlayer()
+        && isMultiplayerAllowed()
         && isValidId(gameId)
         && isValidChessGame(incoming())
         && incoming().id == gameId
@@ -468,6 +697,7 @@ service cloud.firestore {
 
     function isPoolJoinAction() {
       return existing().status == 'open'
+        && isMultiplayerAllowed()
         && existing().guestUid == ''
         && request.auth.uid != existing().hostUid
         && incoming().status == 'active'
@@ -534,6 +764,7 @@ service cloud.firestore {
         );
 
       allow create: if isAuthorizedPlayer()
+        && isMultiplayerAllowed()
         && isValidId(gameId)
         && isValidPoolGame(incoming())
         && incoming().id == gameId
@@ -632,6 +863,7 @@ service cloud.firestore {
 
     function isDriftJoinAction() {
       return existing().status == 'open'
+        && isMultiplayerAllowed()
         && existing().guestUid == ''
         && request.auth.uid != existing().hostUid
         && incoming().status == 'active'
@@ -699,6 +931,7 @@ service cloud.firestore {
         );
 
       allow create: if isAuthorizedPlayer()
+        && isMultiplayerAllowed()
         && isValidId(roomId)
         && isValidDriftRoom(incoming())
         && incoming().id == roomId

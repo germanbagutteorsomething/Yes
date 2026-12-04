@@ -592,6 +592,71 @@
           "type": "string",
           "enum": ["user", "dark", "light"]
         },
+        "multiplayerFrozen": {
+          "type": "boolean"
+        },
+        "blockedWords": {
+          "type": "array"
+        },
+        "featuredChessVariant": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "featuredDriftTrackId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "featuredSkiMapId": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "bonusQuestEnabled": {
+          "type": "boolean"
+        },
+        "bonusQuestTitle": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "bonusQuestDescription": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "bonusQuestGame": {
+          "type": "string",
+          "enum": ["chess", "drift", "ski", "pool", "heist"]
+        },
+        "bonusQuestMetric": {
+          "type": "string",
+          "enum": [
+            "puzzlesSolved",
+            "chessWins",
+            "skiRuns",
+            "skiBestScore",
+            "poolWins",
+            "poolBallsPotted",
+            "heistRuns",
+            "heistBestScore",
+            "driftRaces",
+            "driftBestScore"
+          ]
+        },
+        "bonusQuestTarget": {
+          "type": "integer"
+        },
+        "bonusQuestRewardXp": {
+          "type": "integer"
+        },
+        "promoActive": {
+          "type": "boolean"
+        },
+        "promoCode": {
+          "type": "string",
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9_\\-]*$"
+        },
+        "promoRewardXp": {
+          "type": "integer"
+        },
         "updatedByUid": {
           "type": "string",
           "maxLength": 128
@@ -618,6 +683,21 @@
         "guestPlayEnabled",
         "featuredGame",
         "forceTheme",
+        "multiplayerFrozen",
+        "blockedWords",
+        "featuredChessVariant",
+        "featuredDriftTrackId",
+        "featuredSkiMapId",
+        "bonusQuestEnabled",
+        "bonusQuestTitle",
+        "bonusQuestDescription",
+        "bonusQuestGame",
+        "bonusQuestMetric",
+        "bonusQuestTarget",
+        "bonusQuestRewardXp",
+        "promoActive",
+        "promoCode",
+        "promoRewardXp",
         "updatedByUid",
         "updatedAt"
       ]
@@ -669,6 +749,213 @@
         "userAgentKind",
         "lastSeenAt"
       ]
+    },
+    "BannedUser": {
+      "title": "BannedUser",
+      "description": "Server-enforced temporary or permanent multiplayer moderation suspension keyed by player UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "bannedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "expiresAtMs": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "reason", "bannedByUid", "expiresAtMs", "updatedAt"]
+    },
+    "PlayerAlert": {
+      "title": "PlayerAlert",
+      "description": "Targeted admin alert notice delivered to a specific UID or game channel.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "targetGame": {
+          "type": "string",
+          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "tone": {
+          "type": "string",
+          "enum": ["info", "warning"]
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "targetUid",
+        "targetGame",
+        "title",
+        "message",
+        "tone",
+        "createdByUid",
+        "createdAt"
+      ]
+    },
+    "FeedbackReport": {
+      "title": "FeedbackReport",
+      "description": "Player bug, abuse, or suggestion report triaged in the Admin Inbox.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "reportedUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "category": {
+          "type": "string",
+          "enum": ["bug", "player", "suggestion"]
+        },
+        "gameArea": {
+          "type": "string",
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist"]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved", "dismissed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "reporterUid",
+        "reporterName",
+        "reportedUid",
+        "category",
+        "gameArea",
+        "subject",
+        "message",
+        "host",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Append-only immutable audit log of cross-site administrative moderation and configuration actions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "target": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 220
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "actorUid", "actorEmail", "action", "target", "detail", "createdAt"]
     }
   },
   "firestore": {
@@ -695,6 +982,30 @@
         "$ref": "#/entities/OnlinePresence"
       },
       "description": "Live non-PII player activity heartbeats for admin monitoring."
+    },
+    "/bannedUsers/{userId}": {
+      "schema": {
+        "$ref": "#/entities/BannedUser"
+      },
+      "description": "Active multiplayer suspensions enforced on room creation and join actions."
+    },
+    "/playerAlerts/{alertId}": {
+      "schema": {
+        "$ref": "#/entities/PlayerAlert"
+      },
+      "description": "Direct pop-up notifications sent by administrators to players or game channels."
+    },
+    "/feedbackReports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/FeedbackReport"
+      },
+      "description": "Bug and player moderation reports submitted by players for admin triage."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": {
+        "$ref": "#/entities/AdminAuditLog"
+      },
+      "description": "Append-only chronological audit trail of administrative moderation and live-ops actions."
     },
     "/chessGames/{gameId}": {
       "schema": {

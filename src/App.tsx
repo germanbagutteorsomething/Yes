@@ -50,6 +50,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { OnlineChessPanel } from './components/OnlineChessPanel';
 import { OpeningCoachPanel } from './components/OpeningCoachPanel';
 import { PlayerBar } from './components/PlayerBar';
+import { PlayerReportModal } from './components/PlayerReportModal';
 import { PoolGameWorkspace } from './components/PoolGameWorkspace';
 import { PuzzlesWorkspace } from './components/PuzzlesWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -61,8 +62,12 @@ import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from 
 import {
   checkIsUserAdmin,
   clearOnlinePresence,
+  isBanActive,
   publishOnlinePresence,
   subscribeToGlobalArcadeConfig,
+  subscribeToMyBanStatus,
+  subscribeToMyPlayerAlerts,
+  subscribeToMyPresenceReset,
 } from './engine/adminService';
 import { getBotMove } from './engine/botService';
 import {
@@ -77,6 +82,7 @@ import {
   requestOrJoinRematch,
   saveUserNickname,
   sendOnlineDrawOffer,
+  setActiveBlockedWords,
   submitOnlineMove,
   subscribeToMyOnlineGames,
   subscribeToOpenLobby,
@@ -118,7 +124,12 @@ import {
   type StoredChessElo,
   type TimeControlId,
 } from './types/chess';
-import { DEFAULT_ARCADE_CONFIG, type ArcadeGlobalConfig } from './types/admin';
+import {
+  DEFAULT_ARCADE_CONFIG,
+  type ArcadeGlobalConfig,
+  type BannedUserRecord,
+  type PlayerAlertRecord,
+} from './types/admin';
 import { ARCADE_UNLOCKABLES } from './types/arcade';
 import type { SkiMapId } from './types/ski';
 import {
@@ -353,9 +364,22 @@ export default function App() {
     role: 'owner' | 'moderator' | null;
   }>({ isAdmin: false, isOwner: false, role: null });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
+  const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
   const [updateRemainingSeconds, setUpdateRemainingSeconds] = useState<number | null>(null);
   const updateFallbackStartRef = useRef<{ key: string; startMs: number } | null>(null);
+  const [myBanRecord, setMyBanRecord] = useState<BannedUserRecord | null>(null);
+  const [playerAlerts, setPlayerAlerts] = useState<PlayerAlertRecord[]>([]);
+  const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('sq8_dismissed_alerts_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.map((x) => String(x)) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Game configuration
   const [gameMode, setGameMode] = useState<GameMode>('stockfish');
@@ -425,6 +449,8 @@ export default function App() {
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [onlineNickname, setOnlineNickname] = useState<string>('Player');
+  const onlineNicknameRef = useRef<string>(onlineNickname);
+  onlineNicknameRef.current = onlineNickname;
   const [activeOnlineGame, setActiveOnlineGame] = useState<OnlineChessGame | null>(null);
   const [pendingInviteGame, setPendingInviteGame] = useState<OnlineChessGame | null>(null);
   const [openLobbyGames, setOpenLobbyGames] = useState<OnlineChessGame[]>([]);
@@ -561,6 +587,35 @@ export default function App() {
   useEffect(() => {
     setActiveXpMultiplier(globalArcadeConfig.xpMultiplier);
   }, [globalArcadeConfig.xpMultiplier]);
+
+  useEffect(() => {
+    setActiveBlockedWords(globalArcadeConfig.blockedWords);
+  }, [globalArcadeConfig.blockedWords]);
+
+  useEffect(() => {
+    if (!firebaseUser) {
+      setMyBanRecord(null);
+      setPlayerAlerts([]);
+      return;
+    }
+    const unsubBan = subscribeToMyBanStatus(firebaseUser.uid, (ban) => {
+      setMyBanRecord(ban);
+    });
+    const unsubAlerts = subscribeToMyPlayerAlerts(firebaseUser.uid, (alerts) => {
+      setPlayerAlerts(alerts);
+    });
+    const unsubReset = subscribeToMyPresenceReset(firebaseUser.uid, () => {
+      if (onlineNicknameRef.current !== 'Player') {
+        setOnlineNickname('Player');
+        void saveUserNickname(firebaseUser, 'Player').catch(() => {});
+      }
+    });
+    return () => {
+      unsubBan();
+      unsubAlerts();
+      unsubReset();
+    };
+  }, [firebaseUser]);
 
   // Publish lightweight live player heartbeat across all deployments for admin visibility
   useEffect(() => {
@@ -978,6 +1033,14 @@ export default function App() {
 
   const handleCreateOnlineChallenge = async (visibility: OnlineVisibility) => {
     if (!firebaseUser) return;
+    if (isBanActive(myBanRecord)) {
+      setOnlineError(`Online access suspended: ${myBanRecord?.reason || 'Moderator action'}`);
+      return;
+    }
+    if (globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin) {
+      setOnlineError('Online multiplayer is temporarily frozen by an administrator.');
+      return;
+    }
     if (firebaseUser.isAnonymous && !globalArcadeConfig.guestPlayEnabled) {
       setOnlineError('Guest online play is paused by an administrator — please sign in with Google.');
       return;
@@ -1013,6 +1076,14 @@ export default function App() {
 
   const handleJoinOnlineByCode = async (code: string) => {
     if (!firebaseUser) return;
+    if (isBanActive(myBanRecord)) {
+      setOnlineError(`Online access suspended: ${myBanRecord?.reason || 'Moderator action'}`);
+      return;
+    }
+    if (globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin) {
+      setOnlineError('Online multiplayer is temporarily frozen by an administrator.');
+      return;
+    }
     if (firebaseUser.isAnonymous && !globalArcadeConfig.guestPlayEnabled) {
       setOnlineError('Guest online play is paused by an administrator — please sign in with Google.');
       return;
@@ -3244,6 +3315,29 @@ export default function App() {
     globalArcadeConfig.disabledGames.includes(activeGame) &&
     !adminStatus.isAdmin;
 
+  const visiblePlayerAlerts = useMemo(() => {
+    return playerAlerts.filter((a) => {
+      if (dismissedAlertIds.includes(a.id)) return false;
+      if (a.targetUid) {
+        return firebaseUser ? a.targetUid === firebaseUser.uid : false;
+      }
+      return a.targetGame === 'all' || a.targetGame === activeGame;
+    });
+  }, [activeGame, dismissedAlertIds, firebaseUser, playerAlerts]);
+
+  const dismissPlayerAlert = useCallback((alertId: string) => {
+    setDismissedAlertIds((prev) => {
+      if (prev.includes(alertId)) return prev;
+      const next = [...prev.slice(-49), alertId];
+      try {
+        window.localStorage.setItem('sq8_dismissed_alerts_v1', JSON.stringify(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
+    });
+  }, []);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2] dark:bg-[#0E0E0D] text-stone-900 dark:text-stone-100 transition-colors">
       {/* Live Update Mode Countdown Banner */}
@@ -3329,6 +3423,40 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Targeted Admin Direct / Channel Alerts */}
+      {visiblePlayerAlerts.map((alert) => (
+        <div
+          key={alert.id}
+          role="alert"
+          className={`border-b px-4 py-2.5 text-xs ${
+            alert.tone === 'warning'
+              ? 'border-rose-300/80 dark:border-rose-900/80 bg-rose-50 dark:bg-rose-950/70 text-rose-950 dark:text-rose-100'
+              : 'border-sky-300/80 dark:border-sky-900/80 bg-sky-50 dark:bg-sky-950/60 text-sky-950 dark:text-sky-100'
+          }`}
+        >
+          <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <div className="min-w-0">
+                <strong className="font-semibold mr-1.5">
+                  {alert.targetUid ? '[Direct Message] ' : ''}
+                  {alert.title}:
+                </strong>
+                <span>{alert.message}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => dismissPlayerAlert(alert.id)}
+              aria-label="Dismiss alert"
+              className="inline-flex h-6 w-6 items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      ))}
 
       {/* 3-Zone Top Navigation Bar */}
       <header className="border-b border-stone-200/80 dark:border-stone-800/80 bg-white/95 dark:bg-[#161614]/95">
@@ -3635,9 +3763,27 @@ export default function App() {
             onOpenSettings={() => setSettingsOpen(true)}
             disabledGames={globalArcadeConfig.disabledGames}
             featuredSpotlight={globalArcadeConfig.featuredGame}
+            featuredChessVariant={globalArcadeConfig.featuredChessVariant}
+            featuredDriftTrackId={globalArcadeConfig.featuredDriftTrackId}
+            featuredSkiMapId={globalArcadeConfig.featuredSkiMapId}
             xpMultiplier={globalArcadeConfig.xpMultiplier}
+            bonusQuest={{
+              enabled: globalArcadeConfig.bonusQuestEnabled,
+              title: globalArcadeConfig.bonusQuestTitle,
+              description: globalArcadeConfig.bonusQuestDescription,
+              game: globalArcadeConfig.bonusQuestGame,
+              metric: globalArcadeConfig.bonusQuestMetric,
+              target: globalArcadeConfig.bonusQuestTarget,
+              rewardXp: globalArcadeConfig.bonusQuestRewardXp,
+            }}
+            promoDrop={{
+              active: globalArcadeConfig.promoActive,
+              code: globalArcadeConfig.promoCode,
+              rewardXp: globalArcadeConfig.promoRewardXp,
+            }}
             isAdminUser={adminStatus.isAdmin}
             onOpenAdmin={() => setAdminModalOpen(true)}
+            onOpenReport={() => setReportModalOpen(true)}
           />
         )}
 
@@ -3648,6 +3794,7 @@ export default function App() {
             onToggleLegacyPhysics={() => setSkiLegacyPhysics((prev) => !prev)}
             requestedMapId={requestedSkiMapId}
             requestedStartNonce={requestedSkiNonce}
+            featuredMapId={globalArcadeConfig.featuredSkiMapId}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
           />
@@ -3660,6 +3807,11 @@ export default function App() {
             onClearInitialRoomCode={() => setRequestedPoolRoomCode(null)}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+            publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+            guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+            multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+            activeBan={myBanRecord}
+            adminNicknameOverride={onlineNickname}
           />
         )}
 
@@ -3678,6 +3830,12 @@ export default function App() {
             onStatsChange={refreshArchiveData}
             initialDriftRoomCode={requestedDriftRoomCode}
             onClearInitialDriftRoomCode={() => setRequestedDriftRoomCode(null)}
+            publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+            guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+            multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+            activeBan={myBanRecord}
+            featuredTrackId={globalArcadeConfig.featuredDriftTrackId}
+            adminNicknameOverride={onlineNickname}
           />
         )}
 
@@ -3854,6 +4012,9 @@ export default function App() {
             onDeclineOnlineDraw={handleDeclineOnlineDraw}
             publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
             guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+            multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+            activeBan={myBanRecord}
+            featuredChessVariant={globalArcadeConfig.featuredChessVariant}
           />
         )}
 
@@ -4144,6 +4305,8 @@ export default function App() {
                   onSyncNow={() => void handleSyncOnlineRoomNow(false)}
                   publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
                   guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+                  multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+                  activeBan={myBanRecord}
                 />
               )}
               {/* Post-Game Summary Card */}
@@ -4681,6 +4844,13 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setReportModalOpen(true)}
+              className="hover:text-stone-900 dark:hover:text-stone-200 transition-colors"
+            >
+              Report Bug / Player
+            </button>
+            <button
+              type="button"
               onClick={() => setAdminModalOpen(true)}
               className={`hover:text-stone-900 dark:hover:text-stone-200 transition-colors ${
                 adminStatus.isAdmin ? 'font-semibold text-emerald-700 dark:text-emerald-400' : ''
@@ -4821,6 +4991,24 @@ export default function App() {
           await signOutFirebase();
           setFirebaseUser(null);
           setActiveOnlineGame(null);
+        }}
+      />
+
+      <PlayerReportModal
+        open={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        user={firebaseUser}
+        playerName={onlineNickname}
+        currentArea={activeGame}
+        onEnsureAuth={async () => {
+          if (auth.currentUser) return auth.currentUser;
+          try {
+            const guest = await signInGuestAnonymously();
+            setFirebaseUser(guest);
+            return guest;
+          } catch {
+            return null;
+          }
         }}
       />
 

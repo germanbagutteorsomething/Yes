@@ -4,8 +4,10 @@ import {
   CheckCircle2,
   CircleDot,
   Crosshair,
+  Flag,
   Flame,
   Gauge,
+  Gift,
   Lock,
   Moon,
   Mountain,
@@ -27,14 +29,21 @@ import skiHubCover from '../assets/images/ski_hub_cover_1795596698560.jpg';
 import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
 import type { AdminControlledGameId, AdminFeaturedGame } from '../types/admin';
-import { ARCADE_UNLOCKABLES, type StoredArcadeState } from '../types/arcade';
-import type { AppView } from '../types/chess';
+import {
+  ARCADE_UNLOCKABLES,
+  type DailyChallengeMetric,
+  type StoredArcadeState,
+} from '../types/arcade';
+import { GAME_VARIANTS, type AppView } from '../types/chess';
 import type { SkiMapId } from '../types/ski';
 import {
   getChallengeMetricValue,
   getDailyChallenges,
   getGameLabel,
+  hasRedeemedPromoCode,
   loadArcadeState,
+  redeemPromoCode,
+  syncBonusAdminQuest,
   unlockArcadeItem,
 } from '../utils/arcadeProgress';
 import {
@@ -50,6 +59,22 @@ import {
 } from '../utils/storage';
 import { PWAInstallButton } from './PWAInstallButton';
 
+interface BonusQuestConfig {
+  enabled: boolean;
+  title: string;
+  description: string;
+  game: AdminControlledGameId;
+  metric: DailyChallengeMetric;
+  target: number;
+  rewardXp: number;
+}
+
+interface PromoDropConfig {
+  active: boolean;
+  code: string;
+  rewardXp: number;
+}
+
 interface GamesHubProps {
   onSelectChess: (chessView?: AppView) => void;
   onSelectSki: (mapId?: SkiMapId) => void;
@@ -63,9 +88,15 @@ interface GamesHubProps {
   onOpenSettings: () => void;
   disabledGames?: AdminControlledGameId[];
   featuredSpotlight?: AdminFeaturedGame;
+  featuredChessVariant?: string;
+  featuredDriftTrackId?: string;
+  featuredSkiMapId?: string;
   xpMultiplier?: number;
+  bonusQuest?: BonusQuestConfig;
+  promoDrop?: PromoDropConfig;
   isAdminUser?: boolean;
   onOpenAdmin?: () => void;
+  onOpenReport?: () => void;
 }
 
 type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist';
@@ -83,9 +114,15 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onOpenSettings,
   disabledGames = [],
   featuredSpotlight = 'default',
+  featuredChessVariant = 'none',
+  featuredDriftTrackId = '',
+  featuredSkiMapId = '',
   xpMultiplier = 1,
+  bonusQuest,
+  promoDrop,
   isAdminUser = false,
   onOpenAdmin,
+  onOpenReport,
 }) => {
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
     featuredSpotlight !== 'default' ? featuredSpotlight : 'drift'
@@ -99,12 +136,34 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
+  const [promoInput, setPromoInput] = useState('');
+  const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [bonusQuestStatus, setBonusQuestStatus] = useState<{
+    current: number;
+    completed: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (featuredSpotlight && featuredSpotlight !== 'default') {
       setSpotlightId(featuredSpotlight);
     }
   }, [featuredSpotlight]);
+
+  useEffect(() => {
+    if (!bonusQuest || !bonusQuest.enabled || !bonusQuest.title.trim()) {
+      setBonusQuestStatus(null);
+      return;
+    }
+    const res = syncBonusAdminQuest(bonusQuest);
+    setArcade(res.state);
+    setBonusQuestStatus({ current: res.current, completed: res.completed });
+  }, [
+    bonusQuest?.enabled,
+    bonusQuest?.title,
+    bonusQuest?.metric,
+    bonusQuest?.target,
+    bonusQuest?.rewardXp,
+  ]);
 
   const markImgError = (id: SpotlightId) => {
     setImgErrors((prev) => ({ ...prev, [id]: true }));
@@ -266,6 +325,30 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     }
   };
 
+  const handleRedeemPromo = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!promoDrop) return;
+    const res = redeemPromoCode(promoInput, promoDrop);
+    setArcade(res.state);
+    setPromoFeedback({ ok: res.ok, text: res.message });
+    if (res.ok) {
+      setPromoInput('');
+    }
+  };
+
+  const featuredChessMeta =
+    featuredChessVariant && featuredChessVariant !== 'none'
+      ? GAME_VARIANTS.find((v) => v.id === featuredChessVariant) ?? null
+      : null;
+  const featuredDriftTrackMeta = featuredDriftTrackId
+    ? DRIFT_TRACKS.find((t) => t.id === featuredDriftTrackId) ?? null
+    : null;
+  const featuredSkiMapMeta = featuredSkiMapId
+    ? SKI_MAPS.find((m) => m.id === featuredSkiMapId) ?? null
+    : null;
+  const promoAlreadyClaimed =
+    Boolean(promoDrop?.active && promoDrop.code && hasRedeemedPromoCode(promoDrop.code));
+
   return (
     <div className="space-y-12 pb-6">
       {/* Inviting Hero Section */}
@@ -328,6 +411,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <Settings className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" aria-hidden="true" />
                 <span>Preferences</span>
               </button>
+
+              {onOpenReport && (
+                <button
+                  type="button"
+                  onClick={onOpenReport}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Flag className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" aria-hidden="true" />
+                  <span>Report</span>
+                </button>
+              )}
 
               {isAdminUser && onOpenAdmin && (
                 <button
@@ -587,6 +681,11 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
                   Full FIDE chess studio with Bomb Chess explosions, Crazyhouse, King of the Hill, 3-Check, Fog of War, 24 personalities, Puzzle Rush, and Stockfish review.
                 </p>
+                {featuredChessMeta && (
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                    Event Spotlight Rule: {featuredChessMeta.label}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
@@ -670,6 +769,11 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
                   High-speed 3-lap GT racing across 8 realistic circuits with slipstream drafting, nitro boost pads, 1st-person cockpit view, ghost replays, and live online 1v1 lobbies.
                 </p>
+                {featuredDriftTrackMeta && (
+                  <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
+                    Event Spotlight Circuit: {featuredDriftTrackMeta.name}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
@@ -746,17 +850,24 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
               <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
                 <div className="flex flex-wrap gap-x-3 gap-y-1.5 text-xs">
-                  {SKI_MAPS.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => onSelectSki(m.id)}
-                      title={`Drop into ${m.name} (${m.difficulty})`}
-                      className="text-stone-600 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-400 font-medium transition-colors whitespace-nowrap"
-                    >
-                      {m.name}
-                    </button>
-                  ))}
+                  {SKI_MAPS.map((m) => {
+                    const isFeaturedMap = featuredSkiMapMeta?.id === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => onSelectSki(m.id)}
+                        title={`Drop into ${m.name} (${m.difficulty})`}
+                        className={`font-medium transition-colors whitespace-nowrap ${
+                          isFeaturedMap
+                            ? 'text-amber-700 dark:text-amber-400 font-semibold underline decoration-amber-500/60 underline-offset-4'
+                            : 'text-stone-600 dark:text-stone-300 hover:text-emerald-700 dark:hover:text-emerald-400'
+                        }`}
+                      >
+                        {m.name}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 <button
@@ -939,6 +1050,74 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
 
           <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70">
+            {bonusQuest?.enabled && bonusQuest.title.trim() && bonusQuestStatus && (
+              <div className="px-6 py-4 space-y-2.5 bg-amber-50/45 dark:bg-amber-950/15">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                        Live Event Quest
+                      </span>
+                      <span aria-hidden="true" className="text-stone-400 text-xs">
+                        ·
+                      </span>
+                      <span className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                        {bonusQuest.title}
+                      </span>
+                      <span aria-hidden="true" className="text-stone-400 text-xs">
+                        ·
+                      </span>
+                      <span className="text-xs text-stone-500 dark:text-stone-400">
+                        {getGameLabel(bonusQuest.game)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-stone-600 dark:text-stone-400">
+                      {bonusQuest.description}
+                    </p>
+                  </div>
+
+                  <div className="shrink-0 font-mono text-xs font-semibold tabular-nums">
+                    {bonusQuestStatus.completed ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
+                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Completed · +{bonusQuest.rewardXp} XP</span>
+                      </span>
+                    ) : (
+                      <span className="text-amber-600 dark:text-amber-400">
+                        +{bonusQuest.rewardXp} XP
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <div className="h-1.5 flex-1 rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        bonusQuestStatus.completed
+                          ? 'bg-emerald-600 dark:bg-emerald-500'
+                          : 'bg-amber-500'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (Math.min(bonusQuestStatus.current, bonusQuest.target) /
+                              Math.max(1, bonusQuest.target)) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                  <span className="font-mono text-xs text-stone-500 dark:text-stone-400 tabular-nums shrink-0">
+                    {Math.min(bonusQuestStatus.current, bonusQuest.target).toLocaleString()}/
+                    {bonusQuest.target.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            )}
+
             {dailyChallenges.map((ch) => {
               const current = getChallengeMetricValue(arcade.dailyCounters, ch.metric);
               const clamped = Math.min(current, ch.target);
@@ -1006,6 +1185,42 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} unlocked · {arcade.xp.toLocaleString()} XP
             </span>
           </div>
+
+          {promoDrop?.active && promoDrop.code && promoDrop.rewardXp > 0 && (
+            <div className="px-6 py-3 border-b border-stone-200/70 dark:border-stone-800/70 bg-emerald-50/45 dark:bg-emerald-950/20 space-y-2">
+              <form onSubmit={handleRedeemPromo} className="flex flex-wrap items-center gap-2">
+                <Gift className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <input
+                  type="text"
+                  value={promoInput}
+                  maxLength={24}
+                  disabled={promoAlreadyClaimed}
+                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  placeholder={promoAlreadyClaimed ? `Claimed ${promoDrop.code}` : 'Enter promo drop code'}
+                  aria-label="Promo drop code"
+                  className="flex-1 min-w-[140px] rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1.5 font-mono text-xs uppercase text-stone-900 dark:text-stone-100 placeholder:text-stone-400 disabled:opacity-60 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                />
+                <button
+                  type="submit"
+                  disabled={promoAlreadyClaimed || !promoInput.trim()}
+                  className="rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 transition-colors whitespace-nowrap"
+                >
+                  {promoAlreadyClaimed ? 'Claimed' : `Redeem (+${promoDrop.rewardXp} XP)`}
+                </button>
+              </form>
+              {promoFeedback && (
+                <p
+                  className={`text-xs font-medium ${
+                    promoFeedback.ok
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-rose-700 dark:text-rose-400'
+                  }`}
+                >
+                  {promoFeedback.text}
+                </p>
+              )}
+            </div>
+          )}
 
           {unlockFeedback && (
             <div className="px-6 py-2.5 border-b border-stone-200/70 dark:border-stone-800/70 bg-stone-50 dark:bg-stone-900/60 text-xs font-medium text-stone-800 dark:text-stone-200">

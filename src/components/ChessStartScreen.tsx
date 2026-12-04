@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { OnlineChessGame, OnlineVisibility } from '../engine/onlineChessService';
+import type { BannedUserRecord } from '../types/admin';
 import { ARCADE_UNLOCKABLES, type StoredArcadeState } from '../types/arcade';
 import {
   BOT_PROFILES,
@@ -118,6 +119,9 @@ interface ChessStartScreenProps {
   onDeclineOnlineDraw: () => void;
   publicLobbiesEnabled?: boolean;
   guestPlayEnabled?: boolean;
+  multiplayerFrozen?: boolean;
+  activeBan?: BannedUserRecord | null;
+  featuredChessVariant?: string;
 }
 
 export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
@@ -178,6 +182,9 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
   onDeclineOnlineDraw,
   publicLobbiesEnabled = true,
   guestPlayEnabled = true,
+  multiplayerFrozen = false,
+  activeBan = null,
+  featuredChessVariant = 'none',
 }) => {
   const activeVariantMeta = GAME_VARIANTS.find((v) => v.id === variant) ?? GAME_VARIANTS[0];
   const [variantTab, setVariantTab] = useState<VariantCategory>(activeVariantMeta.category);
@@ -533,6 +540,8 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
                 onDeclineDrawOffer={onDeclineOnlineDraw}
                 publicLobbiesEnabled={publicLobbiesEnabled}
                 guestPlayEnabled={guestPlayEnabled}
+                multiplayerFrozen={multiplayerFrozen}
+                activeBan={activeBan}
               />
             </div>
           )}
@@ -544,9 +553,23 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
             <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
               2. Choose variant &amp; clock
             </h2>
-            <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
-              {activeVariantMeta.label}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {featuredChessVariant &&
+                featuredChessVariant !== 'none' &&
+                GAME_VARIANTS.some((v) => v.id === featuredChessVariant) &&
+                variant !== featuredChessVariant && (
+                  <button
+                    type="button"
+                    onClick={() => handlePickVariant(featuredChessVariant as GameVariant)}
+                    className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
+                  >
+                    Event: {GAME_VARIANTS.find((v) => v.id === featuredChessVariant)?.shortLabel}
+                  </button>
+                )}
+              <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+                {activeVariantMeta.label}
+              </span>
+            </div>
           </div>
 
           {/* Variant Category Tabs */}
