@@ -18,6 +18,7 @@ import {
   LogIn,
   LogOut,
   Megaphone,
+  MessageSquare,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -46,22 +47,29 @@ import {
   adminCleanupFinishedRooms,
   adminDeleteFeedbackReport,
   adminDeletePlayerAlert,
+  adminDeletePmThread,
   adminDeleteRoom,
   adminFetchRoomPreview,
   adminPruneStalePresence,
   adminRemovePresence,
   adminResetUserNickname,
   adminSendPlayerAlert,
+  adminSetPmStatus,
+  adminStartOrOpenPm,
   adminUnbanUser,
   adminUpdateReportStatus,
   cancelUpdateMode,
   isBanActive,
+  markAdminPmRead,
   removeAdminModerator,
   saveGlobalArcadeConfig,
+  sendAdminPmMessage,
   subscribeToAdminAuditLogs,
   subscribeToAdminChessRooms,
   subscribeToAdminDriftRooms,
   subscribeToAdminMembers,
+  subscribeToAdminPmMessages,
+  subscribeToAdminPms,
   subscribeToAdminPoolRooms,
   subscribeToBannedUsersAdmin,
   subscribeToFeedbackReportsAdmin,
@@ -79,6 +87,8 @@ import {
   type AdminActiveArea,
   type AdminAuditLogRecord,
   type AdminBannerTone,
+  type AdminChatMessageRecord,
+  type AdminChatThreadRecord,
   type AdminControlledGameId,
   type AdminFeaturedGame,
   type AdminForceTheme,
@@ -112,7 +122,15 @@ interface AdminPanelModalProps {
   onSignOut: () => Promise<void>;
 }
 
-type AdminTab = 'controls' | 'presence' | 'rooms' | 'inbox' | 'audit' | 'access' | 'singleplayer';
+type AdminTab =
+  | 'controls'
+  | 'presence'
+  | 'rooms'
+  | 'inbox'
+  | 'pms'
+  | 'audit'
+  | 'access'
+  | 'singleplayer';
 
 const XP_OPTIONS = [1, 1.5, 2, 3];
 const UPDATE_DURATION_OPTIONS = [30, 60, 120];
@@ -243,6 +261,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [inspectingMatch, setInspectingMatch] = useState<SingleplayerMatchRecord | null>(null);
   const [matchBusyId, setMatchBusyId] = useState<string | null>(null);
 
+  // Admin Private Messages (1-on-1 direct chats)
+  const [pmThreads, setPmThreads] = useState<AdminChatThreadRecord[]>([]);
+  const [selectedPmChatId, setSelectedPmChatId] = useState<string | null>(null);
+  const [pmMessages, setPmMessages] = useState<AdminChatMessageRecord[]>([]);
+  const [pmReplyDraft, setPmReplyDraft] = useState('');
+  const [pmStartUid, setPmStartUid] = useState('');
+  const [pmStartName, setPmStartName] = useState('');
+  const [pmStartInitialMsg, setPmStartInitialMsg] = useState('');
+  const [pmBusy, setPmBusy] = useState(false);
+
   useEffect(() => {
     if (!open || !adminStatus.isAdmin) return;
     return subscribeToAdminSingleplayerGames(setSingleplayerMatches, () => {});
@@ -282,7 +310,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     return () => window.clearInterval(id);
   }, [adminStatus.isAdmin, open]);
 
-  // Owner subscriptions: Online Users, Bans, Rooms, Inbox, Alerts, Audit Log
+  // Owner subscriptions: Online Users, Bans, Rooms, Inbox, Alerts, PMs
   useEffect(() => {
     if (!open || !adminStatus.isAdmin || !adminStatus.isOwner) return;
     const unsubPresence = subscribeToOnlinePresence(setPresenceList, () => {});
@@ -292,6 +320,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     const unsubPool = subscribeToAdminPoolRooms(setPoolRooms, () => {});
     const unsubDrift = subscribeToAdminDriftRooms(setDriftRooms, () => {});
     const unsubReports = subscribeToFeedbackReportsAdmin(setReportsList, () => {});
+    const unsubPms = subscribeToAdminPms(setPmThreads, () => {});
     return () => {
       unsubPresence();
       unsubBans();
@@ -300,8 +329,49 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       unsubPool();
       unsubDrift();
       unsubReports();
+      unsubPms();
     };
   }, [adminStatus.isAdmin, adminStatus.isOwner, open]);
+
+  useEffect(() => {
+    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'pms') return;
+    if (!selectedPmChatId && pmThreads.length > 0) {
+      setSelectedPmChatId(pmThreads[0].id);
+    }
+  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open, pmThreads, selectedPmChatId]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      !adminStatus.isAdmin ||
+      !adminStatus.isOwner ||
+      activeTab !== 'pms' ||
+      !selectedPmChatId
+    ) {
+      setPmMessages([]);
+      return;
+    }
+    return subscribeToAdminPmMessages(selectedPmChatId, setPmMessages, () => {});
+  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open, selectedPmChatId]);
+
+  const selectedPmThread = useMemo(
+    () => pmThreads.find((t) => t.id === selectedPmChatId) ?? null,
+    [pmThreads, selectedPmChatId]
+  );
+
+  useEffect(() => {
+    if (
+      !open ||
+      !adminStatus.isAdmin ||
+      !adminStatus.isOwner ||
+      activeTab !== 'pms' ||
+      !selectedPmThread ||
+      selectedPmThread.unreadForAdmin <= 0
+    ) {
+      return;
+    }
+    void markAdminPmRead({ chatId: selectedPmThread.id, role: 'admin' });
+  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open, selectedPmThread, pmMessages.length]);
 
   useEffect(() => {
     if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'audit') return;
@@ -335,6 +405,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const openReportsCount = useMemo(
     () => reportsList.filter((r) => r.status === 'open').length,
     [reportsList]
+  );
+
+  const unreadAdminPmsCount = useMemo(
+    () => pmThreads.reduce((sum, t) => sum + t.unreadForAdmin, 0),
+    [pmThreads]
   );
 
   const activeBansMap = useMemo(() => {
@@ -922,6 +997,107 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const handleOpenPmForUser = async (
+    targetUid: string,
+    targetName?: string,
+    initialMessage?: string
+  ) => {
+    if (!user) return;
+    setPmBusy(true);
+    setFeedback(null);
+    try {
+      const chatId = await adminStartOrOpenPm({
+        adminUser: user,
+        playerUid: targetUid,
+        playerName: targetName,
+        initialMessage,
+      });
+      setSelectedPmChatId(chatId);
+      setActiveTab('pms');
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Unable to start private chat.',
+      });
+    } finally {
+      setPmBusy(false);
+    }
+  };
+
+  const handleStartManualPm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !pmStartUid.trim()) return;
+    await handleOpenPmForUser(
+      pmStartUid.trim(),
+      pmStartName.trim() || undefined,
+      pmStartInitialMsg.trim() || undefined
+    );
+    setPmStartUid('');
+    setPmStartName('');
+    setPmStartInitialMsg('');
+  };
+
+  const handleSendAdminPmReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !selectedPmThread || !pmReplyDraft.trim()) return;
+    setPmBusy(true);
+    setFeedback(null);
+    try {
+      const senderName = user.displayName || user.email?.split('@')[0] || 'Moderator';
+      await sendAdminPmMessage({
+        chatId: selectedPmThread.id,
+        user,
+        senderName,
+        senderRole: 'admin',
+        text: pmReplyDraft,
+      });
+      setPmReplyDraft('');
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Unable to send private message.',
+      });
+    } finally {
+      setPmBusy(false);
+    }
+  };
+
+  const handleTogglePmStatus = async (chatId: string, nextStatus: 'open' | 'closed') => {
+    if (!user) return;
+    setPmBusy(true);
+    setFeedback(null);
+    try {
+      await adminSetPmStatus({ adminUser: user, chatId, status: nextStatus });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Unable to update thread status.',
+      });
+    } finally {
+      setPmBusy(false);
+    }
+  };
+
+  const handleDeletePmThread = async (chatId: string) => {
+    if (!user) return;
+    setPmBusy(true);
+    setFeedback(null);
+    try {
+      await adminDeletePmThread({ adminUser: user, chatId });
+      if (selectedPmChatId === chatId) {
+        setSelectedPmChatId(null);
+      }
+      setFeedback({ tone: 'ok', text: 'Deleted private chat thread.' });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Unable to delete private chat thread.',
+      });
+    } finally {
+      setPmBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/65 p-3 sm:p-5 overflow-y-auto"
@@ -1054,6 +1230,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     {
                       id: 'inbox',
                       label: adminStatus.isOwner ? `Inbox (${openReportsCount})` : 'Inbox',
+                    },
+                    {
+                      id: 'pms',
+                      label:
+                        adminStatus.isOwner && unreadAdminPmsCount > 0
+                          ? `PMs (${unreadAdminPmsCount})`
+                          : 'PMs',
                     },
                     { id: 'audit', label: 'Audit Log' },
                     { id: 'access', label: 'Access & Sites' },
@@ -2182,6 +2365,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
+                                  disabled={pmBusy || busy}
+                                  onClick={() => void handleOpenPmForUser(rec.uid, rec.nickname)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>PM</span>
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => {
                                     setAlertTargetUid(rec.uid);
                                     setAlertTargetGame('all');
@@ -2637,18 +2829,40 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <span>Dismiss</span>
                                   </button>
                                 )}
+                                <button
+                                  type="button"
+                                  disabled={pmBusy || busy}
+                                  onClick={() =>
+                                    void handleOpenPmForUser(rep.reporterUid, rep.reporterName)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
+                                >
+                                  <MessageSquare className="w-3 h-3" />
+                                  <span>PM Reporter</span>
+                                </button>
                                 {rep.reportedUid && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setBanTargetUid(rep.reportedUid);
-                                      setActiveTab('presence');
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                                  >
-                                    <Ban className="w-3 h-3" />
-                                    <span>Inspect UID</span>
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={pmBusy || busy}
+                                      onClick={() => void handleOpenPmForUser(rep.reportedUid)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
+                                    >
+                                      <MessageSquare className="w-3 h-3" />
+                                      <span>PM Reported</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setBanTargetUid(rep.reportedUid);
+                                        setActiveTab('presence');
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                                    >
+                                      <Ban className="w-3 h-3" />
+                                      <span>Inspect UID</span>
+                                    </button>
+                                  </>
                                 )}
                                 <button
                                   type="button"
@@ -2663,6 +2877,226 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             </div>
                           );
                         })}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Tab 4b: Private Messages (1-on-1 Direct Chats) */}
+            {activeTab === 'pms' && (
+              <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto text-xs">
+                {!adminStatus.isOwner ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
+                    Full PM thread directory is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                  </div>
+                ) : (
+                  <>
+                    <form
+                      onSubmit={(e) => void handleStartManualPm(e)}
+                      className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center gap-2 font-bold text-stone-900 dark:text-stone-100">
+                        <MessageSquare className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                        <span>Start New PM by UID</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-6 gap-2">
+                        <input
+                          type="text"
+                          value={pmStartUid}
+                          onChange={(e) => setPmStartUid(e.target.value)}
+                          placeholder="Player Firebase UID"
+                          className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                        />
+                        <input
+                          type="text"
+                          value={pmStartName}
+                          onChange={(e) => setPmStartName(e.target.value)}
+                          placeholder="Nickname (optional)"
+                          className="sm:col-span-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                        />
+                        <input
+                          type="text"
+                          value={pmStartInitialMsg}
+                          onChange={(e) => setPmStartInitialMsg(e.target.value)}
+                          placeholder="Opening message (optional)"
+                          className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                        />
+                        <button
+                          type="submit"
+                          disabled={pmBusy || !pmStartUid.trim()}
+                          className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-45 whitespace-nowrap"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Open PM</span>
+                        </button>
+                      </div>
+                    </form>
+
+                    {pmThreads.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 py-10 text-center text-xs text-stone-500 dark:text-stone-400">
+                        No private admin-to-player threads yet. Click <span className="font-semibold">PM</span> next to any player in Online Users or Inbox, or enter a UID above.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                        <div className="md:col-span-5 divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden bg-white dark:bg-stone-900 max-h-[420px] overflow-y-auto">
+                          {pmThreads.map((t) => {
+                            const selected = t.id === selectedPmChatId;
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => setSelectedPmChatId(t.id)}
+                                className={`w-full text-left px-3.5 py-3 transition-colors space-y-1 ${
+                                  selected
+                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                                    : 'hover:bg-stone-50 dark:hover:bg-stone-800/50'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                    {t.playerName}
+                                  </span>
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    {t.unreadForAdmin > 0 && (
+                                      <span className="rounded bg-emerald-700 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                                        {t.unreadForAdmin} new
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`font-mono text-[10px] font-bold uppercase ${
+                                        t.status === 'open'
+                                          ? 'text-emerald-700 dark:text-emerald-400'
+                                          : 'text-stone-400'
+                                      }`}
+                                    >
+                                      {t.status}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="text-[11px] text-stone-600 dark:text-stone-300 truncate">
+                                  {t.lastMessageText || 'No messages yet'}
+                                </div>
+                                <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-stone-400">
+                                  <span className="truncate">{t.playerUid.slice(0, 12)}…</span>
+                                  <span className="tabular-nums shrink-0">
+                                    {formatRelativeSeconds(t.updatedAtMs, nowMs)}
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="md:col-span-7 rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900 overflow-hidden flex flex-col">
+                          {!selectedPmThread ? (
+                            <div className="p-8 text-center text-stone-500 dark:text-stone-400">
+                              Select a conversation from the left.
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-stone-200/80 dark:border-stone-800/80 bg-stone-50/70 dark:bg-stone-900/60">
+                                <div className="min-w-0">
+                                  <div className="font-bold text-stone-900 dark:text-stone-100 truncate">
+                                    {selectedPmThread.playerName}
+                                  </div>
+                                  <div className="font-mono text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                                    UID: {selectedPmThread.playerUid}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={pmBusy}
+                                    onClick={() =>
+                                      void handleTogglePmStatus(
+                                        selectedPmThread.id,
+                                        selectedPmThread.status === 'open' ? 'closed' : 'open'
+                                      )
+                                    }
+                                    className="rounded-md border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-45"
+                                  >
+                                    {selectedPmThread.status === 'open' ? 'Close Thread' : 'Reopen'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={pmBusy}
+                                    onClick={() => void handleDeletePmThread(selectedPmThread.id)}
+                                    aria-label="Delete PM thread"
+                                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-45"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="p-4 space-y-2.5 h-64 overflow-y-auto bg-stone-50/40 dark:bg-stone-950/30">
+                                {pmMessages.length === 0 ? (
+                                  <div className="h-full flex items-center justify-center text-center text-stone-400 dark:text-stone-500">
+                                    No messages sent yet. Type below to message {selectedPmThread.playerName}.
+                                  </div>
+                                ) : (
+                                  pmMessages.map((m) => {
+                                    const isAdminMsg = m.senderRole === 'admin';
+                                    return (
+                                      <div
+                                        key={m.id}
+                                        className={`flex flex-col ${isAdminMsg ? 'items-end' : 'items-start'}`}
+                                      >
+                                        <div className="flex items-center gap-1.5 mb-0.5 text-[10px] text-stone-500 dark:text-stone-400">
+                                          <span className="font-semibold text-stone-700 dark:text-stone-300">
+                                            {isAdminMsg ? `${m.senderName} (Admin)` : m.senderName}
+                                          </span>
+                                          {m.createdAtMs > 0 && (
+                                            <>
+                                              <span aria-hidden="true">·</span>
+                                              <span className="font-mono tabular-nums">
+                                                {formatRelativeSeconds(m.createdAtMs, nowMs)}
+                                              </span>
+                                            </>
+                                          )}
+                                        </div>
+                                        <div
+                                          className={`max-w-[85%] rounded-xl px-3 py-2 text-xs leading-relaxed break-words ${
+                                            isAdminMsg
+                                              ? 'bg-emerald-700 text-white'
+                                              : 'border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100'
+                                          }`}
+                                        >
+                                          {m.text}
+                                        </div>
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+
+                              <form
+                                onSubmit={(e) => void handleSendAdminPmReply(e)}
+                                className="p-3 border-t border-stone-200/80 dark:border-stone-800/80 flex items-center gap-2 bg-white dark:bg-stone-900"
+                              >
+                                <input
+                                  type="text"
+                                  value={pmReplyDraft}
+                                  maxLength={500}
+                                  disabled={pmBusy}
+                                  onChange={(e) => setPmReplyDraft(e.target.value)}
+                                  placeholder={`Message ${selectedPmThread.playerName}…`}
+                                  className="flex-1 min-w-0 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={pmBusy || !pmReplyDraft.trim()}
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3.5 py-1.5 text-xs font-semibold text-white disabled:opacity-45 whitespace-nowrap shrink-0"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Send</span>
+                                </button>
+                              </form>
+                            </>
+                          )}
+                        </div>
                       </div>
                     )}
                   </>

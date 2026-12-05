@@ -6,6 +6,7 @@ import {
   getDocFromServer,
   limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -14,7 +15,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   TIME_CONTROLS,
   type CrazyhouseSetupMode,
@@ -101,8 +102,8 @@ export function sanitizeRoomCode(raw: string): string {
   return raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32).toUpperCase();
 }
 
-export function sanitizeNickname(raw: string, fallback = 'Player'): string {
-  let cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 32);
+export function maskBlockedText(raw: string): string {
+  let cleaned = raw.trim().replace(/\s+/g, ' ');
   if (cleaned && activeBlockedWords.length > 0) {
     const lower = cleaned.toLowerCase();
     for (const term of activeBlockedWords) {
@@ -111,11 +112,21 @@ export function sanitizeNickname(raw: string, fallback = 'Player'): string {
         cleaned = cleaned.replace(new RegExp(escaped, 'gi'), '***').trim();
       }
     }
-    if (/^\*+$/.test(cleaned.replace(/\s+/g, ''))) {
-      cleaned = '';
-    }
+  }
+  return cleaned;
+}
+
+export function sanitizeNickname(raw: string, fallback = 'Player'): string {
+  let cleaned = maskBlockedText(raw).slice(0, 32);
+  if (/^\*+$/.test(cleaned.replace(/\s+/g, ''))) {
+    cleaned = '';
   }
   return cleaned.length >= 1 ? cleaned.slice(0, 32) : fallback.slice(0, 32) || 'Player';
+}
+
+function safeClockMs(value: number, fallback = 300000): number {
+  const num = Number.isFinite(value) ? value : fallback;
+  return Math.min(3600000, Math.max(0, Math.round(num)));
 }
 
 export function buildChallengeInviteUrl(gameId: string): string {
@@ -313,8 +324,8 @@ export async function createOnlineChallenge(params: {
     baseMs,
     incrementMs,
     perMove: Boolean(tc.perMove),
-    startFen: startFen.slice(0, 120),
-    fen: startFen.slice(0, 120),
+    startFen: startFen.slice(0, 160),
+    fen: startFen.slice(0, 160),
     turn: 'w' as const,
     ply: 0,
     lastMoveSan: '',
@@ -398,7 +409,8 @@ export async function fetchOnlineGameFromServer(rawCode: string): Promise<Online
 export async function joinOnlineChallenge(
   gameId: string,
   user: User,
-  nickname: string
+  nickname: string,
+  options?: { allowOwnOpenRoom?: boolean }
 ): Promise<OnlineChessGame> {
   const path = `chessGames/${gameId}`;
   const ref = doc(db, 'chessGames', gameId);
@@ -412,7 +424,17 @@ export async function joinOnlineChallenge(
       }
       const existingGame = docToOnlineGame(snap.data() as Record<string, unknown>);
 
-      if (existingGame.hostUid === user.uid || existingGame.guestUid === user.uid) {
+      if (existingGame.hostUid === user.uid) {
+        if (existingGame.status === 'open' && existingGame.guestUid === '' && !options?.allowOwnOpenRoom) {
+          throw new OnlineSyncConflictError(
+            'You created this room with your current account. Share the code with another player or open a Private/Incognito window to join as your opponent.',
+            existingGame
+          );
+        }
+        return existingGame;
+      }
+
+      if (existingGame.guestUid === user.uid) {
         return existingGame;
       }
 
@@ -479,8 +501,8 @@ export async function submitOnlineMove(params: {
   const { game, callerUid, expectedPly, move, nextFen, nextTurn, whiteClockMs, blackClockMs, result } = params;
   const path = `chessGames/${game.id}`;
   const ref = doc(db, 'chessGames', game.id);
-  const safeWhiteMs = Math.min(3600000, Math.max(0, Math.round(whiteClockMs)));
-  const safeBlackMs = Math.min(3600000, Math.max(0, Math.round(blackClockMs)));
+  const safeWhiteMs = safeClockMs(whiteClockMs, game.baseMs);
+  const safeBlackMs = safeClockMs(blackClockMs, game.baseMs);
 
   try {
     const committed = await runTransaction(db, async (tx) => {
@@ -504,7 +526,11 @@ export async function submitOnlineMove(params: {
         throw new OnlineSyncConflictError('Board out of sync with server — resynced to latest move.', serverGame);
       }
 
-      const nextMoves = [...serverGame.moves, encodeMoveRecordToken(move)].slice(0, 400);
+      if (serverGame.ply >= 500) {
+        throw new OnlineSyncConflictError('Maximum 500-ply move limit reached — agree to a draw.', serverGame);
+      }
+
+      const nextMoves = [...serverGame.moves, encodeMoveRecordToken(move)].slice(0, 500);
       const nextPly = serverGame.ply + 1;
       const nextStatus: OnlineGameStatus = result ? 'finished' : 'active';
       const nextWinner: OnlineChessGame['winner'] = result ? result.winner : '';
@@ -513,11 +539,11 @@ export async function submitOnlineMove(params: {
       const nextEndDetail = result ? result.detail.slice(0, 180) : '';
 
       tx.update(ref, {
-        fen: nextFen.slice(0, 120),
+        fen: nextFen.slice(0, 160),
         turn: nextTurn,
         ply: nextPly,
         moves: nextMoves,
-        lastMoveSan: move.san.slice(0, 20),
+        lastMoveSan: move.san.slice(0, 32),
         lastMoveLan: move.lan.slice(0, 20),
         lastMoveFrom: move.from.slice(0, 4),
         lastMoveTo: move.to.slice(0, 4),
@@ -540,11 +566,11 @@ export async function submitOnlineMove(params: {
 
       return {
         ...serverGame,
-        fen: nextFen.slice(0, 120),
+        fen: nextFen.slice(0, 160),
         turn: nextTurn,
         ply: nextPly,
         moves: nextMoves,
-        lastMoveSan: move.san.slice(0, 20),
+        lastMoveSan: move.san.slice(0, 32),
         lastMoveLan: move.lan.slice(0, 20),
         lastMoveFrom: move.from.slice(0, 4),
         lastMoveTo: move.to.slice(0, 4),
@@ -580,12 +606,16 @@ export async function sendOnlineDrawOffer(
 ): Promise<void> {
   const path = `chessGames/${gameId}`;
   const ref = doc(db, 'chessGames', gameId);
+  const callerUid = auth.currentUser?.uid;
   try {
     await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists()) return;
       const serverGame = docToOnlineGame(snap.data() as Record<string, unknown>);
       if (serverGame.status !== 'active') return;
+      if (callerUid && serverGame.whiteUid !== callerUid && serverGame.blackUid !== callerUid) {
+        throw new OnlineSyncConflictError('Only match participants can offer or respond to a draw.', serverGame);
+      }
       if (serverGame.drawOfferBy === color) return;
       tx.update(ref, {
         drawOfferBy: color,
@@ -593,6 +623,7 @@ export async function sendOnlineDrawOffer(
       });
     });
   } catch (err) {
+    if (err instanceof OnlineSyncConflictError) throw err;
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
@@ -605,17 +636,25 @@ export async function finishOnlineGame(params: {
   detail: string;
   whiteClockMs: number;
   blackClockMs: number;
+  loserColor?: PlayerColor;
 }): Promise<OnlineChessGame | null> {
   const path = `chessGames/${params.gameId}`;
   const ref = doc(db, 'chessGames', params.gameId);
-  const safeWhiteMs = Math.min(3600000, Math.max(0, Math.round(params.whiteClockMs)));
-  const safeBlackMs = Math.min(3600000, Math.max(0, Math.round(params.blackClockMs)));
+  const safeWhiteMs = safeClockMs(params.whiteClockMs);
+  const safeBlackMs = safeClockMs(params.blackClockMs);
+  const callerUid = auth.currentUser?.uid;
   try {
     return await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists()) return null;
       const serverGame = docToOnlineGame(snap.data() as Record<string, unknown>);
       if (serverGame.status !== 'active') {
+        return serverGame;
+      }
+      if (callerUid && serverGame.whiteUid !== callerUid && serverGame.blackUid !== callerUid) {
+        throw new OnlineSyncConflictError('Only match participants can end this online match.', serverGame);
+      }
+      if (params.reason === 'timeout' && params.loserColor && serverGame.turn !== params.loserColor) {
         return serverGame;
       }
       const nextHeadline = params.headline.slice(0, 100);
@@ -645,14 +684,15 @@ export async function finishOnlineGame(params: {
       };
     });
   } catch (err) {
+    if (err instanceof OnlineSyncConflictError) throw err;
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
 export function getDeterministicRematchId(gameId: string): string {
   const cleaned = gameId.replace(/[^a-zA-Z0-9_-]/g, '');
-  const base = cleaned.startsWith('rm_') ? cleaned.slice(3) : cleaned;
-  return `rm_${base}`.slice(0, 32);
+  const base = cleaned.replace(/^rm_/i, '');
+  return `RM_${base}`.slice(0, 32).toUpperCase();
 }
 
 export async function requestOrJoinRematch(
@@ -784,4 +824,91 @@ export function subscribeToMyOnlineGames(
     unsubHost();
     unsubGuest();
   };
+}
+
+export interface OnlineChessChatMessage {
+  id: string;
+  gameId: string;
+  senderUid: string;
+  senderName: string;
+  senderColor: PlayerColor;
+  text: string;
+  createdAtMs: number;
+}
+
+function generateChatMessageId(): string {
+  const ts = Date.now().toString(36).toUpperCase();
+  const rnd = Math.random().toString(36).slice(2, 8).toUpperCase();
+  return `MSG_${ts}_${rnd}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+}
+
+export function subscribeToOnlineChessChat(
+  gameId: string,
+  onData: (messages: OnlineChessChatMessage[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'chessGames', gameId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(80)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const msgs: OnlineChessChatMessage[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: String(data.id ?? d.id),
+          gameId: String(data.gameId ?? gameId),
+          senderUid: String(data.senderUid ?? ''),
+          senderName: String(data.senderName ?? 'Player'),
+          senderColor: data.senderColor === 'b' ? 'b' : 'w',
+          text: String(data.text ?? ''),
+          createdAtMs: toTimestampMs(data.createdAt),
+        };
+      });
+      onData(msgs);
+    },
+    (error) => {
+      console.warn(`Online chat listener notice (${gameId}):`, error.message);
+      if (onError) onError(error);
+    }
+  );
+}
+
+export async function sendOnlineChessChatMessage(params: {
+  game: OnlineChessGame;
+  user: User;
+  nickname: string;
+  text: string;
+}): Promise<void> {
+  const { game, user, nickname, text } = params;
+  const senderColor: PlayerColor | null =
+    game.whiteUid === user.uid ? 'w' : game.blackUid === user.uid ? 'b' : null;
+  if (!senderColor) {
+    throw new Error('Only match participants can chat in this room.');
+  }
+  if (game.status === 'aborted') {
+    throw new Error('Chat is closed because this room was aborted.');
+  }
+  const cleanText = maskBlockedText(text).slice(0, 240);
+  if (!cleanText) {
+    throw new Error('Enter a message first.');
+  }
+  const msgId = generateChatMessageId();
+  const senderName = sanitizeNickname(nickname, user.displayName || 'Player').slice(0, 40);
+  const path = `chessGames/${game.id}/messages/${msgId}`;
+  try {
+    await setDoc(doc(db, 'chessGames', game.id, 'messages', msgId), {
+      id: msgId,
+      gameId: game.id,
+      senderUid: user.uid,
+      senderName,
+      senderColor,
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
 }

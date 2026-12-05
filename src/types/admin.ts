@@ -124,6 +124,34 @@ export interface AdminAuditLogRecord {
   createdAtMs: number;
 }
 
+export type AdminChatStatus = 'open' | 'closed';
+export type AdminChatSenderRole = 'admin' | 'player';
+
+export interface AdminChatThreadRecord {
+  id: string;
+  playerUid: string;
+  playerName: string;
+  adminUid: string;
+  adminName: string;
+  status: AdminChatStatus;
+  lastMessageText: string;
+  lastSenderRole: AdminChatSenderRole;
+  unreadForPlayer: number;
+  unreadForAdmin: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AdminChatMessageRecord {
+  id: string;
+  chatId: string;
+  senderUid: string;
+  senderName: string;
+  senderRole: AdminChatSenderRole;
+  text: string;
+  createdAtMs: number;
+}
+
 export interface AdminRoomPreviewData {
   gameType: AdminRoomGameType;
   id: string;

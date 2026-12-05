@@ -99,12 +99,12 @@
         "startFen": {
           "type": "string",
           "minLength": 10,
-          "maxLength": 120
+          "maxLength": 160
         },
         "fen": {
           "type": "string",
           "minLength": 10,
-          "maxLength": 120
+          "maxLength": 160
         },
         "turn": {
           "type": "string",
@@ -115,7 +115,7 @@
         },
         "lastMoveSan": {
           "type": "string",
-          "maxLength": 20
+          "maxLength": 32
         },
         "lastMoveLan": {
           "type": "string",
@@ -956,6 +956,243 @@
         }
       },
       "required": ["id", "actorUid", "actorEmail", "action", "target", "detail", "createdAt"]
+    },
+    "ChessChatMessage": {
+      "title": "ChessChatMessage",
+      "description": "In-game chat message exchanged between participants inside an online chess match.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gameId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "senderColor": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "gameId", "senderUid", "senderName", "senderColor", "text", "createdAt"]
+    },
+    "AdminChatThread": {
+      "title": "AdminChatThread",
+      "description": "Private 1-on-1 moderation or support conversation thread between SquareEight administrators and a player.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 140,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"]
+        },
+        "lastMessageText": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "lastSenderRole": {
+          "type": "string",
+          "enum": ["admin", "player"]
+        },
+        "unreadForPlayer": {
+          "type": "integer"
+        },
+        "unreadForAdmin": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "playerUid",
+        "playerName",
+        "adminUid",
+        "adminName",
+        "status",
+        "lastMessageText",
+        "lastSenderRole",
+        "unreadForPlayer",
+        "unreadForAdmin",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminChatMessage": {
+      "title": "AdminChatMessage",
+      "description": "Individual message inside an AdminChatThread between an administrator and a player.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 140,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["admin", "player"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "chatId", "senderUid", "senderName", "senderRole", "text", "createdAt"]
+    },
+    "SingleplayerChessGame": {
+      "title": "SingleplayerChessGame",
+      "description": "Completed Stockfish, Bot, or local 2-player chess game record synced for admin review.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "opponentLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "humanColor": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "winner": {
+          "type": "string",
+          "enum": ["", "w", "b", "draw"]
+        },
+        "movesCount": {
+          "type": "integer"
+        },
+        "moves": {
+          "type": "array"
+        },
+        "startFen": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "playedAt": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "nickname",
+        "mode",
+        "opponentLabel",
+        "humanColor",
+        "winner",
+        "movesCount",
+        "moves",
+        "startFen",
+        "playedAt",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -1012,6 +1249,30 @@
         "$ref": "#/entities/ChessGame"
       },
       "description": "Online chess challenge rooms, invite-code games, open lobby challenges, and live turn-validated matches."
+    },
+    "/chessGames/{gameId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChessChatMessage"
+      },
+      "description": "In-game chat messages between participants in an online chess match."
+    },
+    "/singleplayerChessGames/{matchId}": {
+      "schema": {
+        "$ref": "#/entities/SingleplayerChessGame"
+      },
+      "description": "Completed singleplayer and local 2-player chess games for admin history inspection."
+    },
+    "/adminChats/{chatId}": {
+      "schema": {
+        "$ref": "#/entities/AdminChatThread"
+      },
+      "description": "Private 1-on-1 direct message threads initiated by administrators with players."
+    },
+    "/adminChats/{chatId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/AdminChatMessage"
+      },
+      "description": "Messages sent inside an admin-to-player private message thread."
     },
     "/poolGames/{gameId}": {
       "schema": {

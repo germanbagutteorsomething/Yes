@@ -54,6 +54,14 @@ service cloud.firestore {
       return id is string && id.size() >= 4 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidMatchId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidChatId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isValidUid(uid) {
       return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -648,16 +656,244 @@ service cloud.firestore {
         || (isAdmin() && isValidId(gameId));
     }
 
+    function isValidChessChatMessage(data) {
+      return data.keys().hasAll([
+          'id', 'gameId', 'senderUid', 'senderName', 'senderColor', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'gameId', 'senderUid', 'senderName', 'senderColor', 'text', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.gameId)
+        && isValidUid(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40
+        && data.senderColor in ['w', 'b']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    function isChessGameParticipantForChat(gameData) {
+      return request.auth.uid == gameData.whiteUid
+        || request.auth.uid == gameData.blackUid
+        || request.auth.uid == gameData.hostUid
+        || request.auth.uid == gameData.guestUid;
+    }
+
+    match /chessGames/{gameId}/messages/{messageId} {
+      allow get: if isValidId(gameId)
+        && isValidId(messageId)
+        && (
+          isAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/chessGames/$(gameId))
+            && isChessGameParticipantForChat(get(/databases/$(database)/documents/chessGames/$(gameId)).data)
+          )
+        );
+      allow list: if isValidId(gameId)
+        && (
+          isEmailAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/chessGames/$(gameId))
+            && isChessGameParticipantForChat(get(/databases/$(database)/documents/chessGames/$(gameId)).data)
+          )
+        );
+      allow create: if isAuthorizedPlayer()
+        && isValidId(gameId)
+        && isValidId(messageId)
+        && isValidChessChatMessage(incoming())
+        && incoming().id == messageId
+        && incoming().gameId == gameId
+        && incoming().senderUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isNotCurrentlyBanned()
+        && exists(/databases/$(database)/documents/chessGames/$(gameId))
+        && isChessGameParticipantForChat(get(/databases/$(database)/documents/chessGames/$(gameId)).data)
+        && get(/databases/$(database)/documents/chessGames/$(gameId)).data.status in ['open', 'active', 'finished']
+        && (
+          (incoming().senderColor == 'w' && get(/databases/$(database)/documents/chessGames/$(gameId)).data.whiteUid == request.auth.uid)
+          || (incoming().senderColor == 'b' && get(/databases/$(database)/documents/chessGames/$(gameId)).data.blackUid == request.auth.uid)
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(gameId) && isValidId(messageId);
+    }
+
+    function isValidSingleplayerChessGame(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'nickname', 'mode', 'opponentLabel', 'humanColor',
+          'winner', 'movesCount', 'moves', 'startFen', 'playedAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'nickname', 'mode', 'opponentLabel', 'humanColor',
+          'winner', 'movesCount', 'moves', 'startFen', 'playedAt', 'createdAt'
+        ])
+        && isValidMatchId(data.id)
+        && isValidUid(data.uid)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 24
+        && data.opponentLabel is string && data.opponentLabel.size() >= 1 && data.opponentLabel.size() <= 60
+        && data.humanColor in ['w', 'b']
+        && data.winner in ['', 'w', 'b', 'draw']
+        && data.movesCount is int && data.movesCount >= 0 && data.movesCount <= 1000
+        && data.moves is list && data.moves.size() <= 500
+        && (data.moves.size() == 0 || (data.moves[0] is string && data.moves[0].size() <= 32))
+        && data.startFen is string && data.startFen.size() <= 160
+        && data.playedAt is string && data.playedAt.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
     match /singleplayerChessGames/{matchId} {
-      allow get: if (isAuthorizedPlayer() && isValidId(matchId) && resource.data.uid == request.auth.uid) || (isAdmin() && isValidId(matchId));
+      allow get: if (isAuthorizedPlayer() && isValidMatchId(matchId) && resource.data.uid == request.auth.uid)
+        || (isAdmin() && isValidMatchId(matchId));
       allow list: if isEmailAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
       allow create: if isAuthorizedPlayer()
-        && isValidId(matchId)
+        && isValidMatchId(matchId)
+        && isValidSingleplayerChessGame(incoming())
         && incoming().id == matchId
         && incoming().uid == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if (isAuthorizedPlayer() && resource.data.uid == request.auth.uid) || (isAdmin() && isValidId(matchId));
+      allow delete: if (isAuthorizedPlayer() && isValidMatchId(matchId) && resource.data.uid == request.auth.uid)
+        || (isAdmin() && isValidMatchId(matchId));
+    }
+
+    function isValidAdminChatThread(data) {
+      return data.keys().hasAll([
+          'id', 'playerUid', 'playerName', 'adminUid', 'adminName', 'status',
+          'lastMessageText', 'lastSenderRole', 'unreadForPlayer', 'unreadForAdmin',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'playerUid', 'playerName', 'adminUid', 'adminName', 'status',
+          'lastMessageText', 'lastSenderRole', 'unreadForPlayer', 'unreadForAdmin',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidChatId(data.id)
+        && isValidUid(data.playerUid)
+        && data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 40
+        && isValidUid(data.adminUid)
+        && data.adminName is string && data.adminName.size() >= 1 && data.adminName.size() <= 40
+        && data.status in ['open', 'closed']
+        && data.lastMessageText is string && data.lastMessageText.size() <= 500
+        && data.lastSenderRole in ['admin', 'player']
+        && data.unreadForPlayer is int && data.unreadForPlayer >= 0
+        && data.unreadForAdmin is int && data.unreadForAdmin >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminChatMessage(data) {
+      return data.keys().hasAll([
+          'id', 'chatId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'chatId', 'senderUid', 'senderName', 'senderRole', 'text', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidChatId(data.chatId)
+        && isValidUid(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40
+        && data.senderRole in ['admin', 'player']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    match /adminChats/{chatId} {
+      allow get: if isValidChatId(chatId)
+        && (
+          isAdmin()
+          || (isAuthorizedPlayer() && resource.data.playerUid == request.auth.uid)
+        );
+      allow list: if isEmailAdmin()
+        || (isAuthorizedPlayer() && resource.data.playerUid == request.auth.uid);
+      allow create: if isAdmin()
+        && isValidChatId(chatId)
+        && isValidAdminChatThread(incoming())
+        && incoming().id == chatId
+        && incoming().adminUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidChatId(chatId)
+        && isValidAdminChatThread(incoming())
+        && incoming().id == existing().id
+        && incoming().playerUid == existing().playerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'playerName', 'adminUid', 'adminName', 'status',
+              'lastMessageText', 'lastSenderRole', 'unreadForPlayer', 'unreadForAdmin', 'updatedAt'
+            ])
+          )
+          || (
+            isAuthorizedPlayer()
+            && existing().playerUid == request.auth.uid
+            && (
+              (
+                incoming().unreadForPlayer == 0
+                && incoming().diff(existing()).affectedKeys().hasOnly(['unreadForPlayer', 'updatedAt'])
+              )
+              || (
+                existing().status == 'open'
+                && incoming().status == 'open'
+                && incoming().lastSenderRole == 'player'
+                && incoming().unreadForPlayer == 0
+                && incoming().unreadForAdmin == existing().unreadForAdmin + 1
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'playerName', 'lastMessageText', 'lastSenderRole',
+                  'unreadForPlayer', 'unreadForAdmin', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidChatId(chatId);
+    }
+
+    match /adminChats/{chatId}/messages/{messageId} {
+      allow get: if isValidChatId(chatId)
+        && isValidId(messageId)
+        && (
+          isAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/adminChats/$(chatId))
+            && get(/databases/$(database)/documents/adminChats/$(chatId)).data.playerUid == request.auth.uid
+          )
+        );
+      allow list: if isValidChatId(chatId)
+        && (
+          isEmailAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/adminChats/$(chatId))
+            && get(/databases/$(database)/documents/adminChats/$(chatId)).data.playerUid == request.auth.uid
+          )
+        );
+      allow create: if isAuthorizedPlayer()
+        && isValidChatId(chatId)
+        && isValidId(messageId)
+        && isValidAdminChatMessage(incoming())
+        && incoming().id == messageId
+        && incoming().chatId == chatId
+        && incoming().senderUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/adminChats/$(chatId))
+        && (
+          (isAdmin() && incoming().senderRole == 'admin')
+          || (
+            exists(/databases/$(database)/documents/adminChats/$(chatId))
+            && get(/databases/$(database)/documents/adminChats/$(chatId)).data.playerUid == request.auth.uid
+            && get(/databases/$(database)/documents/adminChats/$(chatId)).data.status == 'open'
+            && incoming().senderRole == 'player'
+          )
+        );
+      allow update: if false;
+      allow delete: if isAdmin() && isValidChatId(chatId) && isValidId(messageId);
     }
 
     function isValidPoolGame(data) {

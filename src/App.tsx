@@ -18,6 +18,7 @@ import {
   Loader2,
   Maximize2,
   Megaphone,
+  MessageSquare,
   Minimize2,
   Moon,
   Mountain,
@@ -47,9 +48,11 @@ import { HeistGameWorkspace } from './components/HeistGameWorkspace';
 import { MatchAnalysisPanel } from './components/MatchAnalysisPanel';
 import { MoveHistoryPanel } from './components/MoveHistoryPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { OnlineChessChatPanel } from './components/OnlineChessChatPanel';
 import { OnlineChessPanel } from './components/OnlineChessPanel';
 import { OpeningCoachPanel } from './components/OpeningCoachPanel';
 import { PlayerBar } from './components/PlayerBar';
+import { PlayerPmModal } from './components/PlayerPmModal';
 import { PlayerReportModal } from './components/PlayerReportModal';
 import { PoolGameWorkspace } from './components/PoolGameWorkspace';
 import { PuzzlesWorkspace } from './components/PuzzlesWorkspace';
@@ -66,6 +69,7 @@ import {
   publishOnlinePresence,
   publishSingleplayerMatch,
   subscribeToGlobalArcadeConfig,
+  subscribeToMyAdminPms,
   subscribeToMyBanStatus,
   subscribeToMyPlayerAlerts,
   subscribeToMyPresenceReset,
@@ -89,6 +93,8 @@ import {
   subscribeToOpenLobby,
   subscribeToOnlineGame,
   sanitizeRoomCode,
+  subscribeToOnlineChessChat,
+  type OnlineChessChatMessage,
   type OnlineChessGame,
   type OnlineVisibility,
   type SnapshotMeta,
@@ -127,6 +133,7 @@ import {
 } from './types/chess';
 import {
   DEFAULT_ARCADE_CONFIG,
+  type AdminChatThreadRecord,
   type ArcadeGlobalConfig,
   type BannedUserRecord,
   type PlayerAlertRecord,
@@ -182,7 +189,7 @@ import {
 const INITIAL_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const MAX_ENGINE_HINTS = 3;
 
-type SidebarTab = 'moves' | 'coach' | 'analysis';
+type SidebarTab = 'moves' | 'chat' | 'coach' | 'analysis';
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 1,
@@ -318,9 +325,9 @@ function resolveSideChoice(choice: SideChoice): PlayerColor {
 
 function createMatchId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
+    return crypto.randomUUID().replace(/-/g, '').slice(0, 32);
   }
-  return `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  return `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`.slice(0, 32);
 }
 
 export default function App() {
@@ -371,6 +378,10 @@ export default function App() {
   const updateFallbackStartRef = useRef<{ key: string; startMs: number } | null>(null);
   const [myBanRecord, setMyBanRecord] = useState<BannedUserRecord | null>(null);
   const [playerAlerts, setPlayerAlerts] = useState<PlayerAlertRecord[]>([]);
+  const [myAdminPms, setMyAdminPms] = useState<AdminChatThreadRecord[]>([]);
+  const [pmModalOpen, setPmModalOpen] = useState<boolean>(false);
+  const [selectedPmChatId, setSelectedPmChatId] = useState<string | null>(null);
+  const [dismissedPmBannerAtMs, setDismissedPmBannerAtMs] = useState<number>(0);
   const [dismissedAlertIds, setDismissedAlertIds] = useState<string[]>(() => {
     if (typeof window === 'undefined') return [];
     try {
@@ -467,6 +478,11 @@ export default function App() {
   const isOnlineMoveSubmittingRef = useRef<boolean>(false);
   const activeOnlineGameRef = useRef<OnlineChessGame | null>(activeOnlineGame);
   activeOnlineGameRef.current = activeOnlineGame;
+  const [requestedChessRoomCode, setRequestedChessRoomCode] = useState<string | null>(null);
+  const [onlineChatMessages, setOnlineChatMessages] = useState<OnlineChessChatMessage[]>([]);
+  const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
+  const lastSeenChatCountRef = useRef<number>(0);
+  const lastFlippedRoomIdRef = useRef<string | null>(null);
   const lastAppliedOnlineBoardRef = useRef<{
     id: string;
     ply: number;
@@ -533,21 +549,59 @@ export default function App() {
     if (roomParam) {
       const clean = sanitizeRoomCode(roomParam);
       if (clean.length >= 4) {
-        fetchOnlineGameFromServer(clean)
-          .then((g) => {
-            if (g) {
-              setPendingInviteGame(g);
-              setGameMode('online');
-              setActiveGame('chess');
-              setActiveView('play');
-              setChessPlayPhase('playing');
-              setSidebarTab('moves');
-            }
-          })
-          .catch(() => {});
+        setRequestedChessRoomCode(clean);
+        setGameMode('online');
+        setActiveGame('chess');
+        setActiveView('play');
+        setChessPlayPhase('playing');
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (!requestedChessRoomCode || !authReady) return;
+    const roomCode = requestedChessRoomCode;
+    if (!firebaseUser) {
+      setOnlineError('Please sign in or tap Play as Guest to open challenge room ' + roomCode + '.');
+      setRequestedChessRoomCode(null);
+      return;
+    }
+    let cancelled = false;
+    setOnlineBusy(true);
+    setOnlineError(null);
+    void fetchOnlineGameFromServer(roomCode)
+      .then((g) => {
+        if (cancelled) return;
+        setRequestedChessRoomCode(null);
+        if (g) {
+          if (g.hostUid === firebaseUser.uid || g.guestUid === firebaseUser.uid) {
+            lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+            setActiveOnlineGame(g);
+            setPendingInviteGame(null);
+          } else {
+            setPendingInviteGame(g);
+          }
+          setGameMode('online');
+          setActiveGame('chess');
+          setActiveView('play');
+          setChessPlayPhase('playing');
+          setSidebarTab('moves');
+        } else {
+          setOnlineError(`Challenge room ${roomCode} was not found or has already expired.`);
+        }
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setRequestedChessRoomCode(null);
+        setOnlineError(err instanceof Error ? err.message : `Unable to load challenge room ${roomCode}.`);
+      })
+      .finally(() => {
+        if (!cancelled) setOnlineBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser, requestedChessRoomCode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -597,6 +651,7 @@ export default function App() {
     if (!firebaseUser) {
       setMyBanRecord(null);
       setPlayerAlerts([]);
+      setMyAdminPms([]);
       return;
     }
     const unsubBan = subscribeToMyBanStatus(firebaseUser.uid, (ban) => {
@@ -605,6 +660,13 @@ export default function App() {
     const unsubAlerts = subscribeToMyPlayerAlerts(firebaseUser.uid, (alerts) => {
       setPlayerAlerts(alerts);
     });
+    const unsubPms = subscribeToMyAdminPms(
+      firebaseUser.uid,
+      (threads) => {
+        setMyAdminPms(threads);
+      },
+      () => {}
+    );
     const unsubReset = subscribeToMyPresenceReset(firebaseUser.uid, () => {
       if (onlineNicknameRef.current !== 'Player') {
         setOnlineNickname('Player');
@@ -614,6 +676,7 @@ export default function App() {
     return () => {
       unsubBan();
       unsubAlerts();
+      unsubPms();
       unsubReset();
     };
   }, [firebaseUser]);
@@ -874,6 +937,45 @@ export default function App() {
   }, [activeOnlineGame?.id, activeOnlineGame?.status, gameMode, handleSyncOnlineRoomNow]);
 
   useEffect(() => {
+    const roomId = activeOnlineGame?.id;
+    if (!roomId || !firebaseUser || gameMode !== 'online') {
+      setOnlineChatMessages([]);
+      setUnreadChatCount(0);
+      lastSeenChatCountRef.current = 0;
+      return;
+    }
+    const unsub = subscribeToOnlineChessChat(
+      roomId,
+      (msgs) => {
+        setOnlineChatMessages(msgs);
+        if (sidebarTab === 'chat') {
+          lastSeenChatCountRef.current = msgs.length;
+          setUnreadChatCount(0);
+        } else if (msgs.length > lastSeenChatCountRef.current) {
+          const newUnread = msgs
+            .slice(lastSeenChatCountRef.current)
+            .filter((m) => m.senderUid !== firebaseUser.uid).length;
+          if (newUnread > 0) {
+            setUnreadChatCount((prev) => prev + newUnread);
+          }
+          lastSeenChatCountRef.current = msgs.length;
+        }
+      },
+      () => {}
+    );
+    return () => unsub();
+  }, [activeOnlineGame?.id, firebaseUser, gameMode, sidebarTab]);
+
+  useEffect(() => {
+    if (sidebarTab === 'chat') {
+      lastSeenChatCountRef.current = onlineChatMessages.length;
+      setUnreadChatCount(0);
+    } else if (gameMode !== 'online' && sidebarTab !== 'moves' && sidebarTab !== 'coach' && sidebarTab !== 'analysis') {
+      setSidebarTab('moves');
+    }
+  }, [gameMode, onlineChatMessages.length, sidebarTab]);
+
+  useEffect(() => {
     if (!activeOnlineGame || activeOnlineGame.status !== 'finished') {
       setRematchRoom(null);
       return;
@@ -900,7 +1002,11 @@ export default function App() {
       : null;
     if (myColor) {
       setHumanColor(myColor);
-      setFlipped(myColor === 'b');
+      const flipKey = `${g.id}:${myColor}`;
+      if (lastFlippedRoomIdRef.current !== flipKey) {
+        lastFlippedRoomIdRef.current = flipKey;
+        setFlipped(myColor === 'b');
+      }
     }
 
     const prevBoard = lastAppliedOnlineBoardRef.current;
@@ -1166,8 +1272,11 @@ export default function App() {
 
   const handleLeaveActiveOnlineRoom = () => {
     lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+    lastFlippedRoomIdRef.current = null;
     setActiveOnlineGame(null);
     setPendingInviteGame(null);
+    setOnlineChatMessages([]);
+    setUnreadChatCount(0);
   };
 
   const handleRequestOnlineRematch = async () => {
@@ -1472,14 +1581,17 @@ export default function App() {
   // Active move timer / chess clock tick
   useEffect(() => {
     if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
-    if (currentTimeControl.id === 'none') return;
+    if (gameMode === 'online' && activeOnlineGame?.status !== 'active') return;
+    const onlineHasClock = gameMode === 'online' && activeOnlineGame ? activeOnlineGame.baseMs > 0 : currentTimeControl.id !== 'none';
+    if (!onlineHasClock) return;
     if (gameResult) return;
     if (moves.length === 0) return;
 
     let lastTick = performance.now();
     const interval = window.setInterval(() => {
       const now = performance.now();
-      const delta = now - lastTick;
+      // Cap delta per tick so mobile Safari tab sleep doesn't falsely drain clocks instantaneously
+      const delta = Math.min(250, Math.max(0, now - lastTick));
       lastTick = now;
 
       setClocksMs((prev) => {
@@ -1500,12 +1612,16 @@ export default function App() {
           setPendingPromotion(null);
           setPremove(null);
 
+          const room = activeOnlineGameRef.current;
+          const uid = firebaseUser?.uid;
+          const isParticipant = Boolean(room && uid && (room.whiteUid === uid || room.blackUid === uid));
+
           if (
             gameMode === 'online' &&
-            activeOnlineGameRef.current?.status === 'active' &&
-            timeoutSubmittedForRoomRef.current !== activeOnlineGameRef.current.id
+            room?.status === 'active' &&
+            isParticipant &&
+            timeoutSubmittedForRoomRef.current !== room.id
           ) {
-            const room = activeOnlineGameRef.current;
             timeoutSubmittedForRoomRef.current = room.id;
             const winnerName = opponent === 'w' ? 'White' : 'Black';
             const loserName = turn === 'w' ? 'White' : 'Black';
@@ -1521,6 +1637,7 @@ export default function App() {
                 : 'Timer expired, but the opponent lacks mating material.',
               whiteClockMs: turn === 'w' ? 0 : prev.w,
               blackClockMs: turn === 'b' ? 0 : prev.b,
+              loserColor: turn,
             })
               .then((finished) => {
                 if (finished) setActiveOnlineGame(finished);
@@ -1553,7 +1670,7 @@ export default function App() {
     }, 100);
 
     return () => window.clearInterval(interval);
-  }, [activeGame, activeView, chessPlayPhase, currentTimeControl.id, gameMode, gameResult, moves.length, soundEnabled, turn, variant]);
+  }, [activeGame, activeOnlineGame, activeView, chessPlayPhase, currentTimeControl.id, firebaseUser?.uid, gameMode, gameResult, moves.length, soundEnabled, turn, variant]);
 
   const startNewGame = useCallback(
     (overrides?: {
@@ -1584,6 +1701,15 @@ export default function App() {
         resolvedHuman,
         nextCrazyhouseSetup
       );
+
+      if (nextMode !== 'online') {
+        lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+        lastFlippedRoomIdRef.current = null;
+        setActiveOnlineGame(null);
+        setPendingInviteGame(null);
+        setOnlineChatMessages([]);
+        setUnreadChatCount(0);
+      }
 
       if (overrides?.mode !== undefined) setGameMode(overrides.mode);
       if (overrides?.opponentKind !== undefined) setOpponentKind(overrides.opponentKind);
@@ -1642,7 +1768,24 @@ export default function App() {
       movedColor: PlayerColor,
       hasGameEnded: boolean
     ): { w: number; b: number } => {
-      if (currentTimeControl.id === 'none' || hasGameEnded) return prev;
+      if (hasGameEnded) return prev;
+      if (gameMode === 'online' && activeOnlineGame) {
+        if (activeOnlineGame.baseMs <= 0) return prev;
+        if (activeOnlineGame.perMove) {
+          return {
+            ...prev,
+            [movedColor]: Math.min(3600000, Math.max(0, activeOnlineGame.baseMs)),
+          };
+        }
+        if (activeOnlineGame.incrementMs > 0) {
+          return {
+            ...prev,
+            [movedColor]: Math.min(3600000, Math.max(0, prev[movedColor] + activeOnlineGame.incrementMs)),
+          };
+        }
+        return prev;
+      }
+      if (currentTimeControl.id === 'none') return prev;
       if (currentTimeControl.perMove) {
         return {
           ...prev,
@@ -1657,7 +1800,7 @@ export default function App() {
       }
       return prev;
     },
-    [currentTimeControl]
+    [activeOnlineGame, currentTimeControl, gameMode]
   );
 
   const syncFromChess = useCallback(
@@ -1737,14 +1880,17 @@ export default function App() {
         err instanceof Error ? err.message : 'Move failed to sync — restoring server board.';
       setOnlineError(msg);
       setOnlineSyncStatus('syncing');
+      // Synchronously restore pre-move board so rejected move never lingers visually
+      lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+      setActiveOnlineGame({ ...preMoveGame });
       try {
         const fresh = await fetchOnlineGameFromServer(preMoveGame.id);
-        lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
-        setActiveOnlineGame(fresh ? { ...fresh } : { ...preMoveGame });
+        if (fresh) {
+          lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+          setActiveOnlineGame({ ...fresh });
+        }
         setOnlineSyncStatus('synced');
       } catch {
-        lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
-        setActiveOnlineGame({ ...preMoveGame });
         setOnlineSyncStatus('error');
       }
     },
@@ -2492,7 +2638,11 @@ export default function App() {
             ? 'b'
             : null
         : null;
-      const losingSide: PlayerColor = myColor ?? turn;
+      if (!myColor) {
+        setOnlineError('Only match participants can resign.');
+        return;
+      }
+      const losingSide: PlayerColor = myColor;
       const winner: PlayerColor = losingSide === 'w' ? 'b' : 'w';
       const winnerName = winner === 'w' ? 'White' : 'Black';
       const loserName = losingSide === 'w' ? 'White' : 'Black';
@@ -3108,7 +3258,8 @@ export default function App() {
     if (variant !== 'fog-of-war' || gameResult || isReviewingHistory) {
       return null;
     }
-    const viewerColor: PlayerColor = gameMode === 'stockfish' ? humanColor : turn;
+    const viewerColor: PlayerColor =
+      gameMode === 'stockfish' || gameMode === 'online' ? humanColor : turn;
     return computeFogVisibleSquares(displayFen, viewerColor);
   }, [displayFen, gameMode, gameResult, humanColor, isReviewingHistory, turn, variant]);
 
@@ -3342,6 +3493,21 @@ export default function App() {
     });
   }, []);
 
+  const totalUnreadPlayerPms = useMemo(
+    () => myAdminPms.reduce((sum, t) => sum + t.unreadForPlayer, 0),
+    [myAdminPms]
+  );
+
+  const latestUnreadPm = useMemo(
+    () => myAdminPms.find((t) => t.unreadForPlayer > 0) ?? null,
+    [myAdminPms]
+  );
+
+  const showPmNotificationStrip =
+    totalUnreadPlayerPms > 0 &&
+    Boolean(latestUnreadPm) &&
+    (latestUnreadPm?.updatedAtMs ?? 0) >= dismissedPmBannerAtMs;
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F6F2] dark:bg-[#0E0E0D] text-stone-900 dark:text-stone-100 transition-colors">
       {/* Live Update Mode Countdown Banner */}
@@ -3461,6 +3627,48 @@ export default function App() {
           </div>
         </div>
       ))}
+
+      {/* Moderator Direct Private Chat Notification Strip */}
+      {showPmNotificationStrip && latestUnreadPm && (
+        <div
+          role="alert"
+          className="border-b border-emerald-300/80 dark:border-emerald-800/80 bg-emerald-50 dark:bg-emerald-950/60 px-4 py-2.5 text-xs text-emerald-950 dark:text-emerald-100"
+        >
+          <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <MessageSquare className="w-3.5 h-3.5 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+              <div className="min-w-0 truncate sm:whitespace-normal">
+                <strong className="font-semibold mr-1.5">
+                  Moderator PM from {latestUnreadPm.adminName}:
+                </strong>
+                <span>{latestUnreadPm.lastMessageText || 'Opened a private chat with you.'}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPmChatId(latestUnreadPm.id);
+                  setPmModalOpen(true);
+                }}
+                className="rounded-md bg-emerald-700 hover:bg-emerald-800 px-3 py-1 text-[11px] font-semibold text-white transition-colors whitespace-nowrap"
+              >
+                Open Private Chat ({totalUnreadPlayerPms})
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setDismissedPmBannerAtMs((latestUnreadPm.updatedAtMs || Date.now()) + 1)
+                }
+                aria-label="Dismiss PM banner"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 3-Zone Top Navigation Bar */}
       <header className="border-b border-stone-200/80 dark:border-stone-800/80 bg-white/95 dark:bg-[#161614]/95">
@@ -4637,14 +4845,26 @@ export default function App() {
                 )}
               </div>
 
-              {/* Clean 3-Tab Studio Switcher */}
-              <div className="grid grid-cols-3 gap-1 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-1">
+              {/* Clean Studio Switcher */}
+              <div
+                className={`grid gap-1 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-1 ${
+                  gameMode === 'online' && activeOnlineGame ? 'grid-cols-4' : 'grid-cols-3'
+                }`}
+              >
                 {(
                   [
                     {
                       id: 'moves',
                       label: moves.length > 0 ? `Moves (${moves.length})` : 'Moves',
                     },
+                    ...(gameMode === 'online' && activeOnlineGame
+                      ? [
+                          {
+                            id: 'chat' as SidebarTab,
+                            label: unreadChatCount > 0 ? `Chat (${unreadChatCount})` : 'Chat',
+                          },
+                        ]
+                      : []),
                     {
                       id: 'coach',
                       label: activeCoachLine ? 'Coach •' : 'Coach',
@@ -4666,13 +4886,25 @@ export default function App() {
                     className={`rounded-lg py-2 px-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap truncate ${
                       sidebarTab === tab.id
                         ? 'bg-emerald-700 text-white shadow-xs'
-                        : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-900 dark:hover:text-stone-200'
+                        : tab.id === 'chat' && unreadChatCount > 0
+                          ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40'
+                          : 'text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-900 dark:hover:text-stone-200'
                     }`}
                   >
                     {tab.label}
                   </button>
                 ))}
               </div>
+
+              {/* Online Match Chat */}
+              {sidebarTab === 'chat' && gameMode === 'online' && activeOnlineGame && (
+                <OnlineChessChatPanel
+                  game={activeOnlineGame}
+                  user={firebaseUser}
+                  nickname={onlineNickname}
+                  messages={onlineChatMessages}
+                />
+              )}
 
               {/* Opening Explorer & Coach */}
               {sidebarTab === 'coach' && (
@@ -4853,6 +5085,21 @@ export default function App() {
             >
               Report Bug / Player
             </button>
+            {myAdminPms.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPmChatId(myAdminPms[0]?.id ?? null);
+                  setPmModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+              >
+                <MessageSquare className="w-3 h-3" aria-hidden="true" />
+                <span>
+                  Moderator PM{totalUnreadPlayerPms > 0 ? ` (${totalUnreadPlayerPms})` : ''}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setAdminModalOpen(true)}
@@ -5015,6 +5262,49 @@ export default function App() {
           }
         }}
       />
+
+      <PlayerPmModal
+        open={pmModalOpen}
+        onClose={() => setPmModalOpen(false)}
+        user={firebaseUser}
+        playerName={onlineNickname}
+        threads={myAdminPms}
+        initialChatId={selectedPmChatId}
+      />
+
+      {myAdminPms.length > 0 && !pmModalOpen && (
+        <div className="fixed bottom-4 right-4 z-40">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPmChatId(latestUnreadPm?.id ?? myAdminPms[0]?.id ?? null);
+              setPmModalOpen(true);
+            }}
+            className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-stone-900/95 text-white px-3.5 py-2 text-xs font-bold shadow-xl hover:bg-stone-800 transition-all backdrop-blur-md"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+            <span>Moderator PM</span>
+            {totalUnreadPlayerPms > 0 && (
+              <span className="rounded-full bg-emerald-600 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                {totalUnreadPlayerPms}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
+
+      {adminStatus.isAdmin && (
+        <div className="fixed bottom-4 left-4 z-40">
+          <button
+            type="button"
+            onClick={() => setAdminModalOpen(true)}
+            className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-stone-900/90 text-white px-3.5 py-2 text-xs font-bold shadow-xl hover:bg-stone-800 transition-all backdrop-blur-md"
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>Admin Active ({adminStatus.role === 'owner' ? 'Owner' : 'Mod'})</span>
+          </button>
+        </div>
+      )}
 
       <OfflineIndicator />
     </div>

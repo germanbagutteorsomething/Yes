@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -11,6 +12,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
@@ -22,6 +24,10 @@ import {
   type AdminActiveArea,
   type AdminAuditLogRecord,
   type AdminBannerTone,
+  type AdminChatMessageRecord,
+  type AdminChatSenderRole,
+  type AdminChatStatus,
+  type AdminChatThreadRecord,
   type AdminControlledGameId,
   type AdminFeaturedGame,
   type AdminForceTheme,
@@ -1323,20 +1329,25 @@ export async function publishSingleplayerMatch(user: User, match: {
   startFen: string;
   playedAt: string | number;
 }): Promise<void> {
-  const path = `singleplayerChessGames/${match.id}`;
+  const safeId =
+    match.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || generateRecordId('SP');
+  const path = `singleplayerChessGames/${safeId}`;
   try {
-    await setDoc(doc(db, 'singleplayerChessGames', match.id), {
-      id: match.id,
+    await setDoc(doc(db, 'singleplayerChessGames', safeId), {
+      id: safeId,
       uid: user.uid,
-      nickname: user.displayName || user.email || 'Player',
-      mode: match.mode,
-      opponentLabel: match.opponentLabel,
-      humanColor: match.humanColor,
-      winner: match.winner,
-      movesCount: match.movesCount,
-      moves: match.moves.map((m) => (typeof m === 'string' ? m : m.san || '')),
-      startFen: match.startFen,
-      playedAt: match.playedAt,
+      nickname: sanitizeNickname(user.displayName || user.email || 'Player', 'Player').slice(0, 40),
+      mode: String(match.mode || 'stockfish').slice(0, 24),
+      opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
+      humanColor: match.humanColor === 'b' ? 'b' : 'w',
+      winner:
+        match.winner === 'w' || match.winner === 'b' || match.winner === 'draw'
+          ? match.winner
+          : '',
+      movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
+      moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
+      startFen: String(match.startFen || '').slice(0, 160),
+      playedAt: String(match.playedAt || new Date().toISOString()).slice(0, 40),
       createdAt: serverTimestamp(),
     });
   } catch (err) {
@@ -1390,6 +1401,316 @@ export async function adminDeleteSingleplayerMatch(matchId: string, adminUser?: 
         detail: 'Deleted singleplayer chess match record',
       });
     }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export function getAdminChatId(playerUid: string): string {
+  const cleanUid = playerUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  return `PM_${cleanUid}`.slice(0, 140);
+}
+
+function docToAdminChatThread(data: Record<string, unknown>, fallbackId: string): AdminChatThreadRecord {
+  return {
+    id: String(data.id ?? fallbackId),
+    playerUid: String(data.playerUid ?? ''),
+    playerName: String(data.playerName ?? 'Player'),
+    adminUid: String(data.adminUid ?? ''),
+    adminName: String(data.adminName ?? 'Admin'),
+    status: data.status === 'closed' ? 'closed' : 'open',
+    lastMessageText: String(data.lastMessageText ?? ''),
+    lastSenderRole: data.lastSenderRole === 'player' ? 'player' : 'admin',
+    unreadForPlayer: Math.max(0, Math.round(Number(data.unreadForPlayer ?? 0))),
+    unreadForAdmin: Math.max(0, Math.round(Number(data.unreadForAdmin ?? 0))),
+    createdAtMs: toTimestampMs(data.createdAt),
+    updatedAtMs: toTimestampMs(data.updatedAt),
+  };
+}
+
+export function subscribeToAdminPms(
+  onData: (threads: AdminChatThreadRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'adminChats'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => docToAdminChatThread(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(rows);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToMyAdminPms(
+  playerUid: string,
+  onData: (threads: AdminChatThreadRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'adminChats'),
+    where('playerUid', '==', playerUid),
+    limit(10)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs
+        .map((d) => docToAdminChatThread(d.data() as Record<string, unknown>, d.id))
+        .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+      onData(rows);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToAdminPmMessages(
+  chatId: string,
+  onData: (messages: AdminChatMessageRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'adminChats', chatId, 'messages'),
+    orderBy('createdAt', 'asc'),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const msgs: AdminChatMessageRecord[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        return {
+          id: String(data.id ?? d.id),
+          chatId: String(data.chatId ?? chatId),
+          senderUid: String(data.senderUid ?? ''),
+          senderName: String(data.senderName ?? 'User'),
+          senderRole: data.senderRole === 'player' ? 'player' : 'admin',
+          text: String(data.text ?? ''),
+          createdAtMs: toTimestampMs(data.createdAt),
+        };
+      });
+      onData(msgs);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function adminStartOrOpenPm(params: {
+  adminUser: User;
+  playerUid: string;
+  playerName?: string;
+  initialMessage?: string;
+}): Promise<string> {
+  const cleanUid = params.playerUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid) {
+    throw new Error('Enter a valid player UID.');
+  }
+  const chatId = getAdminChatId(cleanUid);
+  const threadRef = doc(db, 'adminChats', chatId);
+  const cleanPlayerName = sanitizeNickname(params.playerName || 'Player', 'Player').slice(0, 40);
+  const adminName = sanitizeNickname(
+    params.adminUser.displayName || params.adminUser.email?.split('@')[0] || 'Moderator',
+    'Moderator'
+  ).slice(0, 40);
+  const cleanMsg = (params.initialMessage || '').trim().slice(0, 500);
+
+  const path = `adminChats/${chatId}`;
+  try {
+    const existingSnap = await getDoc(threadRef);
+    const batch = writeBatch(db);
+    if (!existingSnap.exists()) {
+      batch.set(threadRef, {
+        id: chatId,
+        playerUid: cleanUid,
+        playerName: cleanPlayerName,
+        adminUid: params.adminUser.uid,
+        adminName,
+        status: 'open' as AdminChatStatus,
+        lastMessageText: cleanMsg || 'Moderator opened a private conversation.',
+        lastSenderRole: 'admin' as AdminChatSenderRole,
+        unreadForPlayer: cleanMsg ? 1 : 0,
+        unreadForAdmin: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      if (cleanMsg) {
+        const msgId = generateRecordId('PMMSG');
+        batch.set(doc(db, 'adminChats', chatId, 'messages', msgId), {
+          id: msgId,
+          chatId,
+          senderUid: params.adminUser.uid,
+          senderName: adminName,
+          senderRole: 'admin' as AdminChatSenderRole,
+          text: cleanMsg,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      void appendAdminAuditLog({
+        actorUser: params.adminUser,
+        action: 'PM_START',
+        target: cleanUid,
+        detail: `Opened PM thread with ${cleanPlayerName}`,
+      });
+    } else if (cleanMsg) {
+      const msgId = generateRecordId('PMMSG');
+      batch.set(doc(db, 'adminChats', chatId, 'messages', msgId), {
+        id: msgId,
+        chatId,
+        senderUid: params.adminUser.uid,
+        senderName: adminName,
+        senderRole: 'admin' as AdminChatSenderRole,
+        text: cleanMsg,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(threadRef, {
+        playerName: cleanPlayerName,
+        adminUid: params.adminUser.uid,
+        adminName,
+        status: 'open',
+        lastMessageText: cleanMsg,
+        lastSenderRole: 'admin',
+        unreadForPlayer: increment(1),
+        unreadForAdmin: 0,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await updateDoc(threadRef, {
+        adminUid: params.adminUser.uid,
+        adminName,
+        status: 'open',
+        unreadForAdmin: 0,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return chatId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function sendAdminPmMessage(params: {
+  chatId: string;
+  user: User;
+  senderName: string;
+  senderRole: AdminChatSenderRole;
+  text: string;
+}): Promise<void> {
+  const cleanText = params.text.trim().slice(0, 500);
+  if (!cleanText) {
+    throw new Error('Enter a message first.');
+  }
+  const cleanName = sanitizeNickname(params.senderName, params.senderRole === 'admin' ? 'Moderator' : 'Player').slice(0, 40);
+  const msgId = generateRecordId('PMMSG');
+  const threadRef = doc(db, 'adminChats', params.chatId);
+  const msgRef = doc(db, 'adminChats', params.chatId, 'messages', msgId);
+  const path = `adminChats/${params.chatId}/messages/${msgId}`;
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(msgRef, {
+      id: msgId,
+      chatId: params.chatId,
+      senderUid: params.user.uid,
+      senderName: cleanName,
+      senderRole: params.senderRole,
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    });
+    if (params.senderRole === 'admin') {
+      batch.update(threadRef, {
+        adminUid: params.user.uid,
+        adminName: cleanName,
+        status: 'open',
+        lastMessageText: cleanText,
+        lastSenderRole: 'admin',
+        unreadForPlayer: increment(1),
+        unreadForAdmin: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.update(threadRef, {
+        playerName: cleanName,
+        lastMessageText: cleanText,
+        lastSenderRole: 'player',
+        unreadForPlayer: 0,
+        unreadForAdmin: increment(1),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function markAdminPmRead(params: {
+  chatId: string;
+  role: AdminChatSenderRole;
+}): Promise<void> {
+  const path = `adminChats/${params.chatId}`;
+  try {
+    if (params.role === 'admin') {
+      await updateDoc(doc(db, 'adminChats', params.chatId), {
+        unreadForAdmin: 0,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'adminChats', params.chatId), {
+        unreadForPlayer: 0,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    console.warn(`Could not mark PM read (${path}):`, err);
+  }
+}
+
+export async function adminSetPmStatus(params: {
+  adminUser: User;
+  chatId: string;
+  status: AdminChatStatus;
+}): Promise<void> {
+  const path = `adminChats/${params.chatId}`;
+  try {
+    await updateDoc(doc(db, 'adminChats', params.chatId), {
+      status: params.status,
+      updatedAt: serverTimestamp(),
+    });
+    void appendAdminAuditLog({
+      actorUser: params.adminUser,
+      action: params.status === 'closed' ? 'PM_CLOSE' : 'PM_REOPEN',
+      target: params.chatId,
+      detail: params.status === 'closed' ? 'Closed private conversation thread' : 'Reopened private conversation thread',
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminDeletePmThread(params: {
+  adminUser: User;
+  chatId: string;
+}): Promise<void> {
+  const path = `adminChats/${params.chatId}`;
+  try {
+    await deleteDoc(doc(db, 'adminChats', params.chatId));
+    void appendAdminAuditLog({
+      actorUser: params.adminUser,
+      action: 'PM_DELETE',
+      target: params.chatId,
+      detail: 'Deleted admin private message thread',
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
