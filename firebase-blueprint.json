@@ -88,10 +88,10 @@
           "maxLength": 24
         },
         "baseMs": {
-          "type": "integer"
+          "type": "number"
         },
         "incrementMs": {
-          "type": "integer"
+          "type": "number"
         },
         "perMove": {
           "type": "boolean"
@@ -152,10 +152,10 @@
           "type": "array"
         },
         "whiteClockMs": {
-          "type": "integer"
+          "type": "number"
         },
         "blackClockMs": {
-          "type": "integer"
+          "type": "number"
         },
         "drawOfferBy": {
           "type": "string",

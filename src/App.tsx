@@ -1087,7 +1087,10 @@ export default function App() {
       setMoves(decodedMoves);
       setTurn(replay.turn());
       setIsCheck(safeIsCheck(replay));
-      setClocksMs({ w: g.whiteClockMs, b: g.blackClockMs });
+      setClocksMs({
+        w: Math.min(3600000, Math.max(0, Math.round(g.whiteClockMs))),
+        b: Math.min(3600000, Math.max(0, Math.round(g.blackClockMs))),
+      });
       setPendingPromotion(null);
       setSelectedDropPiece(null);
       setPremove(null);
@@ -1321,8 +1324,8 @@ export default function App() {
         reason: 'agreement',
         headline: 'Draw by Agreement',
         detail: 'Both players agreed to a draw.',
-        whiteClockMs: clocksMs.w,
-        blackClockMs: clocksMs.b,
+        whiteClockMs: Math.round(clocksMsRef.current.w),
+        blackClockMs: Math.round(clocksMsRef.current.b),
       });
       if (finished) setActiveOnlineGame(finished);
     } catch (err) {
@@ -1587,15 +1590,15 @@ export default function App() {
     if (gameResult) return;
     if (moves.length === 0) return;
 
-    let lastTick = performance.now();
+    let lastTick = Math.round(performance.now());
     const interval = window.setInterval(() => {
-      const now = performance.now();
+      const now = Math.round(performance.now());
       // Cap delta per tick so mobile Safari tab sleep doesn't falsely drain clocks instantaneously
       const delta = Math.min(250, Math.max(0, now - lastTick));
       lastTick = now;
 
       setClocksMs((prev) => {
-        const nextRemaining = Math.max(0, prev[turn] - delta);
+        const nextRemaining = Math.max(0, Math.round(prev[turn] - delta));
         if (nextRemaining === 0 && prev[turn] > 0) {
           const opponent: PlayerColor = turn === 'w' ? 'b' : 'w';
           const opponentCanWin = hasSufficientMaterialForTimeout(
@@ -1635,8 +1638,8 @@ export default function App() {
               detail: opponentCanWin
                 ? `${loserName}'s move timer expired.`
                 : 'Timer expired, but the opponent lacks mating material.',
-              whiteClockMs: turn === 'w' ? 0 : prev.w,
-              blackClockMs: turn === 'b' ? 0 : prev.b,
+              whiteClockMs: turn === 'w' ? 0 : Math.round(prev.w),
+              blackClockMs: turn === 'b' ? 0 : Math.round(prev.b),
               loserColor: turn,
             })
               .then((finished) => {
@@ -1768,37 +1771,44 @@ export default function App() {
       movedColor: PlayerColor,
       hasGameEnded: boolean
     ): { w: number; b: number } => {
-      if (hasGameEnded) return prev;
+      const safePrev = {
+        w: Math.min(3600000, Math.max(0, Math.round(prev.w))),
+        b: Math.min(3600000, Math.max(0, Math.round(prev.b))),
+      };
+      if (hasGameEnded) return safePrev;
       if (gameMode === 'online' && activeOnlineGame) {
-        if (activeOnlineGame.baseMs <= 0) return prev;
+        if (activeOnlineGame.baseMs <= 0) return safePrev;
         if (activeOnlineGame.perMove) {
           return {
-            ...prev,
-            [movedColor]: Math.min(3600000, Math.max(0, activeOnlineGame.baseMs)),
+            ...safePrev,
+            [movedColor]: Math.min(3600000, Math.max(0, Math.round(activeOnlineGame.baseMs))),
           };
         }
         if (activeOnlineGame.incrementMs > 0) {
           return {
-            ...prev,
-            [movedColor]: Math.min(3600000, Math.max(0, prev[movedColor] + activeOnlineGame.incrementMs)),
+            ...safePrev,
+            [movedColor]: Math.min(
+              3600000,
+              Math.max(0, Math.round(safePrev[movedColor] + activeOnlineGame.incrementMs))
+            ),
           };
         }
-        return prev;
+        return safePrev;
       }
-      if (currentTimeControl.id === 'none') return prev;
+      if (currentTimeControl.id === 'none') return safePrev;
       if (currentTimeControl.perMove) {
         return {
-          ...prev,
+          ...safePrev,
           [movedColor]: currentTimeControl.baseSeconds * 1000,
         };
       }
       if (currentTimeControl.incrementSeconds > 0) {
         return {
-          ...prev,
-          [movedColor]: prev[movedColor] + currentTimeControl.incrementSeconds * 1000,
+          ...safePrev,
+          [movedColor]: Math.round(safePrev[movedColor] + currentTimeControl.incrementSeconds * 1000),
         };
       }
-      return prev;
+      return safePrev;
     },
     [activeOnlineGame, currentTimeControl, gameMode]
   );
@@ -2629,12 +2639,13 @@ export default function App() {
     setSelectedDropPiece(null);
     setPremove(null);
 
-    if (gameMode === 'online' && activeOnlineGame) {
-      if (activeOnlineGame.status !== 'active') return;
+    if (gameMode === 'online') {
+      const room = activeOnlineGameRef.current ?? activeOnlineGame;
+      if (!room || room.status !== 'active') return;
       const myColor = firebaseUser
-        ? activeOnlineGame.whiteUid === firebaseUser.uid
+        ? room.whiteUid === firebaseUser.uid
           ? 'w'
-          : activeOnlineGame.blackUid === firebaseUser.uid
+          : room.blackUid === firebaseUser.uid
             ? 'b'
             : null
         : null;
@@ -2648,13 +2659,13 @@ export default function App() {
       const loserName = losingSide === 'w' ? 'White' : 'Black';
 
       void finishOnlineGame({
-        gameId: activeOnlineGame.id,
+        gameId: room.id,
         winner,
         reason: 'resignation',
         headline: `${winnerName} wins by Resignation`,
         detail: `${loserName} resigned the game.`,
-        whiteClockMs: clocksMsRef.current.w,
-        blackClockMs: clocksMsRef.current.b,
+        whiteClockMs: Math.round(clocksMsRef.current.w),
+        blackClockMs: Math.round(clocksMsRef.current.b),
       })
         .then((finished) => {
           if (finished) setActiveOnlineGame(finished);

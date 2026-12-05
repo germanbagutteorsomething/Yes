@@ -24,28 +24,37 @@ service cloud.firestore {
     }
 
     // Zero-DB-read owner check (safe inside allow list queries).
-    // Accepts email_verified or direct Google OAuth provider authentication.
-    function isEmailAdmin() {
+    // Safely guards missing email/email_verified keys for anonymous and non-email tokens.
+    function isNonAnonymousToken() {
+      return !('firebase' in request.auth.token)
+        || request.auth.token.firebase.get('sign_in_provider', '') != 'anonymous';
+    }
+
+    function isVerifiedAccount() {
       return isSignedIn()
+        && isNonAnonymousToken()
         && (
-          request.auth.token.email_verified == true
-          || request.auth.token.firebase.sign_in_provider == 'google.com'
-        )
-        && (
-          request.auth.token.email == 'anadas.2013marokko@gmail.com'
-          || request.auth.token.email == 'ananasdermehr@gmail.com'
+          request.auth.token.get('email_verified', false) == true
+          || (
+            'firebase' in request.auth.token
+            && request.auth.token.firebase.get('sign_in_provider', '') == 'google.com'
+          )
         );
+    }
+
+    function isEmailAdmin() {
+      return isVerifiedAccount()
+        && request.auth.token.get('email', '') in [
+          'anadas.2013marokko@gmail.com',
+          'ananasdermehr@gmail.com'
+        ];
     }
 
     // Full admin check including /admins/{uid} allowlist (for single-doc get/write/delete)
     function isAdmin() {
       return isEmailAdmin()
         || (
-          isSignedIn()
-          && (
-            request.auth.token.email_verified == true
-            || request.auth.token.firebase.sign_in_provider == 'google.com'
-          )
+          isVerifiedAccount()
           && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         );
     }
@@ -70,19 +79,19 @@ service cloud.firestore {
     function isNotCurrentlyBanned() {
       return !exists(/databases/$(database)/documents/bannedUsers/$(request.auth.uid))
         || (
-          get(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)).data.expiresAtMs > 0
-          && request.time.toMillis() > get(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)).data.expiresAtMs
+          get(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)).data.get('expiresAtMs', 0) > 0
+          && request.time.toMillis() > get(/databases/$(database)/documents/bannedUsers/$(request.auth.uid)).data.get('expiresAtMs', 0)
         );
     }
 
     function isMultiplayerAllowed() {
-      return isAdmin() || (
+      return (
         isNotCurrentlyBanned()
         && (
           !exists(/databases/$(database)/documents/arcadeConfig/global)
           || get(/databases/$(database)/documents/arcadeConfig/global).data.get('multiplayerFrozen', false) != true
         )
-      );
+      ) || isAdmin();
     }
 
     function isValidUserProfile(data) {
@@ -258,8 +267,7 @@ service cloud.firestore {
 
     match /admins/{userId} {
       allow get: if (
-          isSignedIn()
-          && (request.auth.token.email_verified == true || request.auth.token.firebase.sign_in_provider == 'google.com')
+          isVerifiedAccount()
           && isValidUid(userId)
           && request.auth.uid == userId
         ) || isEmailAdmin();
@@ -297,8 +305,8 @@ service cloud.firestore {
         && isValidOnlinePresence(incoming())
         && incoming().uid == request.auth.uid
         && (
-          (incoming().accountType == 'guest' && request.auth.token.firebase.sign_in_provider == 'anonymous')
-          || (incoming().accountType == 'google' && request.auth.token.firebase.sign_in_provider != 'anonymous')
+          (incoming().accountType == 'guest' && 'firebase' in request.auth.token && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous')
+          || (incoming().accountType == 'google' && isNonAnonymousToken())
         );
       allow update: if (
           isAuthorizedPlayer()
@@ -307,8 +315,8 @@ service cloud.firestore {
           && isValidOnlinePresence(incoming())
           && incoming().uid == request.auth.uid
           && (
-            (incoming().accountType == 'guest' && request.auth.token.firebase.sign_in_provider == 'anonymous')
-            || (incoming().accountType == 'google' && request.auth.token.firebase.sign_in_provider != 'anonymous')
+            (incoming().accountType == 'guest' && 'firebase' in request.auth.token && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous')
+            || (incoming().accountType == 'google' && isNonAnonymousToken())
           )
         ) || (
           isAdmin()
@@ -442,8 +450,8 @@ service cloud.firestore {
         && data.variant is string && data.variant.size() >= 1 && data.variant.size() <= 32
         && data.crazyhouseSetup in ['classic', '960', 'starter']
         && data.timeControlId is string && data.timeControlId.size() >= 1 && data.timeControlId.size() <= 24
-        && data.baseMs is int && data.baseMs >= 0 && data.baseMs <= 3600000
-        && data.incrementMs is int && data.incrementMs >= 0 && data.incrementMs <= 120000
+        && (data.baseMs is int || data.baseMs is float) && data.baseMs >= 0 && data.baseMs <= 3600000
+        && (data.incrementMs is int || data.incrementMs is float) && data.incrementMs >= 0 && data.incrementMs <= 120000
         && data.perMove is bool
         && data.startFen is string && data.startFen.size() >= 10 && data.startFen.size() <= 160
         && data.fen is string && data.fen.size() >= 10 && data.fen.size() <= 160
@@ -461,8 +469,8 @@ service cloud.firestore {
         && data.lastMoveIsPromotion is bool
         && data.moves is list && data.moves.size() <= 500
         && (data.moves.size() == 0 || data.moves[0] is string)
-        && data.whiteClockMs is int && data.whiteClockMs >= 0 && data.whiteClockMs <= 3600000
-        && data.blackClockMs is int && data.blackClockMs >= 0 && data.blackClockMs <= 3600000
+        && (data.whiteClockMs is int || data.whiteClockMs is float) && data.whiteClockMs >= 0 && data.whiteClockMs <= 3600000
+        && (data.blackClockMs is int || data.blackClockMs is float) && data.blackClockMs >= 0 && data.blackClockMs <= 3600000
         && data.drawOfferBy in ['', 'w', 'b']
         && data.winner in ['', 'w', 'b', 'draw']
         && data.endReason in [
