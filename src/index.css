@@ -10,10 +10,22 @@
 
   html {
     scroll-behavior: smooth;
+    touch-action: manipulation;
   }
 
   body {
     font-family: var(--font-sans);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  canvas,
+  [role="button"] {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
   }

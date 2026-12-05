@@ -4088,6 +4088,14 @@ export default function App() {
           />
         )}
 
+        {activeGame === 'brawl' && (
+          <BrawlGameWorkspace
+            soundEnabled={soundEnabled}
+            onBackToHub={handleSelectHub}
+            onStatsChange={refreshArchiveData}
+          />
+        )}
+
         {activeGame === 'chess' && (
           <div
             ref={chessFullscreenRef}

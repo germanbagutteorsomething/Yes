@@ -663,3 +663,69 @@ export function recordBrawlMatchResult(params: {
   return next;
 }
 
+const BRAWL_PROGRESS_KEY = 'squareeight_brawl_progress_v1';
+
+export function loadBrawlProgress(): StoredBrawlProgress {
+  const raw = safeReadJson<Partial<StoredBrawlProgress>>(BRAWL_PROGRESS_KEY, {});
+  return {
+    selectedFighterId: raw.selectedFighterId ?? 'vanguard',
+    selectedStageId: raw.selectedStageId ?? 'sanctum',
+    selectedMode: raw.selectedMode ?? '1v1',
+    selectedDifficulty: raw.selectedDifficulty ?? 'brawler',
+    selectedStocks: typeof raw.selectedStocks === 'number' ? raw.selectedStocks : 3,
+    matchesPlayed: typeof raw.matchesPlayed === 'number' ? raw.matchesPlayed : 0,
+    wins: typeof raw.wins === 'number' ? raw.wins : 0,
+    totalKos: typeof raw.totalKos === 'number' ? raw.totalKos : 0,
+    highestDamageMatch:
+      typeof raw.highestDamageMatch === 'number' ? raw.highestDamageMatch : 0,
+    bestAceStreak: typeof raw.bestAceStreak === 'number' ? raw.bestAceStreak : 0,
+    currentAceStreak: typeof raw.currentAceStreak === 'number' ? raw.currentAceStreak : 0,
+  };
+}
+
+export function saveBrawlSelection(updates: {
+  selectedFighterId?: BrawlFighterId;
+  selectedStageId?: BrawlStageId;
+  selectedMode?: BrawlMatchMode;
+  selectedDifficulty?: BrawlBotDifficulty;
+  selectedStocks?: number;
+}): StoredBrawlProgress {
+  const cur = loadBrawlProgress();
+  const next: StoredBrawlProgress = {
+    ...cur,
+    selectedFighterId: updates.selectedFighterId ?? cur.selectedFighterId,
+    selectedStageId: updates.selectedStageId ?? cur.selectedStageId,
+    selectedMode: updates.selectedMode ?? cur.selectedMode,
+    selectedDifficulty: updates.selectedDifficulty ?? cur.selectedDifficulty,
+    selectedStocks: updates.selectedStocks ?? cur.selectedStocks,
+  };
+  safeWriteJson(BRAWL_PROGRESS_KEY, next);
+  return next;
+}
+
+export function recordBrawlMatchResult(params: {
+  won: boolean;
+  kos: number;
+  damageDealt: number;
+  difficulty: BrawlBotDifficulty;
+}): StoredBrawlProgress {
+  const cur = loadBrawlProgress();
+  const nextAceStreak =
+    params.difficulty === 'ace'
+      ? params.won
+        ? cur.currentAceStreak + 1
+        : 0
+      : cur.currentAceStreak;
+  const next: StoredBrawlProgress = {
+    ...cur,
+    matchesPlayed: cur.matchesPlayed + 1,
+    wins: cur.wins + (params.won ? 1 : 0),
+    totalKos: cur.totalKos + params.kos,
+    highestDamageMatch: Math.max(cur.highestDamageMatch, params.damageDealt),
+    currentAceStreak: nextAceStreak,
+    bestAceStreak: Math.max(cur.bestAceStreak, nextAceStreak),
+  };
+  safeWriteJson(BRAWL_PROGRESS_KEY, next);
+  return next;
+}
+
