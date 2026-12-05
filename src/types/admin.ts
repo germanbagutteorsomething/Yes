@@ -2,7 +2,7 @@ import type { DailyChallengeMetric } from './arcade';
 
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
-export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist';
+export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl';
 
 export type AdminActiveArea = 'hub' | AdminControlledGameId;
 
@@ -202,6 +202,7 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'ski', label: 'Cork7 Alpine Ski', subtitle: 'Freestyle Park & Backcountry' },
   { id: 'pool', label: 'Pool 2.0 Billiards', subtitle: '8-Ball, 9-Ball, Online Tables' },
   { id: 'heist', label: 'Metro Heist 3D', subtitle: 'Vault Jobs & Police Chases' },
+  { id: 'brawl', label: 'Skybound Brawl', subtitle: '2D Platform Fighter vs Bots' },
 ];
 
 export const DEFAULT_UPDATE_MESSAGE =

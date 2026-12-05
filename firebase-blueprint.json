@@ -586,7 +586,7 @@
         },
         "featuredGame": {
           "type": "string",
-          "enum": ["default", "chess", "drift", "ski", "pool", "heist"]
+          "enum": ["default", "chess", "drift", "ski", "pool", "heist", "brawl"]
         },
         "forceTheme": {
           "type": "string",
@@ -623,7 +623,7 @@
         },
         "bonusQuestGame": {
           "type": "string",
-          "enum": ["chess", "drift", "ski", "pool", "heist"]
+          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl"]
         },
         "bonusQuestMetric": {
           "type": "string",
@@ -637,7 +637,9 @@
             "heistRuns",
             "heistBestScore",
             "driftRaces",
-            "driftBestScore"
+            "driftBestScore",
+            "brawlWins",
+            "brawlKos"
           ]
         },
         "bonusQuestTarget": {
@@ -724,7 +726,7 @@
         },
         "activeGame": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl"]
         },
         "host": {
           "type": "string",
@@ -799,7 +801,7 @@
         },
         "targetGame": {
           "type": "string",
-          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist"]
+          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist", "brawl"]
         },
         "title": {
           "type": "string",
@@ -869,7 +871,7 @@
         },
         "gameArea": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl"]
         },
         "subject": {
           "type": "string",

@@ -149,14 +149,14 @@ service cloud.firestore {
         && data.publicLobbiesEnabled is bool
         && (data.xpMultiplier is int || data.xpMultiplier is float)
         && data.xpMultiplier >= 1 && data.xpMultiplier <= 5
-        && data.disabledGames is list && data.disabledGames.size() <= 5
+        && data.disabledGames is list && data.disabledGames.size() <= 6
         && (data.disabledGames.size() == 0 || (data.disabledGames[0] is string && data.disabledGames[0].size() <= 20))
         && data.updateModeActive is bool
         && data.updateCountdownSeconds is int
         && data.updateCountdownSeconds >= 10 && data.updateCountdownSeconds <= 300
         && data.updateMessage is string && data.updateMessage.size() <= 180
         && data.guestPlayEnabled is bool
-        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
         && data.forceTheme in ['user', 'dark', 'light']
         && data.multiplayerFrozen is bool
         && data.blockedWords is list && data.blockedWords.size() <= 30
@@ -167,11 +167,11 @@ service cloud.firestore {
         && data.bonusQuestEnabled is bool
         && data.bonusQuestTitle is string && data.bonusQuestTitle.size() <= 60
         && data.bonusQuestDescription is string && data.bonusQuestDescription.size() <= 140
-        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist']
+        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
         && data.bonusQuestMetric in [
           'puzzlesSolved', 'chessWins', 'skiRuns', 'skiBestScore',
           'poolWins', 'poolBallsPotted', 'heistRuns', 'heistBestScore',
-          'driftRaces', 'driftBestScore'
+          'driftRaces', 'driftBestScore', 'brawlWins', 'brawlKos'
         ]
         && data.bonusQuestTarget is int && data.bonusQuestTarget >= 1 && data.bonusQuestTarget <= 100000
         && data.bonusQuestRewardXp is int && data.bonusQuestRewardXp >= 10 && data.bonusQuestRewardXp <= 2000
@@ -192,7 +192,7 @@ service cloud.firestore {
         && isValidUid(data.uid)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
         && data.accountType in ['guest', 'google']
-        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
         && data.userAgentKind in ['desktop', 'mobile']
         && data.lastSeenAt is timestamp
@@ -218,7 +218,7 @@ service cloud.firestore {
         ])
         && isValidId(data.id)
         && (data.targetUid == '' || isValidUid(data.targetUid))
-        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
         && data.tone in ['info', 'warning']
@@ -240,7 +240,7 @@ service cloud.firestore {
         && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 40
         && data.reportedUid is string && data.reportedUid.size() <= 128
         && data.category in ['bug', 'player', 'suggestion']
-        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist']
+        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
         && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80

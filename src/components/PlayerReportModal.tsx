@@ -20,6 +20,7 @@ const AREA_OPTIONS: { id: AdminActiveArea; label: string }[] = [
   { id: 'ski', label: 'Cork7 Alpine Ski' },
   { id: 'pool', label: 'Pool 2.0 Billiards' },
   { id: 'heist', label: 'Metro Heist 3D' },
+  { id: 'brawl', label: 'Skybound Brawl' },
 ];
 
 export const PlayerReportModal: React.FC<PlayerReportModalProps> = ({

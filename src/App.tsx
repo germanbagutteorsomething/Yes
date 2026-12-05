@@ -34,9 +34,11 @@ import {
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react';
 import { AdminPanelModal } from './components/AdminPanelModal';
 import { ArchiveWorkspace } from './components/ArchiveWorkspace';
+import { BrawlGameWorkspace } from './components/BrawlGameWorkspace';
 import { ChessBoard } from './components/ChessBoard';
 import { ChessStartScreen, type SetupOpponentChoice } from './components/ChessStartScreen';
 import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
@@ -341,7 +343,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
   const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
@@ -3418,6 +3420,15 @@ export default function App() {
     setActiveGame('drift');
   }, []);
 
+  const handleSelectBrawl = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('brawl');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -3426,7 +3437,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -3466,6 +3477,12 @@ export default function App() {
       label: 'Apex Drift',
       icon: <Gauge className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectDrift,
+    },
+    {
+      id: 'brawl',
+      label: 'Brawl',
+      icon: <Zap className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectBrawl,
     },
   ];
 
@@ -3764,7 +3781,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -3979,6 +3996,7 @@ export default function App() {
             onSelectPool={handleSelectPool}
             onSelectHeist={handleSelectHeist}
             onSelectDrift={handleSelectDrift}
+            onSelectBrawl={handleSelectBrawl}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
@@ -4059,6 +4077,14 @@ export default function App() {
             activeBan={myBanRecord}
             featuredTrackId={globalArcadeConfig.featuredDriftTrackId}
             adminNicknameOverride={onlineNickname}
+          />
+        )}
+
+        {activeGame === 'brawl' && (
+          <BrawlGameWorkspace
+            soundEnabled={soundEnabled}
+            onBackToHub={handleSelectHub}
+            onStatsChange={refreshArchiveData}
           />
         )}
 

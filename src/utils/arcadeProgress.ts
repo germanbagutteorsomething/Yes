@@ -174,6 +174,33 @@ const DRIFT_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
   },
 ];
 
+const BRAWL_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'brawl',
+    title: 'Ring-Out Striker',
+    description: 'Score 5 KOs against Bots in Skybound Brawl',
+    metric: 'brawlKos',
+    target: 5,
+    rewardXp: 75,
+  },
+  {
+    game: 'brawl',
+    title: 'Arena Victor',
+    description: 'Win 1 match in Skybound Brawl',
+    metric: 'brawlWins',
+    target: 1,
+    rewardXp: 90,
+  },
+  {
+    game: 'brawl',
+    title: 'Skybound Dominator',
+    description: 'Score 12 KOs against Bots in Skybound Brawl',
+    metric: 'brawlKos',
+    target: 12,
+    rewardXp: 125,
+  },
+];
+
 export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeDefinition[] {
   const seed = hashSeed(`sq8-daily-${dateKey}`);
   const c = CHESS_CHALLENGE_POOL[seed % CHESS_CHALLENGE_POOL.length];
@@ -181,12 +208,14 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
   const p = POOL_CHALLENGE_POOL[(seed >>> 8) % POOL_CHALLENGE_POOL.length];
   const h = HEIST_CHALLENGE_POOL[(seed >>> 12) % HEIST_CHALLENGE_POOL.length];
   const d = DRIFT_CHALLENGE_POOL[(seed >>> 16) % DRIFT_CHALLENGE_POOL.length];
+  const b = BRAWL_CHALLENGE_POOL[(seed >>> 20) % BRAWL_CHALLENGE_POOL.length];
   return [
     { ...c, id: `${dateKey}-chess` },
     { ...s, id: `${dateKey}-ski` },
     { ...p, id: `${dateKey}-pool` },
     { ...h, id: `${dateKey}-heist` },
     { ...d, id: `${dateKey}-drift` },
+    { ...b, id: `${dateKey}-brawl` },
   ];
 }
 
@@ -201,6 +230,8 @@ const EMPTY_COUNTERS: DailyProgressCounters = {
   heistBestScore: 0,
   driftRaces: 0,
   driftBestScore: 0,
+  brawlWins: 0,
+  brawlKos: 0,
 };
 
 export function loadArcadeState(): StoredArcadeState {
@@ -299,6 +330,8 @@ export function recordDailyProgress(updates: {
   heistScore?: number;
   addDriftRaces?: number;
   driftScore?: number;
+  addBrawlWins?: number;
+  addBrawlKos?: number;
   bonusXp?: number;
 }): StoredArcadeState {
   const cur = loadArcadeState();
@@ -314,6 +347,8 @@ export function recordDailyProgress(updates: {
     heistBestScore: Math.max(c.heistBestScore ?? 0, updates.heistScore ?? 0),
     driftRaces: (c.driftRaces ?? 0) + (updates.addDriftRaces ?? 0),
     driftBestScore: Math.max(c.driftBestScore ?? 0, updates.driftScore ?? 0),
+    brawlWins: (c.brawlWins ?? 0) + (updates.addBrawlWins ?? 0),
+    brawlKos: (c.brawlKos ?? 0) + (updates.addBrawlKos ?? 0),
   };
 
   const scaledBonus = Math.round((updates.bonusXp ?? 0) * activeXpMultiplier);
@@ -418,6 +453,7 @@ export function getGameLabel(game: ArcadeGameId): string {
   if (game === 'ski') return 'Cork7 Ski';
   if (game === 'pool') return 'Pool 2.0';
   if (game === 'drift') return 'Apex Drift';
+  if (game === 'brawl') return 'Skybound Brawl';
   return 'Metro Heist';
 }
 

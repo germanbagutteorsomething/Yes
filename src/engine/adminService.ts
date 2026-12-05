@@ -64,6 +64,7 @@ const VALID_ACTIVE_AREAS = new Set<AdminActiveArea>([
   'ski',
   'pool',
   'heist',
+  'brawl',
 ]);
 
 const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
@@ -77,6 +78,8 @@ const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
   'heistBestScore',
   'driftRaces',
   'driftBestScore',
+  'brawlWins',
+  'brawlKos',
 ]);
 
 function generateRecordId(prefix: string): string {
@@ -202,7 +205,7 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
   const disabledGames = rawDisabled
     .map((x) => String(x) as AdminControlledGameId)
     .filter((x) => VALID_GAME_IDS.has(x))
-    .slice(0, 5);
+    .slice(0, 6);
 
   const rawQuestTarget = Math.round(Number(data.bonusQuestTarget ?? 2));
   const bonusQuestTarget = Number.isFinite(rawQuestTarget)
@@ -320,7 +323,7 @@ export async function saveGlobalArcadeConfig(
   try {
     const cleanDisabled = Array.from(
       new Set(draft.disabledGames.filter((g) => VALID_GAME_IDS.has(g)))
-    ).slice(0, 5);
+    ).slice(0, 6);
 
     const questTarget = Math.min(100000, Math.max(1, Math.round(Number(draft.bonusQuestTarget) || 1)));
     const questReward = Math.min(2000, Math.max(10, Math.round(Number(draft.bonusQuestRewardXp) || 50)));

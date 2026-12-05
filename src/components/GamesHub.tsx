@@ -20,7 +20,9 @@ import {
   Unlock,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
+import brawlHubCover from '../assets/images/brawl_hub_cover_1796466624132.jpg';
 import chessHubCover from '../assets/images/chess_hub_cover_1795596698719.jpg';
 import driftHubCover from '../assets/images/drift_hub_cover_1796031487396.jpg';
 import heistHubCover from '../assets/images/heist_hub_cover_1795769785788.jpg';
@@ -47,6 +49,7 @@ import {
   unlockArcadeItem,
 } from '../utils/arcadeProgress';
 import {
+  loadBrawlProgress,
   loadChessElo,
   loadCompletedEndgames,
   loadDefeatedBots,
@@ -81,6 +84,7 @@ interface GamesHubProps {
   onSelectPool: () => void;
   onSelectHeist: () => void;
   onSelectDrift: () => void;
+  onSelectBrawl: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   soundEnabled: boolean;
@@ -99,7 +103,7 @@ interface GamesHubProps {
   onOpenReport?: () => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -107,6 +111,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectPool,
   onSelectHeist,
   onSelectDrift,
+  onSelectBrawl,
   darkMode,
   onToggleDarkMode,
   soundEnabled,
@@ -133,6 +138,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     ski: false,
     pool: false,
     heist: false,
+    brawl: false,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
@@ -180,6 +186,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const ski = loadSkiProgress();
     const heist = loadHeistProgress();
     const drift = loadDriftProgress();
+    const brawl = loadBrawlProgress();
     const chessElo = loadChessElo();
 
     let bestDriftScore = 0;
@@ -216,6 +223,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       heist,
       bestDriftScore,
       totalDriftRuns,
+      brawl,
       chessElo,
     };
   }, []);
@@ -308,6 +316,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <Crosshair className="w-12 h-12 text-rose-300 opacity-75" aria-hidden="true" />,
       onLaunch: onSelectHeist,
     },
+    brawl: {
+      id: 'brawl',
+      shortLabel: 'Brawl',
+      title: 'Skybound Brawl',
+      kicker: '2D Platform Fighter · 5 Fighters · Calibrated AI Bots',
+      hook: 'Chain aerial combos, charge Smash finishers, and knock smart bots off floating sky arenas in 1v1, FFA, or 2v2 Teams.',
+      ctaLabel: 'Play Skybound Brawl',
+      cover: brawlHubCover,
+      alt: 'Armored blade warrior clashing with a lightning striker over floating sky temple platforms',
+      fallbackGradient: 'from-emerald-950 via-amber-950 to-stone-950',
+      icon: <Zap className="w-12 h-12 text-amber-300 opacity-75" aria-hidden="true" />,
+      onLaunch: onSelectBrawl,
+    },
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
@@ -369,7 +390,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade</span>
               <span aria-hidden="true">·</span>
-              <span>5 Games</span>
+              <span>6 Games</span>
               <span aria-hidden="true">·</span>
               <span>Offline &amp; Online Ready</span>
             </div>
@@ -445,14 +466,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   Play something memorable tonight.
                 </h1>
                 <p className="text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
-                  Five handcrafted browser games built for quick matches or deep streaks—race GT circuits with friends, carve alpine chutes, sink trick shots, pull downtown heists, or outthink Stockfish.
+                  Six handcrafted browser games built for quick matches or deep streaks—brawl sky arenas vs smart bots, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
                 </p>
               </div>
 
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['drift', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -500,7 +521,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     href="#arcade-games"
                     className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Browse all 5 games</span>
+                    <span>Browse all 6 games</span>
                   </a>
                 </div>
               </div>
@@ -629,15 +650,15 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         </div>
       </section>
 
-      {/* Five-Game Asymmetric Showcase */}
+      {/* Six-Game Asymmetric Showcase */}
       <section id="arcade-games" className="space-y-6 scroll-mt-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-              All Five Worlds
+              All Six Worlds
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
-              Jump straight into a match, practice solo lines, or share an online invite link with a friend.
+              Jump straight into a match, practice solo lines, or battle calibrated AI bots.
             </p>
           </div>
         </div>
@@ -807,8 +828,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
         </div>
 
-        {/* Second Balanced Row (3 Curated Cards) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-stretch">
+        {/* Second Balanced Row (4 Cards in 2x2 Grid) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
           {/* Card 3: Cork7 Alpine Ski */}
           <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
@@ -1024,6 +1045,75 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                         ? 'Play Metro Heist (Admin Preview)'
                         : 'Temporarily Offline'
                       : 'Play Metro Heist'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 6: Skybound Brawl */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.brawl ? (
+                <img
+                  src={brawlHubCover}
+                  alt="Armored blade warrior clashing with a lightning striker over floating sky temple platforms"
+                  referrerPolicy="no-referrer"
+                  onError={() => markImgError('brawl')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-emerald-950 via-amber-950 to-stone-950 text-amber-300">
+                  <Zap className="w-12 h-12 opacity-70" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/45 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>2D Platform Fighter</span>
+                  <span aria-hidden="true">·</span>
+                  <span>5 Fighters</span>
+                  <span aria-hidden="true">·</span>
+                  <span>vs Bots</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Skybound Brawl
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Smash-style platform combat across 4 sky stages. Chain aerials, Smash finishers, shields, and Up-Special recoveries against 4 tiers of AI bots.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Won{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.brawl.wins}/{summary.brawl.matchesPlayed}
+                    </strong>
+                  </span>
+                  <span>{summary.brawl.totalKos} career KOs</span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('brawl') && !isAdminUser}
+                  onClick={onSelectBrawl}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('brawl')
+                      ? isAdminUser
+                        ? 'Play Skybound Brawl (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Skybound Brawl'}
                   </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
