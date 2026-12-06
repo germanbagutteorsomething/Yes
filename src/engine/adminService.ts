@@ -1314,11 +1314,59 @@ export interface SingleplayerMatchRecord {
   mode: string;
   opponentLabel: string;
   humanColor: string;
+  status: 'live' | 'completed';
   winner: string;
   movesCount: number;
   moves: string[];
   startFen: string;
+  currentFen: string;
+  turn: 'w' | 'b';
+  lastMoveSan: string;
   playedAtMs: number;
+  updatedAtMs?: number;
+}
+
+export async function syncLiveSingleplayerMatch(user: User, match: {
+  id: string;
+  mode: string;
+  opponentLabel: string;
+  humanColor: string;
+  startFen: string;
+  currentFen: string;
+  turn: 'w' | 'b';
+  movesCount: number;
+  moves: (string | { san: string })[];
+  lastMoveSan?: string;
+}): Promise<void> {
+  const safeId = match.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || generateRecordId('SP');
+  const docRef = doc(db, 'singleplayerChessGames', safeId);
+  try {
+    await setDoc(
+      docRef,
+      {
+        id: safeId,
+        uid: user.uid,
+        nickname: sanitizeNickname(user.displayName || user.email || 'Player', 'Player').slice(0, 40),
+        mode: String(match.mode || 'stockfish').slice(0, 24),
+        opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
+        humanColor: match.humanColor === 'b' ? 'b' : 'w',
+        status: 'live',
+        winner: '',
+        movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
+        moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
+        startFen: String(match.startFen || '').slice(0, 160),
+        currentFen: String(match.currentFen || match.startFen || '').slice(0, 160),
+        turn: match.turn === 'b' ? 'b' : 'w',
+        lastMoveSan: String(match.lastMoveSan || '').slice(0, 32),
+        playedAt: new Date().toISOString(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn('Could not sync live singleplayer match:', err);
+  }
 }
 
 export async function publishSingleplayerMatch(user: User, match: {
@@ -1330,29 +1378,46 @@ export async function publishSingleplayerMatch(user: User, match: {
   movesCount: number;
   moves: (string | { san: string })[];
   startFen: string;
-  playedAt: string | number;
+  currentFen?: string;
+  turn?: 'w' | 'b';
+  lastMoveSan?: string;
+  playedAt?: string | number;
+  isExistingLiveGame?: boolean;
 }): Promise<void> {
   const safeId =
     match.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || generateRecordId('SP');
   const path = `singleplayerChessGames/${safeId}`;
   try {
-    await setDoc(doc(db, 'singleplayerChessGames', safeId), {
-      id: safeId,
-      uid: user.uid,
-      nickname: sanitizeNickname(user.displayName || user.email || 'Player', 'Player').slice(0, 40),
-      mode: String(match.mode || 'stockfish').slice(0, 24),
-      opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
-      humanColor: match.humanColor === 'b' ? 'b' : 'w',
-      winner:
-        match.winner === 'w' || match.winner === 'b' || match.winner === 'draw'
-          ? match.winner
-          : '',
-      movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
-      moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
-      startFen: String(match.startFen || '').slice(0, 160),
-      playedAt: String(match.playedAt || new Date().toISOString()).slice(0, 40),
-      createdAt: serverTimestamp(),
-    });
+    const docRef = doc(db, 'singleplayerChessGames', safeId);
+    const existingSnap = await getDoc(docRef);
+    const hasExistingCreatedAt = existingSnap.exists() && existingSnap.data()?.createdAt;
+
+    await setDoc(
+      docRef,
+      {
+        id: safeId,
+        uid: user.uid,
+        nickname: sanitizeNickname(user.displayName || user.email || 'Player', 'Player').slice(0, 40),
+        mode: String(match.mode || 'stockfish').slice(0, 24),
+        opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
+        humanColor: match.humanColor === 'b' ? 'b' : 'w',
+        status: 'completed',
+        winner:
+          match.winner === 'w' || match.winner === 'b' || match.winner === 'draw'
+            ? match.winner
+            : '',
+        movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
+        moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
+        startFen: String(match.startFen || '').slice(0, 160),
+        currentFen: String(match.currentFen || match.startFen || '').slice(0, 160),
+        turn: match.turn === 'b' ? 'b' : 'w',
+        lastMoveSan: String(match.lastMoveSan || '').slice(0, 32),
+        playedAt: String(match.playedAt || new Date().toISOString()).slice(0, 40),
+        ...(hasExistingCreatedAt ? {} : { createdAt: serverTimestamp() }),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
   } catch (err) {
     console.warn('Could not publish singleplayer match to cloud:', err);
   }
@@ -1368,6 +1433,10 @@ export function subscribeToAdminSingleplayerGames(
     (snap) => {
       const records = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
+        const startFen = String(data.startFen ?? '');
+        const currentFen = String(data.currentFen ?? startFen);
+        const status: 'live' | 'completed' = data.status === 'live' ? 'live' : 'completed';
+        const turn: 'w' | 'b' = data.turn === 'b' ? 'b' : 'w';
         return {
           id: String(data.id ?? d.id),
           uid: String(data.uid ?? ''),
@@ -1375,14 +1444,72 @@ export function subscribeToAdminSingleplayerGames(
           mode: String(data.mode ?? 'stockfish'),
           opponentLabel: String(data.opponentLabel ?? 'Opponent'),
           humanColor: String(data.humanColor ?? 'w'),
+          status,
           winner: String(data.winner ?? ''),
           movesCount: Number(data.movesCount ?? 0),
           moves: Array.isArray(data.moves) ? data.moves.map(String) : [],
-          startFen: String(data.startFen ?? ''),
+          startFen,
+          currentFen,
+          turn,
+          lastMoveSan: String(data.lastMoveSan ?? ''),
           playedAtMs: toTimestampMs(data.playedAt) || Number(data.playedAt ?? Date.now()),
+          updatedAtMs: toTimestampMs(data.updatedAt) || undefined,
         };
       });
+      records.sort((a, b) => {
+        if (a.status === 'live' && b.status !== 'live') return -1;
+        if (b.status === 'live' && a.status !== 'live') return 1;
+        return (b.updatedAtMs || b.playedAtMs) - (a.updatedAtMs || a.playedAtMs);
+      });
       onData(records);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToSingleplayerGameMatch(
+  matchId: string,
+  onData: (record: SingleplayerMatchRecord | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const cleanId = matchId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanId) {
+    onData(null);
+    return () => {};
+  }
+  const docRef = doc(db, 'singleplayerChessGames', cleanId);
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() as Record<string, unknown>;
+      const startFen = String(data.startFen ?? '');
+      const currentFen = String(data.currentFen ?? startFen);
+      const status: 'live' | 'completed' = data.status === 'live' ? 'live' : 'completed';
+      const turn: 'w' | 'b' = data.turn === 'b' ? 'b' : 'w';
+      onData({
+        id: String(data.id ?? snap.id),
+        uid: String(data.uid ?? ''),
+        nickname: String(data.nickname ?? 'Player'),
+        mode: String(data.mode ?? 'stockfish'),
+        opponentLabel: String(data.opponentLabel ?? 'Opponent'),
+        humanColor: String(data.humanColor ?? 'w'),
+        status,
+        winner: String(data.winner ?? ''),
+        movesCount: Number(data.movesCount ?? 0),
+        moves: Array.isArray(data.moves) ? data.moves.map(String) : [],
+        startFen,
+        currentFen,
+        turn: data.turn === 'b' ? 'b' : 'w',
+        lastMoveSan: String(data.lastMoveSan ?? ''),
+        playedAtMs: toTimestampMs(data.playedAt) || Number(data.playedAt ?? Date.now()),
+        updatedAtMs: toTimestampMs(data.updatedAt) || undefined,
+      });
     },
     (err) => {
       onError?.(err);

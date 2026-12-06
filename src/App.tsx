@@ -443,6 +443,7 @@ export default function App() {
   });
   const clocksMsRef = useRef(clocksMs);
   clocksMsRef.current = clocksMs;
+  const singleplayerSessionIdRef = useRef<string | null>(null);
 
   // Match Analysis
   const [analysisResult, setAnalysisResult] = useState<MatchAnalysisResult | null>(null);
@@ -1551,7 +1552,14 @@ export default function App() {
 
     setSavedMatches(saveMatchToHistory(record));
     if (firebaseUser) {
-      void publishSingleplayerMatch(firebaseUser, record);
+      void publishSingleplayerMatch(firebaseUser, {
+        ...record,
+        id: singleplayerSessionIdRef.current || record.id,
+        isExistingLiveGame: Boolean(singleplayerSessionIdRef.current),
+        currentFen: chessRef.current.fen(),
+        turn: chessRef.current.turn(),
+        lastMoveSan: moves[moves.length - 1]?.san || '',
+      });
     }
 
     if (gameMode === 'stockfish' && gameResult.winner === humanColor) {
