@@ -730,11 +730,13 @@ service cloud.firestore {
     function isValidSingleplayerChessGame(data) {
       return data.keys().hasAll([
           'id', 'uid', 'nickname', 'mode', 'opponentLabel', 'humanColor',
-          'winner', 'movesCount', 'moves', 'startFen', 'playedAt', 'createdAt'
+          'status', 'winner', 'movesCount', 'moves', 'startFen', 'currentFen',
+          'turn', 'lastMoveSan', 'playedAt', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
           'id', 'uid', 'nickname', 'mode', 'opponentLabel', 'humanColor',
-          'winner', 'movesCount', 'moves', 'startFen', 'playedAt', 'createdAt'
+          'status', 'winner', 'movesCount', 'moves', 'startFen', 'currentFen',
+          'turn', 'lastMoveSan', 'playedAt', 'createdAt', 'updatedAt'
         ])
         && isValidMatchId(data.id)
         && isValidUid(data.uid)
@@ -742,13 +744,18 @@ service cloud.firestore {
         && data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 24
         && data.opponentLabel is string && data.opponentLabel.size() >= 1 && data.opponentLabel.size() <= 60
         && data.humanColor in ['w', 'b']
+        && data.status in ['live', 'completed']
         && data.winner in ['', 'w', 'b', 'draw']
         && data.movesCount is int && data.movesCount >= 0 && data.movesCount <= 1000
         && data.moves is list && data.moves.size() <= 500
         && (data.moves.size() == 0 || (data.moves[0] is string && data.moves[0].size() <= 32))
         && data.startFen is string && data.startFen.size() <= 160
+        && data.currentFen is string && data.currentFen.size() <= 160
+        && data.turn in ['w', 'b']
+        && data.lastMoveSan is string && data.lastMoveSan.size() <= 32
         && data.playedAt is string && data.playedAt.size() <= 40
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     match /singleplayerChessGames/{matchId} {
@@ -760,8 +767,22 @@ service cloud.firestore {
         && isValidSingleplayerChessGame(incoming())
         && incoming().id == matchId
         && incoming().uid == request.auth.uid
-        && incoming().createdAt == request.time;
-      allow update: if false;
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedPlayer()
+        && isValidMatchId(matchId)
+        && isValidSingleplayerChessGame(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().get('status', 'completed') != 'completed'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname', 'mode', 'opponentLabel', 'humanColor', 'status', 'winner',
+          'movesCount', 'moves', 'startFen', 'currentFen', 'turn', 'lastMoveSan',
+          'playedAt', 'updatedAt'
+        ]);
       allow delete: if (isAuthorizedPlayer() && isValidMatchId(matchId) && resource.data.uid == request.auth.uid)
         || (isAdmin() && isValidMatchId(matchId));
     }

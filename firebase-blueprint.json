@@ -1124,7 +1124,7 @@
     },
     "SingleplayerChessGame": {
       "title": "SingleplayerChessGame",
-      "description": "Completed Stockfish, Bot, or local 2-player chess game record synced for admin review.",
+      "description": "Live or completed Stockfish, Bot, or local 2-player chess game record synced for admin review.",
       "type": "object",
       "properties": {
         "id": {
@@ -1158,6 +1158,10 @@
           "type": "string",
           "enum": ["w", "b"]
         },
+        "status": {
+          "type": "string",
+          "enum": ["live", "completed"]
+        },
         "winner": {
           "type": "string",
           "enum": ["", "w", "b", "draw"]
@@ -1172,11 +1176,27 @@
           "type": "string",
           "maxLength": 160
         },
+        "currentFen": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "turn": {
+          "type": "string",
+          "enum": ["w", "b"]
+        },
+        "lastMoveSan": {
+          "type": "string",
+          "maxLength": 32
+        },
         "playedAt": {
           "type": "string",
           "maxLength": 40
         },
         "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
           "type": "string",
           "format": "date-time"
         }
@@ -1188,12 +1208,17 @@
         "mode",
         "opponentLabel",
         "humanColor",
+        "status",
         "winner",
         "movesCount",
         "moves",
         "startFen",
+        "currentFen",
+        "turn",
+        "lastMoveSan",
         "playedAt",
-        "createdAt"
+        "createdAt",
+        "updatedAt"
       ]
     }
   },
