@@ -6,14 +6,14 @@ interface EvalBarProps {
   flipped: boolean;
 }
 
-function computeWhiteShare(ev: PositionEval): number {
+export function computeWhiteShare(ev: PositionEval): number {
   if (ev.mate !== null) {
     return ev.mate >= 0 ? 100 : 0;
   }
-  // Smooth sigmoid mapping centipawns [-1000, +1000] to [4%, 96%]
-  const clamped = Math.max(-1200, Math.min(1200, ev.cp));
-  const winProb = 1 / (1 + Math.pow(10, -clamped / 400));
-  return Math.max(4, Math.min(96, winProb * 100));
+  // Calibrated win-probability curve mapping centipawns [-1800, +1800] to [3%, 97%]
+  const clamped = Math.max(-1800, Math.min(1800, ev.cp));
+  const winProb = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+  return Math.max(3, Math.min(97, winProb));
 }
 
 export function formatEvalLabel(ev: PositionEval): string {
@@ -35,8 +35,8 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evaluation, flipped }) => {
   return (
     <div
       className="relative flex w-6 sm:w-7 shrink-0 flex-col overflow-hidden rounded-md border border-stone-300 dark:border-stone-700 bg-stone-800 select-none"
-      aria-label={`Stockfish evaluation: ${label}`}
-      title={`Evaluation: ${label}`}
+      aria-label={`Engine advantage: ${label}`}
+      title={`Advantage: ${label} (${Math.round(whitePct)}% White / ${Math.round(100 - whitePct)}% Black)`}
     >
       {/* When not flipped: Black at top, White at bottom. When flipped: White at top, Black at bottom. */}
       {flipped ? (
@@ -57,6 +57,12 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evaluation, flipped }) => {
         </>
       )}
 
+      {/* Center 50/50 equality tick */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-px h-[1.5px] bg-emerald-500/45"
+      />
+
       {/* Score label pinned at the winning side's end */}
       <span
         className={`pointer-events-none absolute inset-x-0 text-center font-mono text-[9px] sm:text-[10px] font-bold leading-none tabular-nums ${
@@ -65,8 +71,8 @@ export const EvalBar: React.FC<EvalBarProps> = ({ evaluation, flipped }) => {
               ? 'top-1.5 text-stone-900'
               : 'bottom-1.5 text-stone-900'
             : flipped
-            ? 'bottom-1.5 text-stone-100'
-            : 'top-1.5 text-stone-100'
+              ? 'bottom-1.5 text-stone-100'
+              : 'top-1.5 text-stone-100'
         }`}
       >
         {label}

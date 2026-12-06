@@ -23,6 +23,7 @@ export interface CandidateMove {
   uci: string;
   cp: number;
   mate: number | null;
+  pv?: string[];
 }
 
 const PIECE_VAL: Record<PieceSymbol, number> = {
@@ -53,6 +54,17 @@ function secondBestToCpEquivalent(evalObj: PositionEval): number | null {
   return null;
 }
 
+function evalToWinPercent(evalObj: PositionEval, perspective: 'w' | 'b'): number {
+  const sign = perspective === 'w' ? 1 : -1;
+  if (evalObj.mate !== null) {
+    const m = evalObj.mate * sign;
+    if (m === 0) return evalObj.mate >= 0 ? (perspective === 'w' ? 100 : 0) : perspective === 'b' ? 100 : 0;
+    return m > 0 ? Math.max(95, 100 - Math.abs(m) * 0.25) : Math.min(5, Math.abs(m) * 0.25);
+  }
+  const cp = Math.max(-1800, Math.min(1800, evalObj.cp * sign));
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+}
+
 function uciToSan(fen: string, uci: string): string {
   if (!uci || uci.length < 4) return '';
   try {
@@ -70,6 +82,30 @@ function uciToSan(fen: string, uci: string): string {
   } catch {
     return uci;
   }
+}
+
+function pvToSanLine(fen: string, pvUci?: string[], maxMoves = 5): string[] {
+  if (!pvUci || pvUci.length === 0) return [];
+  const result: string[] = [];
+  try {
+    const chess = new Chess(fen);
+    for (const uci of pvUci.slice(0, maxMoves)) {
+      if (!uci || uci.length < 4) break;
+      const from = uci.slice(0, 2) as Square;
+      const to = uci.slice(2, 4) as Square;
+      const promo = uci.slice(4, 5) as PromotionPiece | '';
+      const mv = chess.move({
+        from,
+        to,
+        promotion:
+          promo === 'q' || promo === 'r' || promo === 'b' || promo === 'n' ? promo : undefined,
+      });
+      result.push(mv.san);
+    }
+  } catch {
+    // Stop cleanly if PV truncates or diverges
+  }
+  return result;
 }
 
 /**
@@ -176,12 +212,13 @@ function classifyMove(
   playedLan: string,
   bestLan: string,
   cpLoss: number,
+  winProbLoss: number,
   evalBefore: PositionEval,
   evalAfter: PositionEval,
   moverColor: 'w' | 'b',
   isOpeningBookMove = false
 ): MoveClassification {
-  if (isOpeningBookMove && cpLoss <= 32) {
+  if (isOpeningBookMove && winProbLoss <= 2.4 && cpLoss <= 36) {
     return 'book';
   }
 
@@ -194,15 +231,15 @@ function classifyMove(
   const secondBestGap =
     secondBestMover !== null ? Math.max(0, beforeMover - secondBestMover) : 0;
 
-  const isTopChoice = playedLan === bestLan || cpLoss <= 12;
+  const isTopChoice = playedLan === bestLan || (cpLoss <= 12 && winProbLoss <= 0.8);
 
   // Brilliant (!!): Top move offering a genuine sacrifice in a non-trivial position
   if (
     isTopChoice &&
-    beforeMover < 600 &&
+    beforeMover < 650 &&
     afterMover >= -25 &&
     isTacticalSacrifice(fenBefore, playedLan) &&
-    (secondBestGap >= 40 || afterMover >= beforeMover - 5)
+    (secondBestGap >= 45 || afterMover >= beforeMover - 5)
   ) {
     return 'brilliant';
   }
@@ -211,8 +248,8 @@ function classifyMove(
   if (
     isTopChoice &&
     beforeMover > -500 &&
-    beforeMover < 600 &&
-    secondBestGap >= 115
+    beforeMover < 650 &&
+    secondBestGap >= 110
   ) {
     return 'great';
   }
@@ -227,13 +264,14 @@ function classifyMove(
     !(evalBefore.mate !== null && evalBefore.mate * moverSign < 0);
 
   if (walkedIntoMate) return 'blunder';
-  if (hadMate && !keptMate && cpLoss > 120) return 'blunder';
+  if (hadMate && !keptMate && winProbLoss > 6) return 'blunder';
 
-  if (cpLoss <= 10) return 'best';
-  if (cpLoss <= 25) return 'excellent';
-  if (cpLoss <= 55) return 'good';
-  if (cpLoss <= 120) return 'inaccuracy';
-  if (cpLoss <= 260) return 'mistake';
+  // Hybrid win-probability + centipawn classification (avoids false blunders in +8/+10 winning endgames)
+  if (winProbLoss <= 0.7 && cpLoss <= 12) return 'best';
+  if (winProbLoss <= 2.2 && cpLoss <= 35) return 'excellent';
+  if (winProbLoss <= 5.2 && cpLoss <= 75) return 'good';
+  if (winProbLoss <= 10.5) return 'inaccuracy';
+  if (winProbLoss <= 21.0) return 'mistake';
   return 'blunder';
 }
 
@@ -262,14 +300,25 @@ function computeSideSummary(analyses: MoveAnalysis[]): SideAccuracySummary {
   }
 
   let totalCpl = 0;
+  let totalMoveAcc = 0;
   for (const item of analyses) {
     counts[item.classification] += 1;
     totalCpl += Math.min(item.cpLoss, 500);
+    const wpBefore = evalToWinPercent(item.evalBefore, item.color);
+    const wpAfter = evalToWinPercent(item.evalAfter, item.color);
+    const wpLoss = Math.max(0, wpBefore - wpAfter);
+    const moveAcc = Math.min(
+      100,
+      Math.max(0, 103.1668 * Math.exp(-0.04354 * wpLoss) - 3.1669)
+    );
+    totalMoveAcc += moveAcc;
   }
 
   const acpl = Math.round(totalCpl / analyses.length);
-  const rawAcc = 103.1668 * Math.exp(-0.04354 * Math.min(acpl, 300)) - 3.1669;
-  const accuracy = Math.max(0, Math.min(100, Math.round(rawAcc * 10) / 10));
+  const accuracy = Math.max(
+    0,
+    Math.min(100, Math.round((totalMoveAcc / analyses.length) * 10) / 10)
+  );
 
   const eloInfo = calculateEstimatedElo(
     accuracy,
@@ -405,7 +454,14 @@ class StockfishEngineService {
             const mateMatch = line.match(/\bscore mate (-?\d+)/);
             const cpMatch = line.match(/\bscore cp (-?\d+)/);
             const mpvMatch = line.match(/\bmultipv (\d+)/);
-            const pvMatch = line.match(/\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/);
+            const pvLineMatch = line.match(/\bpv\s+(.+)$/);
+            const pvMoves = pvLineMatch
+              ? pvLineMatch[1]
+                  .trim()
+                  .split(/\s+/)
+                  .filter((tok) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(tok))
+                  .slice(0, 6)
+              : [];
 
             const cpVal = cpMatch ? parseInt(cpMatch[1], 10) : 0;
             const mateVal = mateMatch ? parseInt(mateMatch[1], 10) : null;
@@ -414,11 +470,12 @@ class StockfishEngineService {
             if (mpvIdx === 1) {
               this.lastInfoScore = { cp: cpVal, mate: mateVal };
             }
-            if (pvMatch) {
+            if (pvMoves.length > 0) {
               this.multiPvMap.set(mpvIdx, {
-                uci: pvMatch[1],
+                uci: pvMoves[0],
                 cp: cpVal,
                 mate: mateVal,
+                pv: pvMoves,
               });
             }
             return;
@@ -658,23 +715,26 @@ class StockfishEngineService {
   public async evaluatePosition(
     lanHistory: string[],
     sideToMove: 'w' | 'b',
-    movetime = 120,
+    movetime = 140,
     signal?: AbortSignal,
-    startFen?: string
+    startFen?: string,
+    depth = 13
   ): Promise<PositionEval> {
     const res = await this.runSearch(
       lanHistory,
-      { skillLevel: 20, depth: 12, movetime, multiPv: 2, startFen },
+      { skillLevel: 20, depth, movetime, multiPv: 2, startFen },
       signal
     );
 
     const sign = sideToMove === 'w' ? 1 : -1;
+    const top = res.candidates[0];
     const second = res.candidates[1];
 
     return {
       cp: res.cp * sign,
       mate: res.mate !== null ? res.mate * sign : null,
       bestMove: res.bestMove,
+      pvUci: top?.pv && top.pv.length > 0 ? top.pv : [res.bestMove],
       secondBestCp: second ? second.cp * sign : null,
       secondBestMate: second && second.mate !== null ? second.mate * sign : null,
     };
@@ -710,7 +770,7 @@ class StockfishEngineService {
         });
       } else {
         try {
-          const ev = await this.evaluatePosition(lanSlice, sideToMove, 115, signal, startFen);
+          const ev = await this.evaluatePosition(lanSlice, sideToMove, 150, signal, startFen, 14);
           evals.push(ev);
         } catch (err) {
           if (signal?.aborted) throw err;
@@ -733,6 +793,10 @@ class StockfishEngineService {
       const afterMover = scoreToCpEquivalent(evalAfter) * moverSign;
       const cpLoss = Math.max(0, Math.round(beforeMover - afterMover));
 
+      const wpBefore = evalToWinPercent(evalBefore, m.color);
+      const wpAfter = evalToWinPercent(evalAfter, m.color);
+      const winProbLoss = Math.max(0, wpBefore - wpAfter);
+
       const isBook = startFen === INITIAL_FEN && i < bookPlies;
 
       const classification = classifyMove(
@@ -740,6 +804,7 @@ class StockfishEngineService {
         m.lan,
         evalBefore.bestMove,
         cpLoss,
+        winProbLoss,
         evalBefore,
         evalAfter,
         m.color,
@@ -747,6 +812,7 @@ class StockfishEngineService {
       );
 
       const bestSan = uciToSan(fenBefore, evalBefore.bestMove);
+      const pvSan = pvToSanLine(fenBefore, evalBefore.pvUci, 5);
       const expl = explainMove(
         fenBefore,
         m.lan,
@@ -755,7 +821,9 @@ class StockfishEngineService {
         evalBefore,
         evalAfter,
         classification,
-        m.color
+        m.color,
+        evalAfter.bestMove,
+        pvSan
       );
 
       moveAnalyses.push({
@@ -766,6 +834,7 @@ class StockfishEngineService {
         playedLan: m.lan,
         bestLan: evalBefore.bestMove,
         bestSan,
+        pvSan,
         evalBefore,
         evalAfter,
         cpLoss,

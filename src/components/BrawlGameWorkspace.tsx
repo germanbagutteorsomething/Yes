@@ -266,16 +266,53 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
     [onStatsChange]
   );
 
-  const setTouchDirection = (
+  const activeTouchPointersRef = useRef<
+    Map<number, 'left' | 'right' | 'up' | 'down' | 'shieldHeld'>
+  >(new Map());
+
+  const syncHeldTouchDirections = useCallback(() => {
+    const held = new Set(activeTouchPointersRef.current.values());
+    touchInputRef.current.left = held.has('left');
+    touchInputRef.current.right = held.has('right');
+    touchInputRef.current.up = held.has('up');
+    touchInputRef.current.down = held.has('down');
+    touchInputRef.current.shieldHeld = held.has('shieldHeld');
+  }, []);
+
+  const handleTouchHoldStart = (
+    e: React.PointerEvent<HTMLButtonElement>,
     key: 'left' | 'right' | 'up' | 'down' | 'shieldHeld',
-    pressed: boolean
+    alsoQueue?: 'jumpQueued' | 'dodgeQueued'
   ) => {
-    touchInputRef.current[key] = pressed;
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture is unsupported
+    }
+    activeTouchPointersRef.current.set(e.pointerId, key);
+    syncHeldTouchDirections();
+    if (alsoQueue) {
+      touchInputRef.current[alsoQueue] = true;
+    }
+  };
+
+  const handleTouchHoldEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    activeTouchPointersRef.current.delete(e.pointerId);
+    syncHeldTouchDirections();
   };
 
   const triggerTouchAction = (
-    key: 'jumpQueued' | 'attackQueued' | 'smashQueued' | 'specialQueued' | 'dodgeQueued'
+    key: 'jumpQueued' | 'attackQueued' | 'smashQueued' | 'specialQueued' | 'dodgeQueued',
+    e?: React.PointerEvent<HTMLButtonElement>
   ) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     touchInputRef.current[key] = true;
   };
 
@@ -515,7 +552,7 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                               y={p.y}
                               width={p.width}
                               height={p.passThrough ? 14 : 38}
-                              rx={4}
+                              rx={0}
                               fill={p.passThrough ? stage.deckTrimColor : stage.deckColor}
                               stroke={stage.deckTrimColor}
                               strokeWidth={p.passThrough ? 0 : 4}
@@ -856,8 +893,12 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* 16:9 Arena Canvas Container */}
-          <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-950 shadow-sm">
+          {/* 16:9 Pixel Arena Canvas Container with Overlaid Mobile Controls */}
+          <div
+            className={`relative aspect-video w-full overflow-hidden rounded-lg border-2 border-stone-800 dark:border-stone-700 bg-stone-950 shadow-sm select-none touch-none ${
+              isFullscreen ? 'max-h-[calc(100dvh-128px)] mx-auto max-w-[calc((100dvh-128px)*16/9)]' : ''
+            }`}
+          >
             <BrawlCanvasArena
               config={activeConfig}
               matchSeed={matchSeed}
@@ -867,6 +908,113 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
               onHudUpdate={handleHudUpdate}
               onMatchFinish={handleMatchFinish}
             />
+
+            {/* On-Game Translucent Pixel Touch Controls (Normal & Fullscreen) */}
+            {showTouchControls && phase === 'playing' && !paused && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 p-1.5 sm:p-3 text-white select-none touch-none">
+                {/* Bottom-Left Pixel D-Pad */}
+                <div className="pointer-events-auto grid grid-cols-3 gap-1 w-[124px] sm:w-[144px] touch-none select-none">
+                  <div />
+                  <button
+                    type="button"
+                    onPointerDown={(e) => handleTouchHoldStart(e, 'up', 'jumpQueued')}
+                    onPointerUp={handleTouchHoldEnd}
+                    onPointerCancel={handleTouchHoldEnd}
+                    onLostPointerCapture={handleTouchHoldEnd}
+                    className="h-10 sm:h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Aim Up or Jump"
+                  >
+                    ▲
+                  </button>
+                  <div />
+                  <button
+                    type="button"
+                    onPointerDown={(e) => handleTouchHoldStart(e, 'left')}
+                    onPointerUp={handleTouchHoldEnd}
+                    onPointerCancel={handleTouchHoldEnd}
+                    onLostPointerCapture={handleTouchHoldEnd}
+                    className="h-10 sm:h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Move Left"
+                  >
+                    ◀
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => handleTouchHoldStart(e, 'down')}
+                    onPointerUp={handleTouchHoldEnd}
+                    onPointerCancel={handleTouchHoldEnd}
+                    onLostPointerCapture={handleTouchHoldEnd}
+                    className="h-10 sm:h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Crouch or Drop Platform"
+                  >
+                    ▼
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => handleTouchHoldStart(e, 'right')}
+                    onPointerUp={handleTouchHoldEnd}
+                    onPointerCancel={handleTouchHoldEnd}
+                    onLostPointerCapture={handleTouchHoldEnd}
+                    className="h-10 sm:h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Move Right"
+                  >
+                    ▶
+                  </button>
+                </div>
+
+                {/* Bottom-Right Pixel Combat Buttons */}
+                <div className="pointer-events-auto grid grid-cols-3 gap-1 sm:gap-1.5 font-mono touch-none select-none">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => triggerTouchAction('smashQueued', e)}
+                    className="h-10 sm:h-11 min-w-[46px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-amber-400/70 bg-amber-600/70 active:bg-amber-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Smash Attack"
+                  >
+                    <Flame className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>SMH</span>
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => triggerTouchAction('jumpQueued', e)}
+                    className="h-10 sm:h-11 min-w-[46px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-stone-400/60 bg-stone-800/70 active:bg-stone-600 text-[10px] sm:text-xs font-bold flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Jump"
+                  >
+                    JMP
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => handleTouchHoldStart(e, 'shieldHeld', 'dodgeQueued')}
+                    onPointerUp={handleTouchHoldEnd}
+                    onPointerCancel={handleTouchHoldEnd}
+                    onLostPointerCapture={handleTouchHoldEnd}
+                    className="h-10 sm:h-11 min-w-[46px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-sky-400/70 bg-sky-700/70 active:bg-sky-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Shield or Air Dodge"
+                  >
+                    <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>SHD</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onPointerDown={(e) => triggerTouchAction('specialQueued', e)}
+                    className="h-10 sm:h-11 min-w-[46px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-violet-400/70 bg-violet-600/75 active:bg-violet-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Special Move"
+                  >
+                    <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    <span>SPC</span>
+                  </button>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => triggerTouchAction('attackQueued', e)}
+                    className="col-span-2 h-10 sm:h-11 px-2 rounded-[2px] border-2 border-emerald-400/75 bg-emerald-600/75 active:bg-emerald-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                    aria-label="Light Attack"
+                  >
+                    <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>ATTACK</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Pause Overlay */}
             {paused && phase === 'playing' && (
@@ -1044,139 +1192,6 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
               );
             })}
           </div>
-
-          {/* Responsive Touch Controls (Mobile / iPad / Tablet) */}
-          {showTouchControls && phase === 'playing' && (
-            <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-900/95 p-3 sm:p-4 text-white select-none touch-none">
-              <div className="flex items-center justify-between gap-4">
-                {/* Left Directional Pad */}
-                <div className="grid grid-cols-3 gap-1.5 w-40">
-                  <div />
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      setTouchDirection('up', true);
-                      triggerTouchAction('jumpQueued');
-                    }}
-                    onPointerUp={() => setTouchDirection('up', false)}
-                    onPointerCancel={() => setTouchDirection('up', false)}
-                    onPointerLeave={() => setTouchDirection('up', false)}
-                    className="h-12 rounded-xl bg-stone-800 active:bg-emerald-600 font-bold text-sm flex items-center justify-center border border-stone-700"
-                    aria-label="Aim Up or Jump"
-                  >
-                    ↑
-                  </button>
-                  <div />
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      setTouchDirection('left', true);
-                    }}
-                    onPointerUp={() => setTouchDirection('left', false)}
-                    onPointerCancel={() => setTouchDirection('left', false)}
-                    onPointerLeave={() => setTouchDirection('left', false)}
-                    className="h-12 rounded-xl bg-stone-800 active:bg-emerald-600 font-bold text-sm flex items-center justify-center border border-stone-700"
-                    aria-label="Move Left"
-                  >
-                    ←
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      setTouchDirection('down', true);
-                    }}
-                    onPointerUp={() => setTouchDirection('down', false)}
-                    onPointerCancel={() => setTouchDirection('down', false)}
-                    onPointerLeave={() => setTouchDirection('down', false)}
-                    className="h-12 rounded-xl bg-stone-800 active:bg-emerald-600 font-bold text-sm flex items-center justify-center border border-stone-700"
-                    aria-label="Crouch or Drop Platform"
-                  >
-                    ↓
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      setTouchDirection('right', true);
-                    }}
-                    onPointerUp={() => setTouchDirection('right', false)}
-                    onPointerCancel={() => setTouchDirection('right', false)}
-                    onPointerLeave={() => setTouchDirection('right', false)}
-                    className="h-12 rounded-xl bg-stone-800 active:bg-emerald-600 font-bold text-sm flex items-center justify-center border border-stone-700"
-                    aria-label="Move Right"
-                  >
-                    →
-                  </button>
-                </div>
-
-                {/* Right Combat Cluster */}
-                <div className="grid grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      triggerTouchAction('smashQueued');
-                    }}
-                    className="h-12 min-w-[54px] px-2 rounded-xl bg-amber-600 active:bg-amber-500 text-xs font-bold flex items-center justify-center gap-1"
-                  >
-                    <Flame className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>SMASH</span>
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      triggerTouchAction('jumpQueued');
-                    }}
-                    className="h-12 min-w-[54px] px-2 rounded-xl bg-stone-700 active:bg-stone-600 text-xs font-bold flex items-center justify-center"
-                  >
-                    JUMP
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      setTouchDirection('shieldHeld', true);
-                      triggerTouchAction('dodgeQueued');
-                    }}
-                    onPointerUp={() => setTouchDirection('shieldHeld', false)}
-                    onPointerCancel={() => setTouchDirection('shieldHeld', false)}
-                    onPointerLeave={() => setTouchDirection('shieldHeld', false)}
-                    className="h-12 min-w-[54px] px-2 rounded-xl bg-sky-700 active:bg-sky-600 text-xs font-bold flex items-center justify-center gap-1"
-                  >
-                    <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>SHD</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      triggerTouchAction('specialQueued');
-                    }}
-                    className="h-12 min-w-[54px] px-2 rounded-xl bg-violet-600 active:bg-violet-500 text-xs font-bold flex items-center justify-center gap-1"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>SPEC</span>
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      triggerTouchAction('attackQueued');
-                    }}
-                    className="col-span-2 h-12 rounded-xl bg-emerald-600 active:bg-emerald-500 text-xs font-bold flex items-center justify-center gap-1"
-                  >
-                    <Zap className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>ATTACK</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* Unused icon import safeguard check: Crown / Users used? Let's keep imports tidy if needed */}
           <span className="sr-only">

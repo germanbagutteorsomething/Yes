@@ -6,13 +6,17 @@ import {
   ArrowUpDown,
   BarChart3,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   CircleDot,
   Compass,
   Crosshair,
   Crown,
+  Eraser,
   Flag,
   Gamepad2,
   Gauge,
+  GitBranch,
   Handshake,
   Lightbulb,
   Loader2,
@@ -22,6 +26,8 @@ import {
   Minimize2,
   Moon,
   Mountain,
+  Move,
+  PenTool,
   Puzzle,
   RefreshCw,
   RotateCcw,
@@ -44,7 +50,7 @@ import { ChessStartScreen, type SetupOpponentChoice } from './components/ChessSt
 import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
 import { DriftGameWorkspace } from './components/DriftGameWorkspace';
 import { EndgamesWorkspace } from './components/EndgamesWorkspace';
-import { EvalBar } from './components/EvalBar';
+import { EvalBar, formatEvalLabel } from './components/EvalBar';
 import { GamesHub } from './components/GamesHub';
 import { HeistGameWorkspace } from './components/HeistGameWorkspace';
 import { MatchAnalysisPanel } from './components/MatchAnalysisPanel';
@@ -110,6 +116,7 @@ import {
   STOCKFISH_LEVELS,
   TIME_CONTROLS,
   type AppView,
+  type BoardAnnotationColor,
   type BoardArrow,
   type BoardHighlight,
   type BoardTheme,
@@ -125,6 +132,7 @@ import {
   type PendingPromotion,
   type PieceSet,
   type PlayerColor,
+  type PositionEval,
   type Premove,
   type PromotionPiece,
   type SavedMatch,
@@ -445,7 +453,7 @@ export default function App() {
   clocksMsRef.current = clocksMs;
   const singleplayerSessionIdRef = useRef<string | null>(null);
 
-  // Match Analysis
+  // Match Analysis & Live Advantage Bar
   const [analysisResult, setAnalysisResult] = useState<MatchAnalysisResult | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [analysisProgress, setAnalysisProgress] = useState<{
@@ -453,6 +461,18 @@ export default function App() {
     total: number;
   }>({ completed: 0, total: 0 });
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [showEvalBar, setShowEvalBar] = useState<boolean>(true);
+  const [liveEval, setLiveEval] = useState<PositionEval | null>(null);
+  const liveEvalCacheRef = useRef<Map<string, PositionEval>>(new Map());
+
+  // Mobile Board Tools & Interactive Planning Mode
+  const [boardToolMode, setBoardToolMode] = useState<'move' | 'arrow'>('move');
+  const [annotationColor, setAnnotationColor] = useState<BoardAnnotationColor>('emerald');
+  const [isPlanningMode, setIsPlanningMode] = useState<boolean>(false);
+  const [planningAnchorFen, setPlanningAnchorFen] = useState<string>(INITIAL_FEN);
+  const [planningAnchorLabel, setPlanningAnchorLabel] = useState<string>('Live Position');
+  const [planningMoves, setPlanningMoves] = useState<MoveRecord[]>([]);
+  const [planningIndex, setPlanningIndex] = useState<number>(-1);
 
   // Opening Coach Explorer
   const [activeCoachLineId, setActiveCoachLineId] = useState<string | null>(null);
@@ -1757,6 +1777,11 @@ export default function App() {
       setPremove(null);
       setArrows([]);
       setHighlights([]);
+      setIsPlanningMode(false);
+      setPlanningMoves([]);
+      setPlanningIndex(-1);
+      setBoardToolMode('move');
+      setLiveEval(null);
       setHintArrow(null);
       setHintDrop(null);
       setIsFetchingHint(false);
@@ -2250,8 +2275,95 @@ export default function App() {
     ]
   );
 
+  const planningCurrentFen = useMemo(() => {
+    if (!isPlanningMode) return fen;
+    if (planningIndex < 0) return planningAnchorFen;
+    return planningMoves[planningIndex]?.fen ?? planningAnchorFen;
+  }, [fen, isPlanningMode, planningAnchorFen, planningIndex, planningMoves]);
+
+  const executePlanningMove = useCallback(
+    (from: Square, to: Square, promotion?: PromotionPiece) => {
+      const planChess = new Chess();
+      try {
+        planChess.load(planningCurrentFen, { skipValidation: true });
+      } catch {
+        playChessSound('illegal', soundEnabled);
+        return;
+      }
+
+      const matching = isVariantMoveLegal(planChess, from, to, variant);
+      const targetMove = promotion
+        ? matching.find((m) => m.promotion === promotion) ?? matching[0]
+        : matching[0];
+      if (!targetMove) {
+        playChessSound('illegal', soundEnabled);
+        return;
+      }
+
+      let executed: ReturnType<Chess['move']>;
+      try {
+        executed = planChess.move({
+          from,
+          to,
+          promotion: targetMove.promotion ? (promotion ?? 'q') : undefined,
+        });
+      } catch {
+        playChessSound('illegal', soundEnabled);
+        return;
+      }
+
+      const nextBranch = planningMoves.slice(0, planningIndex + 1);
+      const nextRec: MoveRecord = {
+        ply: nextBranch.length + 1,
+        san: executed.san,
+        lan: executed.lan,
+        from: executed.from,
+        to: executed.to,
+        fen: planChess.fen(),
+        color: executed.color,
+        isCheck: safeIsCheck(planChess),
+        isCheckmate: planChess.isCheckmate(),
+        isCapture: executed.isCapture(),
+        isCastle: executed.isKingsideCastle() || executed.isQueensideCastle(),
+        isPromotion: executed.isPromotion(),
+      };
+      const updated = [...nextBranch, nextRec];
+      setPlanningMoves(updated);
+      setPlanningIndex(updated.length - 1);
+
+      if (nextRec.isCheck) playChessSound('check', soundEnabled);
+      else if (nextRec.isPromotion) playChessSound('promote', soundEnabled);
+      else if (nextRec.isCastle) playChessSound('castle', soundEnabled);
+      else if (nextRec.isCapture) playChessSound('capture', soundEnabled);
+      else playChessSound('move', soundEnabled);
+    },
+    [planningCurrentFen, planningIndex, planningMoves, soundEnabled, variant]
+  );
+
   const handleAttemptMove = useCallback(
     (from: Square, to: Square) => {
+      if (isPlanningMode) {
+        const planChess = new Chess();
+        try {
+          planChess.load(planningCurrentFen, { skipValidation: true });
+        } catch {
+          playChessSound('illegal', soundEnabled);
+          return;
+        }
+        const matchingMoves = isVariantMoveLegal(planChess, from, to, variant);
+        if (matchingMoves.length === 0) {
+          playChessSound('illegal', soundEnabled);
+          return;
+        }
+        const needsPromotion = matchingMoves.some((m) => Boolean(m.promotion));
+        if (needsPromotion) {
+          setPendingPromotion({ from, to, color: planChess.turn() });
+          return;
+        }
+        executePlanningMove(from, to);
+        return;
+      }
+
       if (gameResult || viewIndex !== null || isAnalyzing) return;
       if (gameMode === 'stockfish' && turn !== humanColor) return;
 
@@ -2273,10 +2385,13 @@ export default function App() {
     },
     [
       executeMove,
+      executePlanningMove,
       gameMode,
       gameResult,
       humanColor,
       isAnalyzing,
+      isPlanningMode,
+      planningCurrentFen,
       soundEnabled,
       turn,
       variant,
@@ -2289,9 +2404,13 @@ export default function App() {
       if (!pendingPromotion) return;
       const { from, to } = pendingPromotion;
       setPendingPromotion(null);
+      if (isPlanningMode) {
+        executePlanningMove(from, to, piece);
+        return;
+      }
       executeMove(from, to, piece);
     },
-    [executeMove, pendingPromotion]
+    [executeMove, executePlanningMove, isPlanningMode, pendingPromotion]
   );
 
   const handleCancelPromotion = useCallback(() => {
@@ -2301,6 +2420,7 @@ export default function App() {
   // Trigger Stockfish engine or selected Bot automatically when it is the AI's turn
   useEffect(() => {
     if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
+    if (isPlanningMode) return;
     if (gameMode !== 'stockfish') return;
     if (gameResult) return;
     if (isAnalyzing) return;
@@ -2404,6 +2524,7 @@ export default function App() {
     gameResult,
     isAnalyzing,
     isCoachDeviated,
+    isPlanningMode,
     turn,
     humanColor,
     moves,
@@ -2418,17 +2539,18 @@ export default function App() {
     activeGame === 'chess' &&
     activeView === 'play' &&
     chessPlayPhase === 'playing' &&
-    viewIndex === null &&
-    !gameResult &&
     !isAnalyzing &&
-    (gameMode === 'two-player' ||
-      (turn === humanColor &&
-        (gameMode !== 'online' ||
-          (activeOnlineGame?.status === 'active' && !isOnlineMoveSubmitting))));
+    (isPlanningMode ||
+      (viewIndex === null &&
+        !gameResult &&
+        (gameMode === 'two-player' ||
+          (turn === humanColor &&
+            (gameMode !== 'online' ||
+              (activeOnlineGame?.status === 'active' && !isOnlineMoveSubmitting))))));
 
   // Execute queued premove as soon as human's turn returns
   useEffect(() => {
-    if (!canInteractWithBoard || !premove) return;
+    if (!canInteractWithBoard || !premove || isPlanningMode) return;
     const queued = premove;
     setPremove(null);
 
@@ -2799,6 +2921,10 @@ export default function App() {
       setPremove(null);
       setArrows([]);
       setHighlights([]);
+      setIsPlanningMode(false);
+      setPlanningMoves([]);
+      setPlanningIndex(-1);
+      setBoardToolMode('move');
       setHintArrow(null);
       setHintDrop(null);
       setAnalysisResult(null);
@@ -2911,6 +3037,11 @@ export default function App() {
       setPremove(null);
       setArrows([]);
       setHighlights([]);
+      setIsPlanningMode(false);
+      setPlanningMoves([]);
+      setPlanningIndex(-1);
+      setBoardToolMode('move');
+      setLiveEval(null);
       setHintArrow(null);
       setHintDrop(null);
       setIsFetchingHint(false);
@@ -2980,6 +3111,11 @@ export default function App() {
         setPremove(null);
         setArrows([]);
         setHighlights([]);
+        setIsPlanningMode(false);
+        setPlanningMoves([]);
+        setPlanningIndex(-1);
+        setBoardToolMode('move');
+        setLiveEval(null);
         setHintArrow(null);
         setHintsUsed(0);
         setAnalysisResult(null);
@@ -3057,6 +3193,11 @@ export default function App() {
         setPremove(null);
         setArrows([]);
         setHighlights([]);
+        setIsPlanningMode(false);
+        setPlanningMoves([]);
+        setPlanningIndex(-1);
+        setBoardToolMode('move');
+        setLiveEval(null);
         setHintArrow(null);
         setHintsUsed(0);
         setAnalysisResult(null);
@@ -3101,6 +3242,11 @@ export default function App() {
       }
 
       if (e.key === 'ArrowLeft') {
+        if (isPlanningMode) {
+          e.preventDefault();
+          setPlanningIndex((idx) => Math.max(-1, idx - 1));
+          return;
+        }
         if (moves.length === 0) return;
         e.preventDefault();
         const nextIdx =
@@ -3111,6 +3257,11 @@ export default function App() {
             : Math.max(-1, viewIndex - 1);
         handleSelectHistoryPly(nextIdx);
       } else if (e.key === 'ArrowRight') {
+        if (isPlanningMode) {
+          e.preventDefault();
+          setPlanningIndex((idx) => Math.min(planningMoves.length - 1, idx + 1));
+          return;
+        }
         if (viewIndex === null) return;
         e.preventDefault();
         const nextIdx = viewIndex + 1 >= moves.length - 1 ? null : viewIndex + 1;
@@ -3121,9 +3272,18 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeGame, activeView, handleSelectHistoryPly, moves.length, pendingPromotion, viewIndex]);
+  }, [
+    activeGame,
+    activeView,
+    handleSelectHistoryPly,
+    isPlanningMode,
+    moves.length,
+    pendingPromotion,
+    planningMoves.length,
+    viewIndex,
+  ]);
 
-  // Displayed board state (live or historical)
+  // Displayed board state (live, historical, or planning line)
   const isReviewingHistory = viewIndex !== null;
   const displayFen = useMemo(() => {
     if (viewIndex === null) return fen;
@@ -3131,7 +3291,20 @@ export default function App() {
     return moves[viewIndex]?.fen ?? fen;
   }, [fen, moves, startFen, viewIndex]);
 
+  const effectiveDisplayFen = isPlanningMode ? planningCurrentFen : displayFen;
+  const effectiveTurn: PlayerColor = useMemo(() => {
+    if (!isPlanningMode) return turn;
+    return planningCurrentFen.split(' ')[1] === 'b' ? 'b' : 'w';
+  }, [isPlanningMode, planningCurrentFen, turn]);
+
   const displayLastMove = useMemo(() => {
+    if (isPlanningMode) {
+      if (planningIndex >= 0) {
+        const pm = planningMoves[planningIndex];
+        return pm ? { from: pm.from, to: pm.to, isCapture: pm.isCapture } : null;
+      }
+      return null;
+    }
     if (viewIndex === null) {
       const last = moves[moves.length - 1];
       return last
@@ -3141,17 +3314,81 @@ export default function App() {
     if (viewIndex < 0) return null;
     const item = moves[viewIndex];
     return item ? { from: item.from, to: item.to, isCapture: item.isCapture } : null;
-  }, [moves, viewIndex]);
+  }, [isPlanningMode, moves, planningIndex, planningMoves, viewIndex]);
 
   const checkedKingSquare = useMemo(
-    () => findCheckedKingSquare(displayFen),
-    [displayFen]
+    () => findCheckedKingSquare(effectiveDisplayFen),
+    [effectiveDisplayFen]
   );
 
   const materialStats = useMemo(
-    () => computeMaterialAndCaptures(displayFen, startFen),
-    [displayFen, startFen]
+    () => computeMaterialAndCaptures(effectiveDisplayFen, startFen),
+    [effectiveDisplayFen, startFen]
   );
+
+  const enterPlanningMode = useCallback(
+    (overridePlyIndex?: number) => {
+      let anchorFen = displayFen;
+      let label = 'Live Position';
+
+      if (overridePlyIndex !== undefined) {
+        setViewIndex(overridePlyIndex);
+        if (overridePlyIndex < 0) {
+          anchorFen = startFen;
+          label = 'Start Position';
+        } else {
+          const mv = moves[overridePlyIndex];
+          anchorFen = mv?.fen ?? startFen;
+          label = mv
+            ? `After ${Math.ceil((overridePlyIndex + 1) / 2)}${mv.color === 'w' ? '.' : '...'} ${mv.san}`
+            : 'Start Position';
+        }
+      } else if (viewIndex === -1) {
+        anchorFen = startFen;
+        label = 'Start Position';
+      } else if (viewIndex !== null) {
+        const mv = moves[viewIndex];
+        anchorFen = mv?.fen ?? displayFen;
+        label = mv
+          ? `After ${Math.ceil((viewIndex + 1) / 2)}${mv.color === 'w' ? '.' : '...'} ${mv.san}`
+          : 'History';
+      } else if (moves.length === 0) {
+        label = 'Start Position';
+      } else {
+        const last = moves[moves.length - 1];
+        label = `After ${Math.ceil(moves.length / 2)}${last.color === 'w' ? '.' : '...'} ${last.san}`;
+      }
+
+      setPendingPromotion(null);
+      setSelectedDropPiece(null);
+      setPremove(null);
+      setHintArrow(null);
+      setHintDrop(null);
+      setPlanningAnchorFen(anchorFen);
+      setPlanningAnchorLabel(label);
+      setPlanningMoves([]);
+      setPlanningIndex(-1);
+      setBoardToolMode('move');
+      setIsPlanningMode(true);
+      playChessSound('select', soundEnabled);
+    },
+    [displayFen, moves, soundEnabled, startFen, viewIndex]
+  );
+
+  const exitPlanningMode = useCallback(() => {
+    setIsPlanningMode(false);
+    setPlanningMoves([]);
+    setPlanningIndex(-1);
+    setPendingPromotion(null);
+    playChessSound('select', soundEnabled);
+  }, [soundEnabled]);
+
+  const resetPlanningLine = useCallback(() => {
+    setPlanningMoves([]);
+    setPlanningIndex(-1);
+    setPendingPromotion(null);
+    playChessSound('select', soundEnabled);
+  }, [soundEnabled]);
 
   const canUndo =
     gameMode !== 'online' &&
@@ -3209,7 +3446,16 @@ export default function App() {
     return new Set<Square>(getCrazyhouseLegalDropSquares(temp, turn, selectedDropPiece));
   }, [canInteractWithBoard, crazyhouseState, displayFen, selectedDropPiece, turn, variant]);
 
-  const currentDisplayedEval = useMemo(() => {
+  const canShowEvalBar =
+    activeGame === 'chess' &&
+    activeView === 'play' &&
+    chessPlayPhase === 'playing' &&
+    variant !== 'crazyhouse' &&
+    variant !== 'bomb' &&
+    variant !== 'fog-of-war' &&
+    !(gameMode === 'online' && !gameResult);
+
+  const analysisDisplayedEval = useMemo(() => {
     if (!analysisResult) return null;
     if (viewIndex === -1) return analysisResult.startEval;
     const idx = viewIndex === null ? moves.length - 1 : viewIndex;
@@ -3217,18 +3463,90 @@ export default function App() {
     return analysisResult.moves[idx]?.evalAfter ?? analysisResult.startEval;
   }, [analysisResult, moves.length, viewIndex]);
 
+  // Live background Stockfish evaluation for the Advantage Bar (solo, planning, and review)
+  useEffect(() => {
+    if (!canShowEvalBar || !showEvalBar) return;
+    if (!isPlanningMode && analysisDisplayedEval) return;
+    if (isAnalyzing || isEngineThinking || isFetchingHint) return;
+
+    const cached = liveEvalCacheRef.current.get(effectiveDisplayFen);
+    if (cached) {
+      setLiveEval(cached);
+      return;
+    }
+
+    try {
+      const checkBoard = new Chess();
+      checkBoard.load(effectiveDisplayFen, { skipValidation: true });
+      if (checkBoard.isCheckmate()) {
+        const winnerSign = checkBoard.turn() === 'w' ? -1 : 1;
+        const mateEv: PositionEval = { cp: winnerSign * 10000, mate: 0, bestMove: '' };
+        liveEvalCacheRef.current.set(effectiveDisplayFen, mateEv);
+        setLiveEval(mateEv);
+        return;
+      }
+      if (checkBoard.isStalemate() || checkBoard.isInsufficientMaterial()) {
+        const drawEv: PositionEval = { cp: 0, mate: null, bestMove: '' };
+        liveEvalCacheRef.current.set(effectiveDisplayFen, drawEv);
+        setLiveEval(drawEv);
+        return;
+      }
+    } catch {
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      stockfishService
+        .evaluatePosition([], effectiveTurn, 130, controller.signal, effectiveDisplayFen, 12)
+        .then((ev) => {
+          if (controller.signal.aborted) return;
+          if (liveEvalCacheRef.current.size > 150) {
+            liveEvalCacheRef.current.clear();
+          }
+          liveEvalCacheRef.current.set(effectiveDisplayFen, ev);
+          setLiveEval(ev);
+        })
+        .catch(() => {
+          // Ignore cancelled background searches when higher-priority AI moves run
+        });
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    analysisDisplayedEval,
+    canShowEvalBar,
+    effectiveDisplayFen,
+    effectiveTurn,
+    isAnalyzing,
+    isEngineThinking,
+    isFetchingHint,
+    isPlanningMode,
+    showEvalBar,
+  ]);
+
+  const currentDisplayedEval: PositionEval | null = useMemo(() => {
+    if (!canShowEvalBar || !showEvalBar) return null;
+    if (isPlanningMode) return liveEval;
+    return analysisDisplayedEval ?? liveEval;
+  }, [analysisDisplayedEval, canShowEvalBar, isPlanningMode, liveEval, showEvalBar]);
+
   const bestMoveArrow = useMemo(() => {
-    if (!currentDisplayedEval?.bestMove || currentDisplayedEval.bestMove.length < 4) {
+    if (isPlanningMode || !analysisDisplayedEval?.bestMove || analysisDisplayedEval.bestMove.length < 4) {
       return null;
     }
     return {
-      from: currentDisplayedEval.bestMove.slice(0, 2),
-      to: currentDisplayedEval.bestMove.slice(2, 4),
+      from: analysisDisplayedEval.bestMove.slice(0, 2),
+      to: analysisDisplayedEval.bestMove.slice(2, 4),
     };
-  }, [currentDisplayedEval]);
+  }, [analysisDisplayedEval, isPlanningMode]);
 
   const coachHintArrow = useMemo(() => {
     if (
+      isPlanningMode ||
       !activeCoachLine ||
       !coachShowArrow ||
       isCoachDeviated ||
@@ -3245,10 +3563,10 @@ export default function App() {
       from: next.lan.slice(0, 2),
       to: next.lan.slice(2, 4),
     };
-  }, [activeCoachLine, coachMatchedCount, coachShowArrow, gameResult, humanColor, isCoachDeviated, turn, viewIndex]);
+  }, [activeCoachLine, coachMatchedCount, coachShowArrow, gameResult, humanColor, isCoachDeviated, isPlanningMode, turn, viewIndex]);
 
   const currentMoveMarker = useMemo(() => {
-    if (!analysisResult) return null;
+    if (isPlanningMode || !analysisResult) return null;
     if (viewIndex === -1) return null;
     const idx = viewIndex === null ? moves.length - 1 : viewIndex;
     if (idx < 0) return null;
@@ -3258,9 +3576,10 @@ export default function App() {
       square: item.to,
       classification: item.classification,
     };
-  }, [analysisResult, moves.length, viewIndex]);
+  }, [analysisResult, isPlanningMode, moves.length, viewIndex]);
 
   const allowPremove =
+    !isPlanningMode &&
     activeView === 'play' &&
     gameMode === 'stockfish' &&
     !gameResult &&
@@ -4338,17 +4657,17 @@ export default function App() {
                   />
                 )}
 
-                {/* Board + Optional Analysis Eval Bar */}
+                {/* Board + Live Advantage Bar */}
                 <div className="flex items-stretch gap-2">
                   {currentDisplayedEval && (
                     <EvalBar evaluation={currentDisplayedEval} flipped={flipped} />
                   )}
                   <div className="flex-1 min-w-0">
                     <ChessBoard
-                      fen={displayFen}
+                      fen={effectiveDisplayFen}
                       flipped={flipped}
                       canInteract={canInteractWithBoard}
-                      activeTurn={turn}
+                      activeTurn={effectiveTurn}
                       humanColor={humanColor}
                       lastMove={displayLastMove}
                       checkedKingSquare={checkedKingSquare}
@@ -4372,13 +4691,16 @@ export default function App() {
                       onToggleArrow={handleToggleArrow}
                       onToggleHighlight={handleToggleHighlight}
                       onClearAnnotations={handleClearAnnotations}
+                      boardToolMode={boardToolMode}
+                      annotationColor={annotationColor}
+                      isPlanningMode={isPlanningMode}
                       variant={variant}
-                      fogVisibleSquares={fogVisibleSquares}
-                      selectedDropPiece={selectedDropPiece}
-                      legalDropSquares={legalDropSquares}
+                      fogVisibleSquares={isPlanningMode ? null : fogVisibleSquares}
+                      selectedDropPiece={isPlanningMode ? null : selectedDropPiece}
+                      legalDropSquares={isPlanningMode ? null : legalDropSquares}
                       onDropPiece={(piece, to) => executeCrazyhouseDrop(piece, to)}
                       onCancelDrop={() => setSelectedDropPiece(null)}
-                      hintDropSquare={hintDrop?.to ?? null}
+                      hintDropSquare={isPlanningMode ? null : hintDrop?.to ?? null}
                     />
                   </div>
                 </div>
@@ -4494,10 +4816,200 @@ export default function App() {
 
                     {!premove && arrows.length === 0 && highlights.length === 0 && (
                       <span className="hidden sm:inline text-[10px] text-stone-400 dark:text-stone-500">
-                        Right-click: arrows
+                        Right-click or Draw mode: arrows
                       </span>
                     )}
                   </div>
+                </div>
+
+                {/* Mobile Touch Tools + Interactive Planning Mode Bar */}
+                <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setBoardToolMode('move')}
+                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                          boardToolMode === 'move'
+                            ? 'border-stone-900 bg-stone-900 text-white dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950'
+                            : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
+                        }`}
+                      >
+                        <Move className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Move</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBoardToolMode((m) => (m === 'arrow' ? 'move' : 'arrow'))
+                        }
+                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                          boardToolMode === 'arrow'
+                            ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-600'
+                            : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
+                        }`}
+                      >
+                        <PenTool className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Draw Arrows</span>
+                      </button>
+
+                      {boardToolMode === 'arrow' && (
+                        <div className="flex items-center gap-1 pl-1">
+                          {(
+                            [
+                              ['emerald', '#10B981'],
+                              ['red', '#EF4444'],
+                              ['amber', '#F59E0B'],
+                              ['sky', '#0EA5E9'],
+                            ] as [BoardAnnotationColor, string][]
+                          ).map(([colKey, hex]) => (
+                            <button
+                              key={colKey}
+                              type="button"
+                              onClick={() => setAnnotationColor(colKey)}
+                              aria-label={`Select ${colKey} arrow color`}
+                              className={`h-8 w-8 rounded-lg border-2 flex items-center justify-center transition-transform touch-none ${
+                                annotationColor === colKey
+                                  ? 'border-stone-900 dark:border-white scale-105'
+                                  : 'border-transparent opacity-70 hover:opacity-100'
+                              }`}
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                          {(arrows.length > 0 || highlights.length > 0) && (
+                            <button
+                              type="button"
+                              onClick={handleClearAnnotations}
+                              title="Clear all arrows and highlights"
+                              aria-label="Clear arrows"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 touch-none"
+                            >
+                              <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {canShowEvalBar && (
+                        <button
+                          type="button"
+                          onClick={() => setShowEvalBar((v) => !v)}
+                          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                            showEvalBar
+                              ? 'border-emerald-600/50 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                              : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                          }`}
+                          title="Toggle Live Advantage Bar"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span className="font-mono tabular-nums">
+                            {showEvalBar && currentDisplayedEval
+                              ? formatEvalLabel(currentDisplayedEval)
+                              : 'Eval Bar'}
+                          </span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isPlanningMode ? exitPlanningMode() : enterPlanningMode()
+                        }
+                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                          isPlanningMode
+                            ? 'border-amber-600 bg-amber-600 text-white hover:bg-amber-500'
+                            : 'border-amber-500/45 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50'
+                        }`}
+                      >
+                        <GitBranch className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{isPlanningMode ? 'Exit Plan' : 'Plan Line'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Interactive Planning Line Explorer */}
+                  {isPlanningMode && (
+                    <div className="rounded-lg border border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/25 p-2.5 space-y-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 font-semibold text-amber-900 dark:text-amber-200">
+                          <GitBranch className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                          <span>Planning Sandbox · {planningAnchorLabel}</span>
+                          <span className="font-mono text-[11px] font-normal text-amber-700 dark:text-amber-300">
+                            ({effectiveTurn === 'w' ? 'White' : 'Black'} to move)
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setPlanningIndex((idx) => Math.max(-1, idx - 1))}
+                            disabled={planningIndex < 0}
+                            aria-label="Step back in planned line"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 disabled:opacity-40 touch-none"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPlanningIndex((idx) =>
+                                Math.min(planningMoves.length - 1, idx + 1)
+                              )
+                            }
+                            disabled={planningIndex >= planningMoves.length - 1}
+                            aria-label="Step forward in planned line"
+                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 disabled:opacity-40 touch-none"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={resetPlanningLine}
+                            disabled={planningMoves.length === 0}
+                            className="inline-flex h-9 items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 px-2.5 text-[11px] font-semibold text-stone-700 dark:text-stone-200 disabled:opacity-40 whitespace-nowrap touch-none"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Reset</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={exitPlanningMode}
+                            className="inline-flex h-9 items-center gap-1 rounded-lg bg-stone-900 dark:bg-stone-100 px-2.5 text-[11px] font-semibold text-white dark:text-stone-950 whitespace-nowrap touch-none"
+                          >
+                            <X className="w-3 h-3" />
+                            <span>Back</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {planningMoves.length === 0 ? (
+                        <p className="text-[11px] text-amber-800/85 dark:text-amber-300/85">
+                          Play moves for both White and Black directly on the board to test lines without affecting the match.
+                        </p>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-1 font-mono text-[11px]">
+                          {planningMoves.map((pm, idx) => (
+                            <button
+                              key={`${pm.ply}-${pm.lan}-${idx}`}
+                              type="button"
+                              onClick={() => setPlanningIndex(idx)}
+                              className={`rounded px-2 py-1 transition-colors touch-none ${
+                                planningIndex === idx
+                                  ? 'bg-amber-600 text-white font-bold'
+                                  : 'bg-white/80 dark:bg-stone-900/80 text-stone-800 dark:text-stone-200 hover:bg-amber-100 dark:hover:bg-amber-900/40'
+                              }`}
+                            >
+                              {pm.color === 'w' ? `${Math.ceil(pm.ply / 2)}.` : `${Math.ceil(pm.ply / 2)}...`}{' '}
+                              {pm.san}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Engine Error Banner (if any) */}
@@ -5058,6 +5570,7 @@ export default function App() {
                   onStartAnalysis={handleStartAnalysis}
                   onCancelAnalysis={handleCancelAnalysis}
                   onSelectPly={handleSelectHistoryPly}
+                  onExploreInPlanningMode={(plyIdx) => enterPlanningMode(plyIdx)}
                   onRetryFromPly={
                     variant !== 'crazyhouse' && variant !== 'bomb'
                       ? handleRetryFromAnalysisPly

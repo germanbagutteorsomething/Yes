@@ -29,8 +29,66 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
-    <script type="module" crossorigin src="./assets/index-CC30qAZ3.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CkDplKJI.css">
+    <script>
+      // Prevent Safari / iOS double-tap zoom and multi-touch gesture zoom
+      (function() {
+        var lastTouchEnd = 0;
+        document.addEventListener('touchend', function(event) {
+          var now = Date.now();
+          if (now - lastTouchEnd <= 350) {
+            var target = event.target;
+            var isTextInput = target && (
+              target.tagName === 'INPUT' ||
+              target.tagName === 'TEXTAREA' ||
+              target.isContentEditable ||
+              (typeof target.getAttribute === 'function' && target.getAttribute('contenteditable') === 'true')
+            );
+            if (!isTextInput) {
+              event.preventDefault();
+              var clickable = target && typeof target.closest === 'function'
+                ? target.closest('button, a, [role="button"], input[type="button"], input[type="submit"]')
+                : null;
+              if (clickable && typeof clickable.click === 'function') {
+                clickable.click();
+              }
+            }
+          }
+          lastTouchEnd = now;
+        }, { passive: false });
+
+        document.addEventListener('dblclick', function(event) {
+          var target = event.target;
+          var isTextInput = target && (
+            target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable
+          );
+          if (!isTextInput) {
+            event.preventDefault();
+          }
+        }, { passive: false });
+
+        document.addEventListener('gesturestart', function(event) {
+          event.preventDefault();
+        }, { passive: false });
+
+        document.addEventListener('gesturechange', function(event) {
+          event.preventDefault();
+        }, { passive: false });
+
+        document.addEventListener('gestureend', function(event) {
+          event.preventDefault();
+        }, { passive: false });
+
+        document.addEventListener('touchmove', function(event) {
+          if (event.touches && event.touches.length > 1) {
+            event.preventDefault();
+          }
+        }, { passive: false });
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-BlUdUVrk.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DvhlW8Dw.css">
   <link rel="manifest" href="./manifest.webmanifest"></head>
   <body class="bg-[#F7F6F2] dark:bg-[#0E0E0D] text-stone-900 dark:text-stone-100 antialiased selection:bg-emerald-700/15 selection:text-emerald-900 dark:selection:bg-emerald-400/20 dark:selection:text-emerald-200">
     <div id="root"></div>

@@ -145,12 +145,48 @@ export function calculateEstimatedElo(
   };
 }
 
+function detectForkAfterMove(
+  chessAfterMove: Chess,
+  landingSquare: Square,
+  moverColor: 'w' | 'b'
+): string[] {
+  try {
+    const movedPiece = chessAfterMove.get(landingSquare);
+    if (!movedPiece || movedPiece.color !== moverColor) return [];
+    const oppColor = moverColor === 'w' ? 'b' : 'w';
+    const fenParts = chessAfterMove.fen().split(' ');
+    fenParts[1] = moverColor;
+    fenParts[3] = '-';
+    const probe = new Chess(fenParts.join(' '));
+    const attacks = probe
+      .moves({ verbose: true })
+      .filter((m) => m.from === landingSquare && m.captured);
+    const highValueTargets: string[] = [];
+    for (const att of attacks) {
+      const targetPiece = chessAfterMove.get(att.to);
+      if (targetPiece && targetPiece.color === oppColor) {
+        const val = PIECE_VALUES[targetPiece.type] ?? 0;
+        if (val >= 3 || targetPiece.type === 'k') {
+          highValueTargets.push(
+            targetPiece.type === 'k'
+              ? 'king'
+              : `${PIECE_NAMES[targetPiece.type]} on ${att.to}`
+          );
+        }
+      }
+    }
+    return highValueTargets;
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Analyzes the board position before and after a move to generate concrete,
  * human-readable explanations of:
- * 1. What went wrong with the played move (if an error).
- * 2. What would have been better (best engine move).
- * 3. Why the best move is superior (tactics, material, king safety, center control).
+ * 1. What went wrong with the played move (including the opponent's strongest refutation).
+ * 2. What would have been better (best engine move & continuation).
+ * 3. Why the best move is superior (forks, hanging pieces, mate threats, promotion, king safety, center).
  */
 export function explainMove(
   fenBefore: string,
@@ -160,10 +196,14 @@ export function explainMove(
   evalBefore: PositionEval,
   evalAfter: PositionEval,
   classification: MoveClassification,
-  moverColor: 'w' | 'b'
+  moverColor: 'w' | 'b',
+  opponentBestReplyUci?: string,
+  pvSan?: string[]
 ): MoveExplanation {
   const moverSign = moverColor === 'w' ? 1 : -1;
   const isTopChoice = playedLan === bestLan || classification === 'best';
+  const lineSuffix =
+    pvSan && pvSan.length >= 2 ? ` Key continuation: ${pvSan.slice(0, 4).join(' ')}.` : '';
 
   try {
     const gameBefore = new Chess(fenBefore);
@@ -188,6 +228,21 @@ export function explainMove(
       playedMoveObj = null;
     }
 
+    // Simulate opponent's best refutation after the played move (if known)
+    let oppReplyObj: ReturnType<Chess['move']> | null = null;
+    if (opponentBestReplyUci && opponentBestReplyUci.length >= 4 && playedMoveObj) {
+      try {
+        const simReply = new Chess(gameAfterPlayed.fen());
+        oppReplyObj = simReply.move({
+          from: opponentBestReplyUci.slice(0, 2) as Square,
+          to: opponentBestReplyUci.slice(2, 4) as Square,
+          promotion: (opponentBestReplyUci.slice(4, 5) as 'q' | 'r' | 'b' | 'n') || undefined,
+        });
+      } catch {
+        oppReplyObj = null;
+      }
+    }
+
     // Simulate best move
     const bestFrom = bestLan.slice(0, 2) as Square;
     const bestTo = bestLan.slice(2, 4) as Square;
@@ -209,12 +264,19 @@ export function explainMove(
       bestMoveObj = null;
     }
 
+    const playedForkTargets = playedMoveObj
+      ? detectForkAfterMove(gameAfterPlayed, toSquare, moverColor)
+      : [];
+    const bestForkTargets = bestMoveObj
+      ? detectForkAfterMove(gameAfterBest, bestTo, moverColor)
+      : [];
+
     // 1. Brilliant Move
     if (classification === 'brilliant') {
       return {
         tacticalTheme: 'Tactical Sacrifice',
         whatWasBetter: `Your move ${playedMoveObj?.san || playedLan} was brilliant!`,
-        whyBetter: `A magnificent sacrifice of the ${movedPieceName}! You recognized that giving up material cracks open the opponent's defensive posture and unleashes irresistible tactical compensation.`,
+        whyBetter: `A sharp sacrifice of the ${movedPieceName} that shatters the opponent's defensive coordination and forces decisive compensation.${lineSuffix}`,
         summary: `Brilliant sacrifice of the ${movedPieceName} creating unstoppable tactical threats.`,
       };
     }
@@ -223,8 +285,8 @@ export function explainMove(
     if (classification === 'great') {
       return {
         tacticalTheme: 'Critical Find',
-        whatWasBetter: `Excellent find with ${playedMoveObj?.san || playedLan}!`,
-        whyBetter: `The only critical move that preserves your winning advantage. Other candidate moves would have allowed counterplay, but this precise move maintains complete tactical command.`,
+        whatWasBetter: `Precision find with ${playedMoveObj?.san || playedLan}!`,
+        whyBetter: `The only critical move that preserves your advantage under pressure. Other alternatives surrendered control, while this keeps full command.${lineSuffix}`,
         summary: `Crucial only-move that seizes control and keeps the initiative.`,
       };
     }
@@ -234,7 +296,7 @@ export function explainMove(
       return {
         tacticalTheme: 'Opening Theory',
         whatWasBetter: `${playedMoveObj?.san || playedLan} follows established opening theory.`,
-        whyBetter: `Standard grandmaster opening preparation. Develops your ${movedPieceName} efficiently and secures healthy central piece harmony.`,
+        whyBetter: `Sound grandmaster preparation that develops your ${movedPieceName} harmoniously and contests key central squares.`,
         summary: `Adheres to established master-level opening principles.`,
       };
     }
@@ -244,48 +306,52 @@ export function explainMove(
       let positiveTheme = 'Piece Harmony';
       let positiveWhy = `Accurately coordinates your ${movedPieceName} to maximize board influence while keeping your structure completely sound.`;
 
-      if (playedMoveObj?.captured) {
+      if (playedMoveObj?.san.includes('#')) {
+        positiveTheme = 'Checkmate';
+        positiveWhy = `Delivers a lethal checkmate to the enemy king, ending the game on the spot!`;
+      } else if (playedForkTargets.length >= 2) {
+        positiveTheme = 'Double Attack / Fork';
+        positiveWhy = `Cleverly attacks both the ${playedForkTargets[0]} and ${playedForkTargets[1]} simultaneously!`;
+      } else if (playedMoveObj?.promotion) {
+        positiveTheme = 'Pawn Promotion';
+        positiveWhy = `Promotes your passed pawn into a decisive major piece on ${toSquare}.`;
+      } else if (playedMoveObj?.captured) {
         positiveTheme = 'Material Capture';
         const capturedName = PIECE_NAMES[playedMoveObj.captured] || 'piece';
-        positiveWhy = `Decisively captures the enemy ${capturedName} on ${toSquare}, winning material with zero defensive concessions.`;
-      } else if (playedMoveObj?.san.includes('#')) {
-        positiveTheme = 'Checkmate';
-        positiveWhy = `Delivers a lethal checkmate to the opponent's king, finishing the game on the spot!`;
+        positiveWhy = `Cleanly captures the enemy ${capturedName} on ${toSquare} while maintaining defensive stability.`;
       } else if (playedMoveObj?.san.includes('+')) {
         positiveTheme = 'Forcing Check';
-        positiveWhy = `Puts the enemy king in check with tempo, disrupting the opponent's coordination and keeping the attack alive.`;
-      } else if (CENTER_SQUARES.has(toSquare)) {
-        positiveTheme = 'Center Dominance';
-        positiveWhy = `Plants the ${movedPieceName} firmly into the vital central square ${toSquare}, restricting opponent piece mobility.`;
+        positiveWhy = `Checks the enemy king with tempo, disrupting coordination and seizing the initiative.`;
+      } else if (CENTER_SQUARES.has(toSquare) || EXTENDED_CENTER.has(toSquare)) {
+        positiveTheme = 'Center Control';
+        positiveWhy = `Claims key central space on ${toSquare}, restricting opponent piece activity.`;
       } else if (playedMoveObj?.flags.includes('k') || playedMoveObj?.flags.includes('q')) {
         positiveTheme = 'King Safety';
-        positiveWhy = `Safely tucks your king into the fortress while connecting your rooks for the middlegame.`;
+        positiveWhy = `Tucks your king safely away while bringing your rook into play.`;
       }
 
       return {
         tacticalTheme: positiveTheme,
         whatWasBetter: `Playing ${playedMoveObj?.san || playedLan} was top engine choice.`,
         whyBetter: positiveWhy,
-        summary: `Optimal move that preserves maximum positional advantage and dynamic pressure.`,
+        summary: `Optimal move preserving maximum positional advantage and pressure.`,
       };
     }
 
     if (classification === 'good') {
       return {
         tacticalTheme: 'Solid Play',
-        whatWasBetter: `Better was ${bestSan} (${bestPieceName} to ${bestTo}).`,
-        whyBetter: `${bestSan} activates the ${bestPieceName} more aggressively. Your played move was solid, but the engine alternative exerted slightly more pressure.`,
-        summary: `Solid choice, though ${bestSan} offered a slightly sharper continuation.`,
+        whatWasBetter: `Slightly stronger was ${bestSan} (${bestPieceName} to ${bestTo}).`,
+        whyBetter: `${bestSan} applies a bit more active pressure.${lineSuffix}`,
+        summary: `Solid choice, though ${bestSan} offered a slightly sharper edge.`,
       };
     }
 
     // 5. Blunders, Mistakes, and Inaccuracies
-    // Determine what went wrong and why best was better
     let tacticalTheme = 'Positional Concession';
     let whatWentWrong = '';
     let whyBetter = '';
 
-    // Checkmate scenarios
     const walkedIntoMate =
       evalAfter.mate !== null &&
       evalAfter.mate * moverSign < 0 &&
@@ -299,14 +365,13 @@ export function explainMove(
     if (walkedIntoMate) {
       const mateCount = Math.abs(evalAfter.mate!);
       tacticalTheme = 'Walked into Checkmate';
-      whatWentWrong = `This move fatally compromises your defenses and allows your opponent a forced checkmate in ${mateCount} move${mateCount === 1 ? '' : 's'}.`;
-      whyBetter = `${bestSan} was required to keep the defensive perimeter intact and prevent an immediate mating net.`;
+      whatWentWrong = `Compromises your king's shelter and allows a forced checkmate in ${mateCount} move${mateCount === 1 ? '' : 's'}${oppReplyObj ? ` starting with ${oppReplyObj.san}` : ''}.`;
+      whyBetter = `${bestSan} kept your defensive perimeter intact and prevented the mating net.${lineSuffix}`;
     } else if (missedForcedMate) {
       tacticalTheme = 'Missed Checkmate';
-      whatWentWrong = `Overlooked a decisive mating sequence that would have wrapped up the game immediately.`;
-      whyBetter = `${bestSan} was a forced checkmate sequence against the exposed enemy king.`;
+      whatWentWrong = `Overlooked a forced checkmate sequence that won immediately.`;
+      whyBetter = `${bestSan} initiated a forced mating attack against the exposed enemy king.${lineSuffix}`;
     } else {
-      // Check for hanging piece on the destination square
       let movedPieceHanging = false;
       let pieceHangingName = '';
       let hangingSquare = toSquare;
@@ -318,7 +383,6 @@ export function explainMove(
           const capValue = PIECE_VALUES[directCapture.piece];
           const movedValue = PIECE_VALUES[movedPieceType];
           if (movedValue > capValue || (movedValue === capValue && movedValue >= 3)) {
-            // Check if destination is protected
             const sim = new Chess(gameAfterPlayed.fen());
             sim.move(directCapture);
             const recaptures = sim.moves({ verbose: true }).filter((r) => r.to === toSquare);
@@ -330,7 +394,6 @@ export function explainMove(
           }
         }
 
-        // Check if an existing valuable piece was left undefended
         if (!movedPieceHanging) {
           for (const oppMove of oppReplies) {
             if (oppMove.captured && PIECE_VALUES[oppMove.captured] >= 3 && oppMove.to !== toSquare) {
@@ -348,45 +411,64 @@ export function explainMove(
         }
       }
 
-      // Check best move characteristics
       const bestCaptures = bestMoveObj?.captured;
       const bestDeliversCheck = bestMoveObj?.san.includes('+');
       const bestIsCastle = bestMoveObj?.flags.includes('k') || bestMoveObj?.flags.includes('q');
+      const bestIsPromo = Boolean(bestMoveObj?.promotion);
 
       if (movedPieceHanging) {
         tacticalTheme = 'Hanging Piece';
-        whatWentWrong = `Leaves your ${pieceHangingName} on ${hangingSquare} completely unguarded and free for the taking.`;
+        whatWentWrong = `Leaves your ${pieceHangingName} on ${hangingSquare} undefended${oppReplyObj ? `, allowing ${oppReplyObj.san}` : ''}.`;
         if (bestCaptures) {
           const capName = PIECE_NAMES[bestCaptures] || 'piece';
-          whyBetter = `${bestSan} would have captured the undefended enemy ${capName} on ${bestTo} instead of giving away material.`;
+          whyBetter = `${bestSan} wins the enemy ${capName} on ${bestTo} instead of dropping material.${lineSuffix}`;
         } else {
-          whyBetter = `${bestSan} moves the ${bestPieceName} to safety or reinforces your threatened pieces without losing material.`;
+          whyBetter = `${bestSan} keeps your pieces protected and maintains structural balance.${lineSuffix}`;
         }
+      } else if (bestForkTargets.length >= 2) {
+        tacticalTheme = 'Missed Fork';
+        whatWentWrong = `Missed a clean double attack that would have won material.`;
+        whyBetter = `${bestSan} simultaneously threatens the ${bestForkTargets[0]} and ${bestForkTargets[1]}.${lineSuffix}`;
+      } else if (bestIsPromo) {
+        tacticalTheme = 'Missed Promotion';
+        whatWentWrong = `Delayed promoting your passed pawn when the promotion square was available.`;
+        whyBetter = `${bestSan} promotes immediately and converts your pawn into decisive force.${lineSuffix}`;
       } else if (bestCaptures) {
-        tacticalTheme = 'Missed Free Material';
+        tacticalTheme = 'Missed Material';
         const capName = PIECE_NAMES[bestCaptures] || 'piece';
-        whatWentWrong = `Missed an opportunity to win the enemy ${capName} on ${bestTo}.`;
-        whyBetter = `${bestSan} wins the loose ${capName} on ${bestTo}, securing a decisive material advantage.`;
+        whatWentWrong = `Overlooked winning the enemy ${capName} on ${bestTo}.`;
+        whyBetter = `${bestSan} captures the loose ${capName} on ${bestTo}, securing a decisive edge.${lineSuffix}`;
+      } else if (oppReplyObj?.captured) {
+        tacticalTheme = 'Tactical Refutation';
+        const capName = PIECE_NAMES[oppReplyObj.captured] || 'piece';
+        whatWentWrong = `Allows your opponent to play ${oppReplyObj.san}, winning your ${capName} on ${oppReplyObj.to}.`;
+        whyBetter = `${bestSan} neutralizes that tactic and keeps your pieces coordinated.${lineSuffix}`;
+      } else if (oppReplyObj?.san.includes('+')) {
+        tacticalTheme = 'Exposed to Counter-Check';
+        whatWentWrong = `Allows the forcing reply ${oppReplyObj.san}, surrendering the initiative.`;
+        whyBetter = `${bestSan} seals the checking lines and maintains control.${lineSuffix}`;
       } else if (bestDeliversCheck) {
-        tacticalTheme = 'Missed Forcing Attack';
-        whatWentWrong = `Relinquishes attacking pressure and lets the opponent regroup comfortably.`;
-        whyBetter = `${bestSan} delivers check with tempo, pinning the enemy monarch and forcing passive replies.`;
+        tacticalTheme = 'Missed Forcing Check';
+        whatWentWrong = `Relinquishes attacking momentum and lets the opponent consolidate.`;
+        whyBetter = `${bestSan} delivers check with tempo and keeps the enemy king under fire.${lineSuffix}`;
       } else if (bestIsCastle) {
         tacticalTheme = 'King Safety';
-        whatWentWrong = `Leaves your king stranded in the dangerous center file while delaying rook connection.`;
-        whyBetter = `${bestSan} castles your king safely out of harm's way and activates your rook onto the central files.`;
+        whatWentWrong = `Leaves your king exposed in the center while delaying rook activation.`;
+        whyBetter = `${bestSan} castles safely and brings your rook toward the open files.${lineSuffix}`;
       } else if (CENTER_SQUARES.has(bestTo) && !CENTER_SQUARES.has(toSquare)) {
         tacticalTheme = 'Loss of Center Control';
-        whatWentWrong = `Moves away from the center of the board, allowing opponent pawns to dictate the pace.`;
-        whyBetter = `${bestSan} seizes the critical central square ${bestTo}, establishing central dominance and opening lines.`;
+        whatWentWrong = `Concedes key central squares, letting the opponent dictate the middlegame.`;
+        whyBetter = `${bestSan} anchors your ${bestPieceName} on ${bestTo} with strong central pressure.${lineSuffix}`;
       } else if (movedPieceType === 'k') {
         tacticalTheme = 'King Exposure';
-        whatWentWrong = `Moving the King unprompted exposes it to open attacking lines and forfeits castling rights.`;
-        whyBetter = `${bestSan} keeps your king sheltered while developing your ${bestPieceName} to an active square.`;
+        whatWentWrong = `Stepping out with the king exposes it to attacking lines and forfeits shelter.`;
+        whyBetter = `${bestSan} keeps your king protected while improving piece activity.${lineSuffix}`;
       } else {
         tacticalTheme = classification === 'blunder' ? 'Tactical Oversight' : 'Positional Inaccuracy';
-        whatWentWrong = `A passive move that weakens your piece coordination and concedes the initiative to your opponent.`;
-        whyBetter = `${bestSan} (${bestPieceName} to ${bestTo}) activates your forces, tightens piece synergy, and maintains pressure.`;
+        whatWentWrong = oppReplyObj
+          ? `Weakens coordination and invites ${oppReplyObj.san} with strong counterplay.`
+          : `A passive choice that weakens piece coordination and hands over the initiative.`;
+        whyBetter = `${bestSan} (${bestPieceName} to ${bestTo}) activates your forces and maintains tighter control.${lineSuffix}`;
       }
     }
 
@@ -400,12 +482,11 @@ export function explainMove(
         : `Better was ${bestSan}: ${whyBetter}`,
     };
   } catch {
-    // Fallback if parsing fails
     return {
       tacticalTheme: classification === 'blunder' ? 'Blunder' : 'Inaccuracy',
       whatWentWrong: classification === 'blunder' ? 'Major tactical concession.' : undefined,
       whatWasBetter: `Best was ${bestSan || bestLan}`,
-      whyBetter: `Stockfish found ${bestSan || bestLan} provides stronger piece activity and tactical safety.`,
+      whyBetter: `Stockfish found ${bestSan || bestLan} offers stronger piece activity and safety.${lineSuffix}`,
       summary: `Best move was ${bestSan || bestLan}.`,
     };
   }

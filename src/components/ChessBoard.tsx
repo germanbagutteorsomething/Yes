@@ -43,12 +43,15 @@ interface ChessBoardProps {
   allowPremove?: boolean;
   premove?: Premove | null;
   onSetPremove?: (premove: Premove | null) => void;
-  // Right-click annotations
+  // Right-click or mobile tool annotations
   arrows?: BoardArrow[];
   highlights?: BoardHighlight[];
   onToggleArrow?: (arrow: BoardArrow) => void;
   onToggleHighlight?: (highlight: BoardHighlight) => void;
   onClearAnnotations?: () => void;
+  boardToolMode?: 'move' | 'arrow';
+  annotationColor?: BoardAnnotationColor;
+  isPlanningMode?: boolean;
   // Variant mechanics
   variant?: GameVariant;
   fogVisibleSquares?: Set<Square> | null;
@@ -305,6 +308,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onToggleArrow,
   onToggleHighlight,
   onClearAnnotations,
+  boardToolMode = 'move',
+  annotationColor = 'emerald',
+  isPlanningMode = false,
   variant = 'standard',
   fogVisibleSquares = null,
   selectedDropPiece = null,
@@ -338,6 +344,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   const [rightDragOrigin, setRightDragOrigin] = useState<{
     from: Square;
     color: BoardAnnotationColor;
+    currentSquare: Square | null;
   } | null>(null);
 
   const palette = THEME_PALETTES[theme];
@@ -615,9 +622,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     soundEnabled,
   ]);
 
-  // Global pointerup for right-click annotations (arrows & square highlights)
+  // Global pointer listeners for annotations (right-click OR touch/left-drag in arrow tool mode)
   useEffect(() => {
     if (!rightDragOrigin) return;
+
+    const handleAnnotMove = (e: PointerEvent) => {
+      const hoverSq = getSquareFromPoint(e.clientX, e.clientY);
+      setRightDragOrigin((prev) =>
+        prev && prev.currentSquare !== hoverSq
+          ? { ...prev, currentSquare: hoverSq }
+          : prev
+      );
+    };
 
     const handleRightUp = (e: PointerEvent) => {
       const target = getSquareFromPoint(e.clientX, e.clientY);
@@ -635,9 +651,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       setRightDragOrigin(null);
     };
 
+    window.addEventListener('pointermove', handleAnnotMove);
     window.addEventListener('pointerup', handleRightUp);
     window.addEventListener('pointercancel', handleRightUp);
     return () => {
+      window.removeEventListener('pointermove', handleAnnotMove);
       window.removeEventListener('pointerup', handleRightUp);
       window.removeEventListener('pointercancel', handleRightUp);
     };
@@ -672,11 +690,25 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
       setRightDragOrigin({
         from: sq,
         color: getAnnotationColorFromEvent(e),
+        currentSquare: sq,
       });
       return;
     }
 
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+
+    // Mobile / Touch Draw Mode: draw arrows & square highlights with a single finger drag or tap
+    if (boardToolMode === 'arrow') {
+      e.preventDefault();
+      setSelectedSquare(null);
+      setRightDragOrigin({
+        from: sq,
+        color: annotationColor,
+        currentSquare: sq,
+      });
+      return;
+    }
+
     onClearAnnotations?.();
 
     if (pendingPromotion) return;
@@ -825,7 +857,13 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     );
   };
 
-  const hasSvgArrows = Boolean(bestMoveArrow || hintArrow || arrows.length > 0);
+  const hasSvgArrows = Boolean(
+    bestMoveArrow ||
+      hintArrow ||
+      arrows.length > 0 ||
+      (rightDragOrigin?.currentSquare &&
+        rightDragOrigin.currentSquare !== rightDragOrigin.from)
+  );
 
   return (
     <div className="relative w-full select-none">
@@ -834,7 +872,11 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         role="grid"
         aria-label="Chessboard"
         onContextMenu={(e) => e.preventDefault()}
-        className="relative aspect-square w-full overflow-hidden rounded-xl border border-stone-300 dark:border-stone-700 shadow-sm touch-none"
+        className={`relative aspect-square w-full overflow-hidden rounded-xl border shadow-sm touch-none ${
+          isPlanningMode
+            ? 'border-amber-500 ring-2 ring-amber-500/45'
+            : 'border-stone-300 dark:border-stone-700'
+        }`}
       >
         <div className="grid h-full w-full grid-cols-8 grid-rows-8">
           {displayRanks.map((rank, rowIdx) =>
@@ -914,12 +956,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     />
                   )}
 
-                  {/* User right-click square highlight */}
+                  {/* User right-click / touch square highlight */}
                   {squareHighlight && (
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0"
                       style={{ backgroundColor: ANNOTATION_COLORS[squareHighlight.color].highlight }}
+                    />
+                  )}
+
+                  {/* Active arrow draw origin indicator */}
+                  {rightDragOrigin?.from === sq && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 ring-3 ring-inset"
+                      style={{
+                        borderColor: ANNOTATION_COLORS[rightDragOrigin.color].arrow,
+                        backgroundColor: ANNOTATION_COLORS[rightDragOrigin.color].highlight,
+                      }}
                     />
                   )}
 
@@ -1141,11 +1195,20 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 'rgba(16, 185, 129, 0.92)',
                 `best-${bestMoveArrow.from}-${bestMoveArrow.to}`
               )}
+            {rightDragOrigin?.currentSquare &&
+              rightDragOrigin.currentSquare !== rightDragOrigin.from &&
+              renderSvgArrow(
+                rightDragOrigin.from,
+                rightDragOrigin.currentSquare,
+                ANNOTATION_COLORS[rightDragOrigin.color].arrow,
+                ANNOTATION_COLORS[rightDragOrigin.color].arrow,
+                `preview-${rightDragOrigin.from}-${rightDragOrigin.currentSquare}`
+              )}
           </svg>
         )}
 
         {/* History Review Notice */}
-        {isReviewingHistory && (
+        {isReviewingHistory && !isPlanningMode && (
           <div className="absolute inset-x-0 bottom-3 z-30 flex justify-center px-3 pointer-events-none">
             <button
               type="button"

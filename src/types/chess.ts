@@ -644,6 +644,8 @@ export interface PositionEval {
   mate: number | null;
   /** Best UCI move in this position (e.g. "e2e4"). */
   bestMove: string;
+  /** Principal variation UCI moves from this position. */
+  pvUci?: string[];
   /** Second-best move score from White's perspective, if available. */
   secondBestCp?: number | null;
   /** Second-best move mate score from White's perspective, if available. */
@@ -658,6 +660,7 @@ export interface MoveAnalysis {
   playedLan: string;
   bestLan: string;
   bestSan: string;
+  pvSan?: string[];
   evalBefore: PositionEval;
   evalAfter: PositionEval;
   cpLoss: number;
