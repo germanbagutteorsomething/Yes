@@ -388,7 +388,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           {/* Quiet Hub Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-200/70 dark:border-stone-800/70 pb-5">
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-              <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade</span>
+              <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">v1.0</span></span>
               <span aria-hidden="true">·</span>
               <span>6 Games</span>
               <span aria-hidden="true">·</span>
