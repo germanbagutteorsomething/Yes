@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import {
-  BRAWL_FIGHTERS_BY_ID,
   BRAWL_STAGES_BY_ID,
+  BRAWL_FIGHTERS_BY_ID,
+  getFighterPaletteColors,
 } from '../data/brawlData';
 import type {
   BrawlBotDifficulty,
@@ -9,7 +10,9 @@ import type {
   BrawlFighterSummary,
   BrawlLiveFighterHud,
   BrawlMatchConfig,
+  BrawlMatchHighlights,
   BrawlMatchResult,
+  BrawlTrainingBotMode,
 } from '../types/brawl';
 import { brawlAudio } from '../utils/brawlAudio';
 
@@ -24,6 +27,7 @@ export interface BrawlInputBridge {
   smashQueued: boolean;
   specialQueued: boolean;
   dodgeQueued: boolean;
+  ultimateQueued: boolean;
 }
 
 export function createEmptyBrawlInput(): BrawlInputBridge {
@@ -38,6 +42,7 @@ export function createEmptyBrawlInput(): BrawlInputBridge {
     smashQueued: false,
     specialQueued: false,
     dodgeQueued: false,
+    ultimateQueued: false,
   };
 }
 
@@ -47,6 +52,9 @@ interface BrawlCanvasArenaProps {
   paused: boolean;
   soundEnabled: boolean;
   touchInputRef: React.MutableRefObject<BrawlInputBridge>;
+  trainingBotMode?: BrawlTrainingBotMode;
+  showHitboxes?: boolean;
+  trainingResetTick?: number;
   onHudUpdate: (hud: BrawlLiveFighterHud[], timeRemainingSec: number | null) => void;
   onMatchFinish: (result: BrawlMatchResult) => void;
 }
@@ -66,7 +74,8 @@ type MoveKind =
   | 'neutralSpecial'
   | 'sideSpecial'
   | 'upSpecial'
-  | 'downSpecial';
+  | 'downSpecial'
+  | 'ultimate';
 
 interface ActiveMove {
   kind: MoveKind;
@@ -80,10 +89,12 @@ interface ActiveMove {
   damage: number;
   baseKb: number;
   kbGrowth: number;
-  angleDeg: number; // relative to facing (0 = horizontal forward, -60 = upward diagonal, 80 = meteor spike)
+  angleDeg: number;
   hitStop: number;
   heavy: boolean;
   armor: boolean;
+  chillDuration?: number;
+  pullTarget?: boolean;
   hitIds: Set<string>;
   firedProjectile: boolean;
 }
@@ -92,11 +103,17 @@ interface FighterRuntime {
   slotId: string;
   label: string;
   def: BrawlFighterDef;
+  paletteId?: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  scale: number;
+  isBoss: boolean;
   isHuman: boolean;
   team: 1 | 2;
   difficulty: BrawlBotDifficulty;
   x: number;
-  y: number; // feet position
+  y: number;
   vx: number;
   vy: number;
   facing: 1 | -1;
@@ -116,6 +133,7 @@ interface FighterRuntime {
   respawnTimer: number;
   shieldHealth: number;
   shieldActive: boolean;
+  shieldParryTimer: number;
   shieldStunTimer: number;
   dodgeTimer: number;
   dodgeCooldown: number;
@@ -126,6 +144,11 @@ interface FighterRuntime {
   lastAttackerSlotId: string | null;
   lastHitTime: number;
   flashTimer: number;
+  ultimateCharge: number;
+  chilledTimer: number;
+  speedBuffTimer: number;
+  warpDiveTimer: number;
+  kothScore: number;
   animPhase: number;
   squashX: number;
   squashY: number;
@@ -151,7 +174,61 @@ interface ProjectileRuntime {
   color: string;
   accentColor: string;
   life: number;
-  kind: 'wave' | 'spark' | 'kunai' | 'boulder' | 'fireball';
+  chillDuration?: number;
+  piercing?: boolean;
+  hitIds?: Set<string>;
+  kind:
+    | 'wave'
+    | 'spark'
+    | 'kunai'
+    | 'boulder'
+    | 'fireball'
+    | 'frost'
+    | 'seed'
+    | 'arrow'
+    | 'bomb'
+    | 'megaWave';
+}
+
+interface StageItemRuntime {
+  id: string;
+  kind: 'heal' | 'bomb' | 'warp' | 'boots' | 'brawlOrb';
+  x: number;
+  y: number;
+  vy: number;
+  grounded: boolean;
+  life: number;
+  bobPhase: number;
+}
+
+interface FloorTrapRuntime {
+  id: string;
+  ownerSlotId: string;
+  team: 1 | 2;
+  x: number;
+  y: number;
+  life: number;
+  color: string;
+}
+
+interface TempIcePlatRuntime {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  thickness: number;
+  life: number;
+  maxLife: number;
+}
+
+interface DojoWallRuntime {
+  side: 'left' | 'right';
+  x: number;
+  topY: number;
+  bottomY: number;
+  hp: number;
+  maxHp: number;
+  respawnTimer: number;
 }
 
 interface ParticleRuntime {
@@ -163,7 +240,7 @@ interface ParticleRuntime {
   color: string;
   life: number;
   maxLife: number;
-  kind: 'spark' | 'dust' | 'ring' | 'trail';
+  kind: 'spark' | 'dust' | 'ring' | 'trail' | 'snow';
 }
 
 interface BlastBeamRuntime {
@@ -194,6 +271,7 @@ interface PlatBounds {
   width: number;
   thickness: number;
   passThrough: boolean;
+  isTempIce?: boolean;
 }
 
 const ARENA_LOGICAL_W = 1280;
@@ -205,17 +283,35 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
   paused,
   soundEnabled,
   touchInputRef,
+  trainingBotMode = 'stand',
+  showHitboxes = false,
+  trainingResetTick = 0,
   onHudUpdate,
   onMatchFinish,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef(paused);
+  const trainingBotModeRef = useRef<BrawlTrainingBotMode>(trainingBotMode);
+  const showHitboxesRef = useRef<boolean>(showHitboxes);
+  const trainingResetSignalRef = useRef<number>(trainingResetTick);
   const onHudUpdateRef = useRef(onHudUpdate);
   const onMatchFinishRef = useRef(onMatchFinish);
 
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    trainingBotModeRef.current = trainingBotMode;
+  }, [trainingBotMode]);
+
+  useEffect(() => {
+    showHitboxesRef.current = showHitboxes;
+  }, [showHitboxes]);
+
+  useEffect(() => {
+    trainingResetSignalRef.current = trainingResetTick;
+  }, [trainingResetTick]);
 
   useEffect(() => {
     onHudUpdateRef.current = onHudUpdate;
@@ -240,16 +336,11 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     const stage = BRAWL_STAGES_BY_ID[config.stageId];
     const kbInput: BrawlInputBridge = createEmptyBrawlInput();
     const keysDown = new Set<string>();
+    let lastHandledResetTick = trainingResetSignalRef.current;
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (
-        [
-          'Space',
-          'ArrowUp',
-          'ArrowDown',
-          'ArrowLeft',
-          'ArrowRight',
-        ].includes(e.code)
+        ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)
       ) {
         e.preventDefault();
       }
@@ -275,6 +366,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       if (e.code === 'KeyL' || e.code === 'KeyC') {
         kbInput.dodgeQueued = true;
       }
+      if (e.code === 'KeyH' || e.code === 'KeyR' || e.code === 'Enter') {
+        kbInput.ultimateQueued = true;
+      }
     };
 
     const onKeyUp = (e: KeyboardEvent) => {
@@ -291,12 +385,31 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
     // Initialize runtime fighters
     const fighters: FighterRuntime[] = config.slots.map((slot, idx) => {
-      const def = BRAWL_FIGHTERS_BY_ID[slot.fighterId];
+      const baseDef = BRAWL_FIGHTERS_BY_ID[slot.fighterId];
+      const scale = slot.scale ?? 1;
+      const def: BrawlFighterDef =
+        scale !== 1
+          ? {
+              ...baseDef,
+              weight: Math.round(baseDef.weight * (slot.isBoss ? 1.32 : scale)),
+              width: Math.round(baseDef.width * scale),
+              height: Math.round(baseDef.height * scale),
+              damageMult: baseDef.damageMult * (slot.isBoss ? 1.15 : 1),
+              knockbackMult: baseDef.knockbackMult * (slot.isBoss ? 1.12 : 1),
+            }
+          : baseDef;
+      const paletteColors = getFighterPaletteColors(slot.fighterId, slot.paletteId);
       const sp = stage.spawnPoints[idx % stage.spawnPoints.length];
       return {
         slotId: slot.id,
         label: slot.label,
         def,
+        paletteId: slot.paletteId,
+        primaryColor: paletteColors.primaryColor,
+        secondaryColor: paletteColors.secondaryColor,
+        accentColor: paletteColors.accentColor,
+        scale,
+        isBoss: Boolean(slot.isBoss),
         isHuman: slot.isHuman,
         team: slot.team,
         difficulty: slot.difficulty,
@@ -310,7 +423,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         jumpsUsed: 0,
         upSpecialUsed: false,
         damagePercent: 0,
-        stocks: config.stocks,
+        stocks: slot.overrideStocks ?? config.stocks,
         eliminated: false,
         kos: 0,
         falls: 0,
@@ -321,6 +434,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         respawnTimer: 0,
         shieldHealth: 100,
         shieldActive: false,
+        shieldParryTimer: 0,
         shieldStunTimer: 0,
         dodgeTimer: 0,
         dodgeCooldown: 0,
@@ -331,6 +445,11 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         lastAttackerSlotId: null,
         lastHitTime: 0,
         flashTimer: 0,
+        ultimateCharge: config.mode === 'training' ? 100 : 0,
+        chilledTimer: 0,
+        speedBuffTimer: 0,
+        warpDiveTimer: 0,
+        kothScore: 0,
         animPhase: idx * 1.4,
         squashX: 1,
         squashY: 1,
@@ -343,11 +462,14 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     });
 
     const projectiles: ProjectileRuntime[] = [];
+    const items: StageItemRuntime[] = [];
+    const floorTraps: FloorTrapRuntime[] = [];
+    const tempIcePlats: TempIcePlatRuntime[] = [];
     const particles: ParticleRuntime[] = [];
     const blastBeams: BlastBeamRuntime[] = [];
     const popups: DamagePopupRuntime[] = [];
 
-    const platBounds: PlatBounds[] = stage.platforms.map((p) => ({
+    const basePlatBounds: PlatBounds[] = stage.platforms.map((p) => ({
       id: p.id,
       x: p.x,
       y: p.y,
@@ -358,17 +480,48 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       passThrough: p.passThrough,
     }));
 
+    const dojoWalls: DojoWallRuntime[] =
+      config.hazardsEnabled && stage.hazardKind === 'walls'
+        ? [
+            { side: 'left', x: -355, topY: -22, bottomY: 120, hp: 28, maxHp: 28, respawnTimer: 0 },
+            { side: 'right', x: 355, topY: -22, bottomY: 120, hp: 28, maxHp: 28, respawnTimer: 0 },
+          ]
+        : [];
+
+    // KOTH Hill state
+    const kothAnchors = [
+      { x: 0, y: 120 },
+      { x: -190, y: stage.platforms.some((p) => p.y < 0) ? -5 : 120 },
+      { x: 190, y: stage.platforms.some((p) => p.y < 0) ? -5 : 120 },
+    ];
+    let kothIndex = 0;
+    let kothMoveTimer = 14;
+    let kothZone = { x: kothAnchors[0].x, y: kothAnchors[0].y, w: 170, h: 96 };
+
+    // Lava Geyser hazard state
+    let lavaTimer = 7.5;
+    let lavaPhase: 'idle' | 'warn' | 'erupt' = 'idle';
+
+    // Match Highlights & State
     let matchTimeElapsed = 0;
-    let countdownTimer = 1.65;
+    let countdownTimer = config.mode === 'training' ? 0.25 : 1.65;
     let lastBeepBucket = 3;
     let finished = false;
+    let suddenDeathTriggered = false;
+    let bannerText = '';
+    let bannerTimer = 0;
     let cameraX = 0;
     let cameraY = -45;
     let cameraZoom = 1.0;
     let screenShake = 0;
     let hudEmitTimer = 0;
+    let itemSpawnTimer = 5.0;
 
-    // Background ambient stars / floating dust
+    let maxLaunchSpeed = 0;
+    let fastestKoSec: number | null = null;
+    let ultimatesLanded = 0;
+    let itemsUsed = 0;
+
     const bgMotes = Array.from({ length: 34 }, (_, i) => ({
       x: ((i * 197) % 1600) - 800,
       y: ((i * 113) % 800) - 460,
@@ -403,9 +556,28 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       }
     }
 
+    function getAllPlatforms(): PlatBounds[] {
+      if (tempIcePlats.length === 0) return basePlatBounds;
+      return [
+        ...basePlatBounds,
+        ...tempIcePlats.map((ip) => ({
+          id: ip.id,
+          x: ip.x,
+          y: ip.y,
+          prevX: ip.x,
+          prevY: ip.y,
+          width: ip.width,
+          thickness: ip.thickness,
+          passThrough: true,
+          isTempIce: true,
+        })),
+      ];
+    }
+
     function createMove(f: FighterRuntime, kind: MoveKind): ActiveMove {
       const dm = f.def.damageMult;
       const km = f.def.knockbackMult;
+      const chill = f.def.id === 'cryo' ? 2.4 : 0;
       switch (kind) {
         case 'jab':
           return {
@@ -414,9 +586,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.06,
             activeEnd: 0.16,
             total: 0.28,
-            ox: 34,
-            oy: -34,
-            radius: 28,
+            ox: 34 * f.scale,
+            oy: -34 * f.scale,
+            radius: 28 * f.scale,
             damage: 6 * dm,
             baseKb: 195 * km,
             kbGrowth: 6.2 * km,
@@ -424,6 +596,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.04,
             heavy: false,
             armor: false,
+            chillDuration: chill ? 1.5 : 0,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -434,9 +607,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.08,
             activeEnd: 0.2,
             total: 0.34,
-            ox: 42,
-            oy: -32,
-            radius: 33,
+            ox: 42 * f.scale,
+            oy: -32 * f.scale,
+            radius: 33 * f.scale,
             damage: 9.5 * dm,
             baseKb: 255 * km,
             kbGrowth: 9.2 * km,
@@ -444,6 +617,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.055,
             heavy: false,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -454,9 +628,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.07,
             activeEnd: 0.2,
             total: 0.34,
-            ox: 14,
-            oy: -62,
-            radius: 36,
+            ox: 14 * f.scale,
+            oy: -62 * f.scale,
+            radius: 36 * f.scale,
             damage: 8.5 * dm,
             baseKb: 250 * km,
             kbGrowth: 8.6 * km,
@@ -464,6 +638,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.05,
             heavy: false,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -474,9 +649,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.07,
             activeEnd: 0.18,
             total: 0.32,
-            ox: 38,
-            oy: -14,
-            radius: 30,
+            ox: 38 * f.scale,
+            oy: -14 * f.scale,
+            radius: 30 * f.scale,
             damage: 7.5 * dm,
             baseKb: 225 * km,
             kbGrowth: 6.8 * km,
@@ -484,6 +659,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.045,
             heavy: false,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -494,9 +670,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.06,
             activeEnd: 0.24,
             total: 0.36,
-            ox: 8,
-            oy: -32,
-            radius: 40,
+            ox: 8 * f.scale,
+            oy: -32 * f.scale,
+            radius: 40 * f.scale,
             damage: 8 * dm,
             baseKb: 220 * km,
             kbGrowth: 7.5 * km,
@@ -504,6 +680,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.05,
             heavy: false,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -514,9 +691,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.09,
             activeEnd: 0.23,
             total: 0.38,
-            ox: 42,
-            oy: -34,
-            radius: 34,
+            ox: 42 * f.scale,
+            oy: -34 * f.scale,
+            radius: 34 * f.scale,
             damage: 11.5 * dm,
             baseKb: 270 * km,
             kbGrowth: 10.6 * km,
@@ -524,6 +701,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.065,
             heavy: true,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -534,9 +712,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.07,
             activeEnd: 0.21,
             total: 0.35,
-            ox: 6,
-            oy: -64,
-            radius: 36,
+            ox: 6 * f.scale,
+            oy: -64 * f.scale,
+            radius: 36 * f.scale,
             damage: 10 * dm,
             baseKb: 245 * km,
             kbGrowth: 10.4 * km,
@@ -544,6 +722,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.06,
             heavy: false,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -554,16 +733,17 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.1,
             activeEnd: 0.24,
             total: 0.42,
-            ox: 8,
-            oy: -2,
-            radius: 34,
+            ox: 8 * f.scale,
+            oy: -2 * f.scale,
+            radius: 34 * f.scale,
             damage: 12 * dm,
             baseKb: 240 * km,
             kbGrowth: 9.8 * km,
-            angleDeg: 78, // meteor spike!
+            angleDeg: 78,
             hitStop: 0.075,
             heavy: true,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -574,9 +754,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.19,
             activeEnd: 0.32,
             total: 0.56,
-            ox: 50,
-            oy: -34,
-            radius: 40,
+            ox: 50 * f.scale,
+            oy: -34 * f.scale,
+            radius: 40 * f.scale,
             damage: 17.5 * dm,
             baseKb: 340 * km,
             kbGrowth: 14.2 * km,
@@ -584,6 +764,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.11,
             heavy: true,
             armor: f.def.id === 'titan',
+            chillDuration: chill ? 3.0 : 0,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -594,9 +775,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             startup: 0.16,
             activeEnd: 0.3,
             total: 0.52,
-            ox: 10,
-            oy: -68,
-            radius: 42,
+            ox: 10 * f.scale,
+            oy: -68 * f.scale,
+            radius: 42 * f.scale,
             damage: 16 * dm,
             baseKb: 330 * km,
             kbGrowth: 14.0 * km,
@@ -604,6 +785,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.1,
             heavy: true,
             armor: f.def.id === 'titan',
+            chillDuration: chill ? 3.0 : 0,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -615,8 +797,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             activeEnd: 0.32,
             total: 0.54,
             ox: 0,
-            oy: -22,
-            radius: 56,
+            oy: -22 * f.scale,
+            radius: 56 * f.scale,
             damage: 15 * dm,
             baseKb: 320 * km,
             kbGrowth: 13.0 * km,
@@ -624,6 +806,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.095,
             heavy: true,
             armor: f.def.id === 'titan',
+            chillDuration: chill ? 3.0 : 0,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -631,12 +814,12 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           return {
             kind,
             elapsed: 0,
-            startup: 0.14,
+            startup: 0.13,
             activeEnd: 0.25,
-            total: 0.42,
-            ox: 32,
-            oy: -34,
-            radius: 26,
+            total: 0.4,
+            ox: 32 * f.scale,
+            oy: -34 * f.scale,
+            radius: 26 * f.scale,
             damage: 8 * dm,
             baseKb: 205 * km,
             kbGrowth: 7.4 * km,
@@ -644,39 +827,44 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.045,
             heavy: false,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
-        case 'sideSpecial':
+        case 'sideSpecial': {
+          const isWhip = f.def.id === 'bramble';
           return {
             kind,
             elapsed: 0,
             startup: 0.11,
             activeEnd: 0.32,
             total: 0.48,
-            ox: 30,
-            oy: -32,
-            radius: 36,
-            damage: 13 * dm,
-            baseKb: 295 * km,
-            kbGrowth: 11.4 * km,
-            angleDeg: -26,
+            ox: (isWhip ? 74 : 30) * f.scale,
+            oy: -32 * f.scale,
+            radius: (isWhip ? 42 : 36) * f.scale,
+            damage: (isWhip ? 11 : 13) * dm,
+            baseKb: (isWhip ? 140 : 295) * km,
+            kbGrowth: (isWhip ? 4.5 : 11.4) * km,
+            angleDeg: isWhip ? -60 : -26,
             hitStop: 0.08,
             heavy: true,
             armor: f.def.id === 'titan',
+            chillDuration: chill ? 2.6 : 0,
+            pullTarget: isWhip,
             hitIds: new Set(),
             firedProjectile: false,
           };
+        }
         case 'upSpecial':
           return {
             kind,
             elapsed: 0,
-            startup: 0.07,
+            startup: 0.06,
             activeEnd: 0.34,
-            total: 0.46,
-            ox: 14,
-            oy: -44,
-            radius: 40,
+            total: 0.44,
+            ox: 14 * f.scale,
+            oy: -44 * f.scale,
+            radius: (f.def.id === 'echo' ? 48 : 40) * f.scale,
             damage: 11 * dm,
             baseKb: 280 * km,
             kbGrowth: 10.5 * km,
@@ -684,6 +872,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitStop: 0.07,
             heavy: true,
             armor: false,
+            chillDuration: chill,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -691,19 +880,41 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           return {
             kind,
             elapsed: 0,
-            startup: 0.13,
+            startup: 0.12,
             activeEnd: 0.3,
-            total: 0.5,
+            total: 0.48,
             ox: 0,
-            oy: -24,
-            radius: 62,
-            damage: 13.5 * dm,
-            baseKb: 310 * km,
-            kbGrowth: 11.6 * km,
+            oy: -24 * f.scale,
+            radius: 62 * f.scale,
+            damage: (f.def.id === 'cryo' ? 10 : 13.5) * dm,
+            baseKb: 300 * km,
+            kbGrowth: 11.4 * km,
             angleDeg: -50,
-            hitStop: 0.085,
+            hitStop: 0.08,
             heavy: true,
             armor: false,
+            chillDuration: f.def.id === 'cryo' ? 3.2 : 0,
+            hitIds: new Set(),
+            firedProjectile: false,
+          };
+        case 'ultimate':
+          return {
+            kind,
+            elapsed: 0,
+            startup: 0.14,
+            activeEnd: 0.5,
+            total: 0.72,
+            ox: f.def.id === 'titan' || f.def.id === 'pyra' || f.def.id === 'cryo' || f.def.id === 'bramble' ? 0 : 48 * f.scale,
+            oy: -36 * f.scale,
+            radius: (f.def.id === 'titan' ? 175 : f.def.id === 'cryo' || f.def.id === 'bramble' || f.def.id === 'pyra' ? 160 : 110) * f.scale,
+            damage: 26 * dm,
+            baseKb: 430 * km,
+            kbGrowth: 16.5 * km,
+            angleDeg: -40,
+            hitStop: 0.14,
+            heavy: true,
+            armor: true,
+            chillDuration: f.def.id === 'cryo' ? 4.5 : 0,
             hitIds: new Set(),
             firedProjectile: false,
           };
@@ -713,25 +924,104 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     function startMove(f: FighterRuntime, kind: MoveKind) {
       f.move = createMove(f, kind);
       f.shieldActive = false;
+      f.shieldParryTimer = 0;
+
+      if (kind === 'ultimate') {
+        f.ultimateCharge = config.mode === 'training' ? 100 : 0;
+        f.invincibleTimer = Math.max(f.invincibleTimer, 0.72);
+        f.hitStopTimer = 0.12;
+        screenShake = 14;
+        brawlAudio.playUltimate();
+        ultimatesLanded += 1;
+        spawnParticles(f.x, f.y - 34, 24, f.accentColor, 340, 'spark', 6);
+        popups.push({
+          x: f.x,
+          y: f.y - 84 * f.scale,
+          vy: -36,
+          text: `${f.def.specials.ultimateName.toUpperCase()}!`,
+          color: f.accentColor,
+          life: 1.2,
+          scale: 1.2,
+        });
+        return;
+      }
 
       if (kind === 'upSpecial') {
         f.upSpecialUsed = true;
         f.grounded = false;
         f.ledgeGrabbed = null;
-        const lift = f.def.id === 'volt' ? -860 : f.def.id === 'pyra' ? -810 : -775;
-        f.vy = lift;
-        f.vx = f.facing * (f.def.id === 'volt' ? 190 : 210);
-        brawlAudio.playJump(true);
-        spawnParticles(f.x, f.y - 26, 12, f.def.primaryColor, 210, 'spark', 5);
+        if (f.def.id === 'echo') {
+          // Instant cyber Phase Blink!
+          spawnParticles(f.x, f.y - 28, 12, f.primaryColor, 220, 'spark', 4.5);
+          const blinkDx = f.facing * 95;
+          f.x += blinkDx;
+          f.y -= 148;
+          f.vx = f.facing * 120;
+          f.vy = -260;
+          brawlAudio.playJump(true);
+          spawnParticles(f.x, f.y - 28, 16, f.accentColor, 260, 'spark', 5);
+        } else {
+          const lift = f.def.id === 'volt' ? -860 : f.def.id === 'pyra' ? -810 : -775;
+          f.vy = lift;
+          f.vx = f.facing * (f.def.id === 'volt' ? 190 : 210);
+          brawlAudio.playJump(true);
+          spawnParticles(f.x, f.y - 26, 12, f.primaryColor, 210, 'spark', 5);
+        }
       } else if (kind === 'sideSpecial') {
-        f.vx = f.facing * (f.def.id === 'titan' ? 540 : f.def.id === 'kaze' ? 620 : 520);
+        if (f.def.id === 'bramble') {
+          // Tether lash keeps stance planted slightly forward
+          f.vx = f.facing * 240;
+        } else if (f.def.id === 'echo') {
+          // Backstep or dash volley
+          f.vx = f.facing * 360;
+        } else {
+          f.vx = f.facing * (f.def.id === 'titan' ? 540 : f.def.id === 'kaze' ? 620 : 520);
+        }
         if (!f.grounded) f.vy = Math.min(f.vy, -95);
         brawlAudio.playSwing(true);
-        spawnParticles(f.x, f.y - 24, 10, f.def.accentColor, 180, 'trail', 4);
-      } else if (kind === 'downSpecial' && !f.grounded && f.def.id === 'kaze') {
-        f.vy = 680;
-        f.vx = f.facing * 260;
-        brawlAudio.playSwing(true);
+        spawnParticles(f.x, f.y - 24, 10, f.accentColor, 180, 'trail', 4);
+      } else if (kind === 'downSpecial') {
+        if (f.def.id === 'cryo') {
+          // Conjure Ice Block temporary platform
+          const platY = Math.min(100, f.y + 8);
+          tempIcePlats.push({
+            id: `ice_${f.slotId}_${Math.random().toString(36).slice(2, 6)}`,
+            x: f.x,
+            y: platY,
+            width: 96,
+            thickness: 14,
+            life: 4.5,
+            maxLife: 4.5,
+          });
+          if (tempIcePlats.length > 4) tempIcePlats.shift();
+          f.vy = -180;
+          brawlAudio.playFreeze();
+          spawnParticles(f.x, platY, 12, '#67E8F9', 160, 'spark', 4);
+        } else if (f.def.id === 'bramble') {
+          // Plant spiky floor trap
+          floorTraps.push({
+            id: `trap_${f.slotId}_${Math.random().toString(36).slice(2, 6)}`,
+            ownerSlotId: f.slotId,
+            team: f.team,
+            x: f.x + f.facing * 24,
+            y: f.y,
+            life: 9.0,
+            color: f.primaryColor,
+          });
+          const sameOwner = floorTraps.filter((t) => t.ownerSlotId === f.slotId);
+          if (sameOwner.length > 2) {
+            const oldestIdx = floorTraps.findIndex((t) => t.ownerSlotId === f.slotId);
+            if (oldestIdx >= 0) floorTraps.splice(oldestIdx, 1);
+          }
+          brawlAudio.playSwing(false);
+          spawnParticles(f.x + f.facing * 24, f.y, 8, '#84CC16', 140, 'dust', 4);
+        } else if (!f.grounded && f.def.id === 'kaze') {
+          f.vy = 680;
+          f.vx = f.facing * 260;
+          brawlAudio.playSwing(true);
+        } else {
+          brawlAudio.playSwing(true);
+        }
       } else {
         brawlAudio.playSwing(f.move.heavy);
       }
@@ -748,12 +1038,43 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       kbGrowth: number,
       angleDeg: number,
       hitStop: number,
-      heavy: boolean
+      heavy: boolean,
+      chillDuration = 0,
+      pullTarget = false
     ) {
-      if (victim.invincibleTimer > 0 || victim.dodgeTimer > 0 || victim.eliminated || victim.respawnTimer > 0) {
+      if (
+        victim.invincibleTimer > 0 ||
+        victim.dodgeTimer > 0 ||
+        victim.eliminated ||
+        victim.respawnTimer > 0
+      ) {
         return;
       }
       if (config.mode === 'team2v2' && attackerTeam === victim.team) {
+        return;
+      }
+
+      // PARRY Check! Guarding within initial parry window negates shield damage and stuns attacker briefly!
+      if (victim.shieldActive && victim.shieldParryTimer > 0) {
+        victim.shieldParryTimer = 0;
+        victim.shieldActive = false;
+        victim.invincibleTimer = Math.max(victim.invincibleTimer, 0.25);
+        victim.ultimateCharge = Math.min(100, victim.ultimateCharge + 14);
+        if (attacker) {
+          attacker.hitStopTimer = 0.28;
+          attacker.vx = (attacker.x >= victim.x ? 1 : -1) * 180;
+        }
+        brawlAudio.playParry();
+        spawnParticles(victim.x, victim.y - 32, 16, '#FDE047', 260, 'spark', 4.5);
+        popups.push({
+          x: victim.x,
+          y: victim.y - 78 * victim.scale,
+          vy: -55,
+          text: 'PARRY!',
+          color: '#FDE047',
+          life: 0.9,
+          scale: 1.18,
+        });
         return;
       }
 
@@ -781,17 +1102,25 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         return;
       }
 
-      // Heavy super-armor resists flinching once
       const hasArmor = Boolean(victim.move?.armor);
       victim.damagePercent = Math.min(999, victim.damagePercent + damage);
       victim.lastAttackerSlotId = attackerSlotId;
       victim.lastHitTime = matchTimeElapsed;
       victim.flashTimer = 0.14;
+      victim.ultimateCharge = Math.min(100, victim.ultimateCharge + damage * 0.72);
+
+      if (chillDuration > 0) {
+        victim.chilledTimer = Math.max(victim.chilledTimer, chillDuration);
+        brawlAudio.playFreeze();
+      }
+
       if (attacker) {
         attacker.damageDealt += damage;
         attacker.hitStopTimer = hitStop * 0.72;
+        attacker.ultimateCharge = Math.min(100, attacker.ultimateCharge + damage * 1.15);
       }
 
+      // Check destructible dojo walls when victim slams quickly
       const dir: 1 | -1 =
         Math.abs(victim.x - hitX) > 4
           ? victim.x >= hitX
@@ -810,13 +1139,30 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         victim.move = null;
         victim.ledgeGrabbed = null;
         victim.grounded = false;
-        victim.vx = Math.cos(rad) * kbScalar * dir;
-        victim.vy = Math.sin(rad) * kbScalar;
-        // Downward spike off ground bounces victim upward nicely
-        if (angleDeg > 25 && victim.y > 90 && victim.vy > 0) {
-          victim.vy = -Math.abs(victim.vy) * 0.68;
+        if (pullTarget && attacker) {
+          // Bramble vine tether yanks rival straight toward Bramble!
+          const pullDir = attacker.x >= victim.x ? 1 : -1;
+          victim.vx = pullDir * Math.min(540, Math.max(240, Math.abs(attacker.x - victim.x) * 3.8));
+          victim.vy = -270;
+          victim.hitStunTimer = 0.36;
+          popups.push({
+            x: victim.x,
+            y: victim.y - 82,
+            vy: -45,
+            text: 'TETHERED!',
+            color: '#BEF264',
+            life: 0.7,
+            scale: 0.95,
+          });
+        } else {
+          victim.vx = Math.cos(rad) * kbScalar * dir;
+          victim.vy = Math.sin(rad) * kbScalar;
+          if (angleDeg > 25 && victim.y > 90 && victim.vy > 0) {
+            victim.vy = -Math.abs(victim.vy) * 0.68;
+          }
+          victim.hitStunTimer = Math.min(1.15, 0.14 + kbScalar / 1380);
+          maxLaunchSpeed = Math.max(maxLaunchSpeed, Math.round(Math.hypot(victim.vx, victim.vy)));
         }
-        victim.hitStunTimer = Math.min(1.15, 0.14 + kbScalar / 1380);
         victim.hitStopTimer = hitStop;
         victim.squashX = 1.32;
         victim.squashY = 0.74;
@@ -828,7 +1174,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         victim.x,
         victim.y - 30,
         heavy ? 18 : 10,
-        heavy ? '#FDE047' : '#F8FAFC',
+        chillDuration > 0 ? '#67E8F9' : heavy ? '#FDE047' : '#F8FAFC',
         heavy ? 340 : 210,
         'spark',
         heavy ? 5.5 : 3.5
@@ -840,7 +1186,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           vx: 0,
           vy: 0,
           size: 16,
-          color: attacker ? attacker.def.primaryColor : '#F59E0B',
+          color: attacker ? attacker.primaryColor : '#F59E0B',
           life: 0.24,
           maxLife: 0.24,
           kind: 'ring',
@@ -848,19 +1194,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       }
       popups.push({
         x: victim.x + (Math.random() - 0.5) * 20,
-        y: victim.y - 65,
+        y: victim.y - 65 * victim.scale,
         vy: -55,
         text: `+${Math.round(damage)}%`,
-        color: heavy ? '#FBBF24' : '#F8FAFC',
+        color: chillDuration > 0 ? '#67E8F9' : heavy ? '#FBBF24' : '#F8FAFC',
         life: 0.65,
         scale: heavy ? 1.15 : 0.95,
       });
     }
 
     function isOverSolidGround(worldX: number, worldY: number): boolean {
-      for (const p of platBounds) {
+      for (const p of basePlatBounds) {
         if (p.passThrough) continue;
-        if (worldX >= p.x - p.width / 2 + 12 && worldX <= p.x + p.width / 2 - 12 && worldY <= p.y + 40) {
+        if (
+          worldX >= p.x - p.width / 2 + 12 &&
+          worldX <= p.x + p.width / 2 - 12 &&
+          worldY <= p.y + 40
+        ) {
           return true;
         }
       }
@@ -870,7 +1220,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     function getNearestSolidCenter(worldX: number): number {
       let bestX = 0;
       let bestDist = Infinity;
-      for (const p of platBounds) {
+      for (const p of basePlatBounds) {
         if (p.passThrough) continue;
         const d = Math.abs(worldX - p.x);
         if (d < bestDist) {
@@ -892,6 +1242,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       smashTrigger: boolean;
       specialTrigger: boolean;
       dodgeTrigger: boolean;
+      ultimateTrigger: boolean;
     } {
       const out = {
         left: false,
@@ -904,7 +1255,40 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         smashTrigger: false,
         specialTrigger: false,
         dodgeTrigger: false,
+        ultimateTrigger: false,
       };
+
+      // Training Lab overrides!
+      if (config.mode === 'training') {
+        const mode = trainingBotModeRef.current;
+        if (!isOverSolidGround(bot.x, bot.y)) {
+          const nearest = getNearestSolidCenter(bot.x);
+          if (bot.x < nearest - 8) out.right = true;
+          else if (bot.x > nearest + 8) out.left = true;
+          if (bot.y > 40 && bot.jumpsUsed < bot.def.maxJumps) out.jumpTrigger = true;
+          else if (bot.y > 95 && !bot.upSpecialUsed) {
+            out.up = true;
+            out.specialTrigger = true;
+          }
+          return out;
+        }
+        if (mode === 'stand') {
+          if (Math.abs(bot.x - 160) > 40) {
+            if (bot.x < 150) out.right = true;
+            else if (bot.x > 170) out.left = true;
+          }
+          return out;
+        }
+        if (mode === 'jump') {
+          if (bot.grounded && Math.random() < 0.08) out.jumpTrigger = true;
+          return out;
+        }
+        if (mode === 'shield') {
+          out.shieldHeld = true;
+          return out;
+        }
+        // mode === 'attack' falls through to standard aggressive bot AI below!
+      }
 
       const diffMult =
         bot.difficulty === 'rookie'
@@ -917,7 +1301,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
       bot.aiThinkTimer -= dt;
       if (bot.aiThinkTimer <= 0 || !bot.aiTargetId) {
-        bot.aiThinkTimer = bot.difficulty === 'rookie' ? 0.24 : bot.difficulty === 'brawler' ? 0.14 : 0.08;
+        bot.aiThinkTimer =
+          bot.difficulty === 'rookie' ? 0.24 : bot.difficulty === 'brawler' ? 0.14 : 0.08;
         let bestTarget: FighterRuntime | null = null;
         let bestDist = Infinity;
         for (const other of fighters) {
@@ -932,17 +1317,12 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         bot.aiTargetId = bestTarget ? bestTarget.slotId : null;
       }
 
-      // Ledge climb back up immediately
       if (bot.ledgeGrabbed) {
-        if (Math.random() < 0.72) {
-          out.jumpTrigger = true;
-        } else {
-          out.attackTrigger = true;
-        }
+        if (Math.random() < 0.72) out.jumpTrigger = true;
+        else out.attackTrigger = true;
         return out;
       }
 
-      // Off-stage recovery priority!
       const onSolid = isOverSolidGround(bot.x, bot.y);
       const nearestDeckX = getNearestSolidCenter(bot.x);
       if (!onSolid) {
@@ -958,13 +1338,29 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ) {
           out.up = true;
           out.specialTrigger = true;
-        } else if (Math.abs(bot.x - nearestDeckX) > 250 && !bot.move && bot.difficulty !== 'rookie' && Math.random() < 0.06) {
+        } else if (
+          Math.abs(bot.x - nearestDeckX) > 250 &&
+          !bot.move &&
+          bot.difficulty !== 'rookie' &&
+          Math.random() < 0.06
+        ) {
           out.specialTrigger = true;
         }
         return out;
       }
 
-      const target = fighters.find((f) => f.slotId === bot.aiTargetId && !f.eliminated && f.respawnTimer <= 0);
+      // KOTH priority: contest hill if uncontested or score is behind
+      if (config.mode === 'koth' && Math.abs(bot.x - kothZone.x) > kothZone.w * 0.45 && Math.random() < 0.55) {
+        if (bot.x < kothZone.x - 16) out.right = true;
+        else if (bot.x > kothZone.x + 16) out.left = true;
+        if (kothZone.y < bot.y - 50 && bot.grounded && Math.random() < 0.14) {
+          out.jumpTrigger = true;
+        }
+      }
+
+      const target = fighters.find(
+        (f) => f.slotId === bot.aiTargetId && !f.eliminated && f.respawnTimer <= 0
+      );
       if (!target) {
         if (bot.x < -60) out.right = true;
         else if (bot.x > 60) out.left = true;
@@ -975,10 +1371,32 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       const dy = target.y - bot.y;
       const dist = Math.hypot(dx, dy);
 
-      // Avoid chasing off-stage recklessly on lower tiers
+      // Fire Ultimate when ready!
+      if (
+        bot.ultimateCharge >= 100 &&
+        !bot.move &&
+        dist < 220 &&
+        bot.difficulty !== 'rookie' &&
+        Math.random() < 0.14 * diffMult
+      ) {
+        bot.facing = dx >= 0 ? 1 : -1;
+        out.ultimateTrigger = true;
+        return out;
+      }
+
+      // Chase nearby Stage Items
+      if (items.length > 0 && Math.random() < 0.35 * diffMult) {
+        const nearestItem = items[0];
+        if (Math.hypot(nearestItem.x - bot.x, nearestItem.y - bot.y) < 160) {
+          if (nearestItem.x > bot.x + 12) out.right = true;
+          else if (nearestItem.x < bot.x - 12) out.left = true;
+          if (nearestItem.y < bot.y - 50 && bot.grounded) out.jumpTrigger = true;
+          return out;
+        }
+      }
+
       const targetOffStage = !isOverSolidGround(target.x, target.y);
       if (targetOffStage && Math.random() > diffMult * 0.45) {
-        // Wait safely near stage center or edge
         if (bot.x < nearestDeckX - 80) out.right = true;
         else if (bot.x > nearestDeckX + 80) out.left = true;
         if (dist < 260 && Math.random() < 0.04 * diffMult) {
@@ -989,11 +1407,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         return out;
       }
 
-      // Defensive reaction to close enemy attack or projectile
       const threatNearby =
-        (target.move &&
-          target.move.elapsed < target.move.activeEnd &&
-          dist < 115) ||
+        (target.move && target.move.elapsed < target.move.activeEnd && dist < 115) ||
         projectiles.some(
           (pr) =>
             pr.ownerSlotId !== bot.slotId &&
@@ -1010,7 +1425,6 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         return out;
       }
 
-      // Approach & spacing
       if (Math.abs(dx) > 64) {
         if (dx > 0) out.right = true;
         else out.left = true;
@@ -1020,34 +1434,42 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
       if (dy < -75 && bot.grounded && Math.random() < 0.16 * (0.5 + diffMult)) {
         out.jumpTrigger = true;
-      } else if (dy < -45 && !bot.grounded && bot.vy > 40 && bot.jumpsUsed < bot.def.maxJumps && Math.random() < 0.25) {
+      } else if (
+        dy < -45 &&
+        !bot.grounded &&
+        bot.vy > 40 &&
+        bot.jumpsUsed < bot.def.maxJumps &&
+        Math.random() < 0.25
+      ) {
         out.jumpTrigger = true;
       } else if (dy > 85 && bot.grounded && bot.standingPlatId) {
-        const curPlat = platBounds.find((p) => p.id === bot.standingPlatId);
+        const curPlat = getAllPlatforms().find((p) => p.id === bot.standingPlatId);
         if (curPlat?.passThrough && Math.random() < 0.22) {
           out.down = true;
         }
       }
 
-      // Combat decision when in range
       if (!bot.move) {
-        if (dist < 88 && Math.random() < 0.09 + diffMult * 0.16) {
+        if (dist < 92 && Math.random() < 0.09 + diffMult * 0.16) {
           if (dy < -40) out.up = true;
           else if (dy > 35 && !bot.grounded) out.down = true;
 
           if (target.damagePercent >= 82 && bot.grounded && Math.random() < diffMult * 0.55) {
             out.smashTrigger = true;
-          } else if (Math.random() < 0.22 * diffMult) {
+          } else if (Math.random() < 0.24 * diffMult) {
             out.specialTrigger = true;
           } else {
             out.attackTrigger = true;
           }
-        } else if (dist > 140 && dist < 440 && Math.abs(dy) < 55 && Math.random() < 0.02 + diffMult * 0.03) {
-          // Neutral projectile or gap closer
+        } else if (
+          dist > 140 &&
+          dist < 440 &&
+          Math.abs(dy) < 55 &&
+          Math.random() < 0.02 + diffMult * 0.03
+        ) {
           if (dx > 0) out.right = true;
           else out.left = true;
           if (Math.random() < 0.65) {
-            // Neutral special: clear directional input so it fires projectile
             out.left = false;
             out.right = false;
             bot.facing = dx >= 0 ? 1 : -1;
@@ -1059,38 +1481,44 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       return out;
     }
 
-    function checkMatchEnd() {
-      if (finished) return;
+    function triggerSuddenDeath(tiedFighters: FighterRuntime[]) {
+      suddenDeathTriggered = true;
+      bannerText = 'SUDDEN DEATH · 300%';
+      bannerTimer = 2.6;
+      brawlAudio.playHazardWarning();
+      screenShake = 14;
 
-      const aliveFighters = fighters.filter((f) => !f.eliminated);
-      let shouldFinish = false;
-
-      if (config.mode === 'team2v2') {
-        const team1Alive = aliveFighters.some((f) => f.team === 1);
-        const team2Alive = aliveFighters.some((f) => f.team === 2);
-        if (!team1Alive || !team2Alive) shouldFinish = true;
-      } else {
-        if (aliveFighters.length <= 1) shouldFinish = true;
-      }
-
-      if (config.timeLimitSec > 0 && matchTimeElapsed >= config.timeLimitSec) {
-        shouldFinish = true;
-      }
-
-      if (!shouldFinish) return;
-      finished = true;
-
-      const sorted = [...fighters].sort((a, b) => {
-        if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
-        if (b.stocks !== a.stocks) return b.stocks - a.stocks;
-        if (b.kos !== a.kos) return b.kos - a.kos;
-        return a.damagePercent - b.damagePercent;
+      const tiedIds = new Set(tiedFighters.map((f) => f.slotId));
+      fighters.forEach((f, idx) => {
+        if (!tiedIds.has(f.slotId)) {
+          f.eliminated = true;
+          f.stocks = 0;
+        } else {
+          const sp = stage.spawnPoints[idx % stage.spawnPoints.length];
+          f.eliminated = false;
+          f.stocks = 1;
+          f.damagePercent = 300;
+          f.x = sp.x;
+          f.y = sp.y - 30;
+          f.vx = 0;
+          f.vy = 0;
+          f.respawnTimer = 0;
+          f.invincibleTimer = 1.1;
+          f.move = null;
+          spawnParticles(f.x, f.y - 30, 14, '#EF4444', 240, 'spark', 4.5);
+        }
       });
+    }
+
+    function finishMatch(sorted: FighterRuntime[]) {
+      if (finished) return;
+      finished = true;
 
       const standings: BrawlFighterSummary[] = sorted.map((f, idx) => ({
         slotId: f.slotId,
         label: f.label,
         fighterId: f.def.id,
+        paletteId: f.paletteId,
         isHuman: f.isHuman,
         team: f.team,
         kos: f.kos,
@@ -1099,6 +1527,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         remainingStocks: f.stocks,
         damagePercent: Math.round(f.damagePercent),
         placement: idx + 1,
+        kothScore: config.mode === 'koth' ? Math.round(f.kothScore) : undefined,
       }));
 
       const human = fighters.find((f) => f.isHuman);
@@ -1107,17 +1536,29 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       let humanWon = false;
 
       if (config.mode === 'team2v2') {
-        const t1Stocks = fighters.filter((f) => f.team === 1).reduce((s, f) => s + f.stocks, 0);
-        const t2Stocks = fighters.filter((f) => f.team === 2).reduce((s, f) => s + f.stocks, 0);
-        if (t1Stocks !== t2Stocks) {
-          winnerTeam = t1Stocks > t2Stocks ? 1 : 2;
-        } else {
-          winnerTeam = top ? top.team : 1;
-        }
+        const t1Stocks = fighters
+          .filter((f) => f.team === 1)
+          .reduce((s, f) => s + f.stocks, 0);
+        const t2Stocks = fighters
+          .filter((f) => f.team === 2)
+          .reduce((s, f) => s + f.stocks, 0);
+        winnerTeam =
+          t1Stocks !== t2Stocks ? (t1Stocks > t2Stocks ? 1 : 2) : top ? top.team : 1;
         humanWon = Boolean(human && winnerTeam === human.team);
       } else {
         humanWon = Boolean(human && top && top.slotId === human.slotId);
       }
+
+      const dmgLeader = [...fighters].sort((a, b) => b.damageDealt - a.damageDealt)[0];
+      const highlights: BrawlMatchHighlights = {
+        topDamageLabel: dmgLeader ? dmgLeader.label : 'You',
+        topDamageValue: dmgLeader ? Math.round(dmgLeader.damageDealt) : 0,
+        maxLaunchSpeed,
+        fastestKoSec: fastestKoSec !== null ? Math.round(fastestKoSec * 10) / 10 : null,
+        ultimatesLanded,
+        itemsUsed,
+        suddenDeathTriggered,
+      };
 
       brawlAudio.playVictoryFanfare(humanWon);
 
@@ -1131,23 +1572,116 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         mode: config.mode,
         stageId: config.stageId,
         botDifficulty: config.botDifficulty,
+        arcadeStageIndex: config.arcadeStageIndex,
+        highlights,
         standings,
       });
     }
 
+    function checkMatchEnd() {
+      if (finished || config.mode === 'training') return;
+
+      // King of the Hill win check
+      if (config.mode === 'koth') {
+        const kothWinner = fighters.find((f) => f.kothScore >= 100);
+        const timeUp = config.timeLimitSec > 0 && matchTimeElapsed >= config.timeLimitSec;
+        if (kothWinner || timeUp) {
+          const sorted = [...fighters].sort((a, b) => {
+            if (Math.round(b.kothScore) !== Math.round(a.kothScore)) {
+              return b.kothScore - a.kothScore;
+            }
+            return b.kos - a.kos;
+          });
+          finishMatch(sorted);
+        }
+        return;
+      }
+
+      const aliveFighters = fighters.filter((f) => !f.eliminated);
+      let shouldFinish = false;
+
+      if (config.mode === 'team2v2') {
+        const team1Alive = aliveFighters.some((f) => f.team === 1);
+        const team2Alive = aliveFighters.some((f) => f.team === 2);
+        if (!team1Alive || !team2Alive) shouldFinish = true;
+      } else {
+        if (aliveFighters.length <= 1) shouldFinish = true;
+      }
+
+      const timeUp =
+        !suddenDeathTriggered && config.timeLimitSec > 0 && matchTimeElapsed >= config.timeLimitSec;
+
+      if (timeUp && !shouldFinish) {
+        // Check for Sudden Death tie!
+        const maxStocks = Math.max(...aliveFighters.map((f) => f.stocks));
+        const topStockGroup = aliveFighters.filter((f) => f.stocks === maxStocks);
+        const maxKos = Math.max(...topStockGroup.map((f) => f.kos));
+        const tiedTop = topStockGroup.filter((f) => f.kos === maxKos);
+        if (tiedTop.length > 1 && config.mode !== 'team2v2') {
+          triggerSuddenDeath(tiedTop);
+          return;
+        }
+        shouldFinish = true;
+      }
+
+      if (!shouldFinish) return;
+
+      const sorted = [...fighters].sort((a, b) => {
+        if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+        if (b.stocks !== a.stocks) return b.stocks - a.stocks;
+        if (b.kos !== a.kos) return b.kos - a.kos;
+        return a.damagePercent - b.damagePercent;
+      });
+      finishMatch(sorted);
+    }
+
     function stepSimulation(dt: number) {
+      // Handle Training Lab Reset Signal
+      if (trainingResetSignalRef.current !== lastHandledResetTick) {
+        lastHandledResetTick = trainingResetSignalRef.current;
+        fighters.forEach((f, idx) => {
+          const sp = stage.spawnPoints[idx % stage.spawnPoints.length];
+          f.damagePercent = 0;
+          f.chilledTimer = 0;
+          f.speedBuffTimer = 0;
+          f.shieldHealth = 100;
+          f.shieldStunTimer = 0;
+          f.hitStunTimer = 0;
+          f.move = null;
+          f.ultimateCharge = 100;
+          f.x = sp.x;
+          f.y = sp.y;
+          f.vx = 0;
+          f.vy = 0;
+          spawnParticles(f.x, f.y - 30, 12, '#34D399', 180, 'spark', 4);
+        });
+        projectiles.length = 0;
+        floorTraps.length = 0;
+      }
+
+      // Decay temporary ice platforms
+      for (let i = tempIcePlats.length - 1; i >= 0; i--) {
+        tempIcePlats[i].life -= dt;
+        if (tempIcePlats[i].life <= 0) tempIcePlats.splice(i, 1);
+      }
+
+      const allPlats = getAllPlatforms();
+
       // Update animated platforms
       for (let i = 0; i < stage.platforms.length; i++) {
         const def = stage.platforms[i];
-        const b = platBounds[i];
+        const b = basePlatBounds[i];
         b.prevX = b.x;
         b.prevY = b.y;
         if (def.moveAxis && def.moveRange && def.moveSpeed) {
-          const offset = Math.sin(matchTimeElapsed * def.moveSpeed + (def.movePhase ?? 0)) * def.moveRange;
+          const offset =
+            Math.sin(matchTimeElapsed * def.moveSpeed + (def.movePhase ?? 0)) * def.moveRange;
           if (def.moveAxis === 'x') b.x = def.x + offset;
           else b.y = def.y + offset;
         }
       }
+
+      if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
 
       if (countdownTimer > 0) {
         countdownTimer -= dt;
@@ -1167,7 +1701,288 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         screenShake = Math.max(0, screenShake - dt * 28);
       }
 
-      // Consume human buffered inputs cleanly
+      // Snow motes on Glacier stage
+      if (stage.id === 'glacier' && Math.random() < 0.45) {
+        particles.push({
+          x: (Math.random() - 0.5) * 950,
+          y: -380,
+          vx: (Math.random() - 0.5) * 35,
+          vy: 75 + Math.random() * 40,
+          size: 3,
+          color: '#E0F2FE',
+          life: 5.5,
+          maxLife: 5.5,
+          kind: 'snow',
+        });
+      }
+
+      // Stage Hazards: Volcanic Forge Lava Geysers
+      if (config.hazardsEnabled && stage.hazardKind === 'lava') {
+        lavaTimer -= dt;
+        if (lavaPhase === 'idle' && lavaTimer <= 0) {
+          lavaPhase = 'warn';
+          lavaTimer = 1.65;
+          brawlAudio.playHazardWarning();
+        } else if (lavaPhase === 'warn' && lavaTimer <= 0) {
+          lavaPhase = 'erupt';
+          lavaTimer = 1.85;
+          screenShake = Math.max(screenShake, 8);
+          brawlAudio.playKOExplosion();
+        } else if (lavaPhase === 'erupt') {
+          const geyserXs = [-295, 295];
+          for (const gx of geyserXs) {
+            if (Math.random() < 0.7) {
+              particles.push({
+                x: gx + (Math.random() - 0.5) * 44,
+                y: 135,
+                vx: (Math.random() - 0.5) * 60,
+                vy: -380 - Math.random() * 140,
+                size: 5,
+                color: Math.random() < 0.5 ? '#F97316' : '#FDE047',
+                life: 0.45,
+                maxLife: 0.45,
+                kind: 'trail',
+              });
+            }
+            for (const f of fighters) {
+              if (f.eliminated || f.respawnTimer > 0 || f.invincibleTimer > 0) continue;
+              if (Math.abs(f.x - gx) < 38 && f.y > -165 && f.y < 180) {
+                applyAttackImpact(
+                  null,
+                  2,
+                  'hazard_lava',
+                  f,
+                  gx,
+                  12,
+                  280,
+                  9.5,
+                  -82,
+                  0.06,
+                  true
+                );
+                f.invincibleTimer = Math.max(f.invincibleTimer, 0.5);
+              }
+            }
+          }
+          if (lavaTimer <= 0) {
+            lavaPhase = 'idle';
+            lavaTimer = 8.5;
+          }
+        }
+      }
+
+      // Stage Hazards: Rooftop Dojo Destructible Walls respawn
+      for (const wall of dojoWalls) {
+        if (wall.hp <= 0) {
+          wall.respawnTimer -= dt;
+          if (wall.respawnTimer <= 0) {
+            wall.hp = wall.maxHp;
+            spawnParticles(wall.x, 55, 10, '#F472B6', 140, 'spark', 4);
+          }
+        }
+      }
+
+      // King of the Hill update
+      if (config.mode === 'koth') {
+        kothMoveTimer -= dt;
+        if (kothMoveTimer <= 0) {
+          kothMoveTimer = 14;
+          kothIndex = (kothIndex + 1) % kothAnchors.length;
+          kothZone = {
+            x: kothAnchors[kothIndex].x,
+            y: kothAnchors[kothIndex].y,
+            w: 170,
+            h: 96,
+          };
+          spawnParticles(kothZone.x, kothZone.y - 40, 14, '#FDE047', 170, 'spark', 4.5);
+        }
+
+        const occupants = fighters.filter(
+          (f) =>
+            !f.eliminated &&
+            f.respawnTimer <= 0 &&
+            Math.abs(f.x - kothZone.x) <= kothZone.w * 0.5 &&
+            f.y <= kothZone.y + 18 &&
+            f.y >= kothZone.y - kothZone.h
+        );
+        if (occupants.length === 1) {
+          occupants[0].kothScore = Math.min(100, occupants[0].kothScore + dt * 9.5);
+        }
+      }
+
+      // Stage Items Spawning & Collision
+      if (config.itemsEnabled) {
+        itemSpawnTimer -= dt;
+        if (itemSpawnTimer <= 0 && items.length < 3) {
+          itemSpawnTimer = 6.2 + Math.random() * 3.5;
+          const pool: StageItemRuntime['kind'][] = ['heal', 'bomb', 'warp', 'boots', 'brawlOrb'];
+          const kind = pool[Math.floor(Math.random() * pool.length)];
+          items.push({
+            id: `itm_${Math.random().toString(36).slice(2, 7)}`,
+            kind,
+            x: (Math.random() - 0.5) * 440,
+            y: -260,
+            vy: 0,
+            grounded: false,
+            life: 14,
+            bobPhase: Math.random() * Math.PI * 2,
+          });
+        }
+
+        for (let i = items.length - 1; i >= 0; i--) {
+          const itm = items[i];
+          itm.life -= dt;
+          itm.bobPhase += dt * 4;
+          if (!itm.grounded) {
+            const prevY = itm.y;
+            itm.vy = Math.min(620, itm.vy + 900 * dt);
+            itm.y += itm.vy * dt;
+            for (const p of allPlats) {
+              if (
+                itm.x >= p.x - p.width / 2 &&
+                itm.x <= p.x + p.width / 2 &&
+                prevY <= p.y + 6 &&
+                itm.y >= p.y
+              ) {
+                itm.y = p.y;
+                itm.vy = 0;
+                itm.grounded = true;
+                break;
+              }
+            }
+          }
+
+          let consumed = false;
+          for (const f of fighters) {
+            if (f.eliminated || f.respawnTimer > 0) continue;
+            if (Math.hypot(f.x - itm.x, f.y - 26 * f.scale - (itm.y - 16)) < 36) {
+              consumed = true;
+              itemsUsed += 1;
+              brawlAudio.playItemPickup();
+              if (itm.kind === 'heal') {
+                f.damagePercent = Math.max(0, f.damagePercent - 22);
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'HEAL -22%',
+                  color: '#34D399',
+                  life: 0.85,
+                  scale: 1.0,
+                });
+                spawnParticles(itm.x, itm.y - 14, 10, '#34D399', 160, 'spark', 4);
+              } else if (itm.kind === 'boots') {
+                f.speedBuffTimer = 8.0;
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'SPEED UP!',
+                  color: '#FBBF24',
+                  life: 0.85,
+                  scale: 1.0,
+                });
+                spawnParticles(itm.x, itm.y - 14, 10, '#FBBF24', 160, 'spark', 4);
+              } else if (itm.kind === 'brawlOrb') {
+                f.ultimateCharge = Math.min(100, f.ultimateCharge + 45);
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: '+45% ULT!',
+                  color: '#E879F9',
+                  life: 0.85,
+                  scale: 1.05,
+                });
+                spawnParticles(itm.x, itm.y - 14, 14, '#E879F9', 200, 'spark', 4.5);
+              } else if (itm.kind === 'warp') {
+                f.vy = -820;
+                f.vx = f.facing * 240;
+                f.invincibleTimer = Math.max(f.invincibleTimer, 0.6);
+                f.warpDiveTimer = 0.65;
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'WARP STAR!',
+                  color: '#38BDF8',
+                  life: 0.85,
+                  scale: 1.05,
+                });
+                spawnParticles(itm.x, itm.y - 14, 16, '#38BDF8', 240, 'spark', 4.5);
+              } else if (itm.kind === 'bomb') {
+                // Launches forward as explosive pixel bomb!
+                projectiles.push({
+                  id: `bomb_${Math.random().toString(36).slice(2, 7)}`,
+                  ownerSlotId: f.slotId,
+                  team: f.team,
+                  x: f.x + f.facing * 26,
+                  y: f.y - 30,
+                  vx: f.facing * 450,
+                  vy: -240,
+                  radius: 20,
+                  damage: 20,
+                  baseKb: 360,
+                  kbGrowth: 13.0,
+                  color: '#EF4444',
+                  accentColor: '#FDE047',
+                  life: 2.0,
+                  kind: 'bomb',
+                });
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'BOMB THROW!',
+                  color: '#F87171',
+                  life: 0.75,
+                  scale: 0.95,
+                });
+              }
+              break;
+            }
+          }
+
+          if (consumed || itm.life <= 0 || itm.y > stage.blastZone.bottom) {
+            items.splice(i, 1);
+          }
+        }
+      }
+
+      // Floor Traps (Bramble Down-Special)
+      for (let i = floorTraps.length - 1; i >= 0; i--) {
+        const tr = floorTraps[i];
+        tr.life -= dt;
+        let triggered = false;
+        for (const f of fighters) {
+          if (f.slotId === tr.ownerSlotId || f.eliminated || f.respawnTimer > 0) continue;
+          if (config.mode === 'team2v2' && f.team === tr.team) continue;
+          if (Math.hypot(f.x - tr.x, f.y - tr.y) < 34) {
+            const owner = fighters.find((o) => o.slotId === tr.ownerSlotId) ?? null;
+            applyAttackImpact(
+              owner,
+              tr.team,
+              tr.ownerSlotId,
+              f,
+              tr.x,
+              11,
+              255,
+              9.0,
+              -80,
+              0.06,
+              true
+            );
+            triggered = true;
+            break;
+          }
+        }
+        if (triggered || tr.life <= 0) {
+          if (triggered) spawnParticles(tr.x, tr.y - 10, 12, '#84CC16', 200, 'spark', 4);
+          floorTraps.splice(i, 1);
+        }
+      }
+
+      // Consume human buffered inputs
       const tIn = touchInputRef.current;
       const hLeft = keysDown.has('KeyA') || keysDown.has('ArrowLeft') || tIn.left;
       const hRight = keysDown.has('KeyD') || keysDown.has('ArrowRight') || tIn.right;
@@ -1184,17 +1999,20 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       const hSmash = kbInput.smashQueued || tIn.smashQueued;
       const hSpecial = kbInput.specialQueued || tIn.specialQueued;
       const hDodge = kbInput.dodgeQueued || tIn.dodgeQueued;
+      const hUltimate = kbInput.ultimateQueued || tIn.ultimateQueued;
 
       kbInput.jumpQueued = false;
       kbInput.attackQueued = false;
       kbInput.smashQueued = false;
       kbInput.specialQueued = false;
       kbInput.dodgeQueued = false;
+      kbInput.ultimateQueued = false;
       tIn.jumpQueued = false;
       tIn.attackQueued = false;
       tIn.smashQueued = false;
       tIn.specialQueued = false;
       tIn.dodgeQueued = false;
+      tIn.ultimateQueued = false;
 
       // Update fighters
       for (const f of fighters) {
@@ -1203,7 +2021,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         if (f.respawnTimer > 0) {
           f.respawnTimer -= dt;
           if (f.respawnTimer <= 0) {
-            f.x = 0 + (Math.random() - 0.5) * 90;
+            f.x = (Math.random() - 0.5) * 90;
             f.y = -175;
             f.vx = 0;
             f.vy = 0;
@@ -1215,7 +2033,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             f.upSpecialUsed = false;
             f.invincibleTimer = 2.0;
             f.shieldHealth = 100;
-            spawnParticles(f.x, f.y - 30, 14, f.def.primaryColor, 200, 'spark', 4.5);
+            f.chilledTimer = 0;
+            spawnParticles(f.x, f.y - 30, 14, f.primaryColor, 200, 'spark', 4.5);
           }
           continue;
         }
@@ -1233,12 +2052,54 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         if (f.flashTimer > 0) f.flashTimer = Math.max(0, f.flashTimer - dt);
         if (f.hitStunTimer > 0) f.hitStunTimer = Math.max(0, f.hitStunTimer - dt);
         if (f.shieldStunTimer > 0) f.shieldStunTimer = Math.max(0, f.shieldStunTimer - dt);
+        if (f.shieldParryTimer > 0) f.shieldParryTimer = Math.max(0, f.shieldParryTimer - dt);
         if (f.dodgeTimer > 0) f.dodgeTimer = Math.max(0, f.dodgeTimer - dt);
         if (f.dodgeCooldown > 0) f.dodgeCooldown = Math.max(0, f.dodgeCooldown - dt);
         if (f.dropThroughTimer > 0) f.dropThroughTimer = Math.max(0, f.dropThroughTimer - dt);
         if (f.ledgeLockTimer > 0) f.ledgeLockTimer = Math.max(0, f.ledgeLockTimer - dt);
+        if (f.chilledTimer > 0) f.chilledTimer = Math.max(0, f.chilledTimer - dt);
+        if (f.speedBuffTimer > 0) f.speedBuffTimer = Math.max(0, f.speedBuffTimer - dt);
+        if (f.warpDiveTimer > 0) {
+          f.warpDiveTimer = Math.max(0, f.warpDiveTimer - dt);
+          for (const target of fighters) {
+            if (target.slotId === f.slotId || target.eliminated || target.respawnTimer > 0) continue;
+            if (Math.hypot(target.x - f.x, target.y - f.y) < 52) {
+              applyAttackImpact(
+                f,
+                f.team,
+                f.slotId,
+                target,
+                f.x,
+                16,
+                320,
+                11,
+                -45,
+                0.08,
+                true
+              );
+              f.warpDiveTimer = 0;
+              break;
+            }
+          }
+        }
 
-        // Determine inputs
+        // High-launch speed lines juice!
+        if (f.hitStunTimer > 0 && f.damagePercent >= 105 && Math.hypot(f.vx, f.vy) > 400) {
+          if (Math.random() < 0.75) {
+            particles.push({
+              x: f.x + (Math.random() - 0.5) * 20,
+              y: f.y - 28 + (Math.random() - 0.5) * 20,
+              vx: -f.vx * 0.15,
+              vy: -f.vy * 0.15,
+              size: 4.5,
+              color: f.damagePercent >= 145 ? '#FB7185' : '#FDE047',
+              life: 0.22,
+              maxLife: 0.22,
+              kind: 'trail',
+            });
+          }
+        }
+
         let inLeft = false;
         let inRight = false;
         let inUp = false;
@@ -1249,6 +2110,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         let trigSmash = false;
         let trigSpecial = false;
         let trigDodge = false;
+        let trigUltimate = false;
 
         if (f.isHuman) {
           inLeft = hLeft;
@@ -1261,9 +2123,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           trigSmash = hSmash;
           trigSpecial = hSpecial;
           trigDodge = hDodge;
-          // Tap down to drop through pass-through platforms
+          trigUltimate = hUltimate;
           if (inDown && !f.prevHumanDown && f.grounded && f.standingPlatId) {
-            const sp = platBounds.find((p) => p.id === f.standingPlatId);
+            const sp = allPlats.find((p) => p.id === f.standingPlatId);
             if (sp?.passThrough) {
               f.dropThroughTimer = 0.24;
               f.grounded = false;
@@ -1285,8 +2147,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           trigSmash = ai.smashTrigger;
           trigSpecial = ai.specialTrigger;
           trigDodge = ai.dodgeTrigger;
+          trigUltimate = ai.ultimateTrigger;
           if (inDown && !f.aiPrevDown && f.grounded && f.standingPlatId) {
-            const sp = platBounds.find((p) => p.id === f.standingPlatId);
+            const sp = allPlats.find((p) => p.id === f.standingPlatId);
             if (sp?.passThrough) {
               f.dropThroughTimer = 0.24;
               f.grounded = false;
@@ -1297,7 +2160,6 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           f.aiPrevDown = inDown;
         }
 
-        // Ledge grab handling
         if (f.ledgeGrabbed) {
           f.vx = 0;
           f.vy = 0;
@@ -1322,13 +2184,18 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
         const canAct = f.hitStunTimer <= 0 && f.shieldStunTimer <= 0 && f.dodgeTimer <= 0;
 
-        // Shielding
+        // Shielding + Parry Frame Window
+        const wasShielding = f.shieldActive;
         if (canAct && f.grounded && !f.move && inShield && f.shieldHealth > 8) {
           f.shieldActive = true;
+          if (!wasShielding) {
+            f.shieldParryTimer = 0.14;
+          }
           f.shieldHealth = Math.max(0, f.shieldHealth - dt * 16);
           f.vx *= Math.pow(0.05, dt * 8);
           if (trigDodge && f.dodgeCooldown <= 0) {
             f.shieldActive = false;
+            f.shieldParryTimer = 0;
             f.dodgeTimer = 0.2;
             f.dodgeCooldown = 0.42;
             if (inLeft) f.vx = -480;
@@ -1337,13 +2204,19 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
         } else {
           f.shieldActive = false;
+          f.shieldParryTimer = 0;
           if (!inShield) {
             f.shieldHealth = Math.min(100, f.shieldHealth + dt * 14);
           }
         }
 
         // Air Dodge
-        if (canAct && !f.grounded && !f.move && (trigDodge || (inShield && f.dodgeCooldown <= 0 && hDodge))) {
+        if (
+          canAct &&
+          !f.grounded &&
+          !f.move &&
+          (trigDodge || (inShield && f.dodgeCooldown <= 0 && hDodge))
+        ) {
           if (f.dodgeCooldown <= 0) {
             f.dodgeTimer = 0.22;
             f.dodgeCooldown = 0.52;
@@ -1361,22 +2234,26 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
         }
 
+        const speedMult =
+          (f.chilledTimer > 0 ? 0.7 : 1) * (f.speedBuffTimer > 0 ? 1.3 : 1);
+        const jumpMult = f.speedBuffTimer > 0 ? 1.1 : 1;
+
         // Jumping
         if (canAct && !f.move && !f.shieldActive && trigJump) {
           if (f.grounded) {
             f.grounded = false;
             f.standingPlatId = null;
-            f.vy = f.def.jumpVel;
+            f.vy = f.def.jumpVel * jumpMult;
             f.jumpsUsed = 1;
             f.squashX = 0.8;
             f.squashY = 1.24;
             brawlAudio.playJump(false);
             spawnParticles(f.x, f.y, 6, '#E7E5E4', 110, 'dust', 4);
           } else if (f.jumpsUsed < f.def.maxJumps) {
-            f.vy = f.def.doubleJumpVel;
+            f.vy = f.def.doubleJumpVel * jumpMult;
             f.jumpsUsed += 1;
-            if (inLeft && !inRight) f.vx = -f.def.airSpeed * 0.95;
-            else if (inRight && !inLeft) f.vx = f.def.airSpeed * 0.95;
+            if (inLeft && !inRight) f.vx = -f.def.airSpeed * speedMult * 0.95;
+            else if (inRight && !inLeft) f.vx = f.def.airSpeed * speedMult * 0.95;
             f.squashX = 0.82;
             f.squashY = 1.2;
             brawlAudio.playJump(true);
@@ -1386,7 +2263,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               vx: 0,
               vy: 0,
               size: 10,
-              color: f.def.accentColor,
+              color: f.accentColor,
               life: 0.22,
               maxLife: 0.22,
               kind: 'ring',
@@ -1394,12 +2271,14 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
         }
 
-        // Starting Attacks & Specials
+        // Starting Attacks, Specials & Ultimates
         if (canAct && !f.move && !f.shieldActive) {
           const dirX = (inRight ? 1 : 0) - (inLeft ? 1 : 0);
           if (dirX !== 0) f.facing = dirX > 0 ? 1 : -1;
 
-          if (trigSpecial) {
+          if (trigUltimate && f.ultimateCharge >= 100) {
+            startMove(f, 'ultimate');
+          } else if (trigSpecial) {
             if (inUp && !f.upSpecialUsed) {
               startMove(f, 'upSpecial');
             } else if (inDown) {
@@ -1428,9 +2307,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
         }
 
-        // Horizontal Movement
+        // Horizontal Movement (with Frost Cavern low-friction ice traction!)
+        const isIceFloor = config.hazardsEnabled && stage.hazardKind === 'ice';
         if (f.hitStunTimer > 0) {
-          // Light Directional Influence (DI) + air drag
           const diX = (inRight ? 1 : 0) - (inLeft ? 1 : 0);
           f.vx += diX * 140 * dt;
           f.vx *= Math.pow(0.45, dt);
@@ -1441,30 +2320,29 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           if (f.move && f.grounded) {
             f.vx *= Math.pow(0.02, dt * 4);
           } else if (!f.move || f.move.kind !== 'sideSpecial') {
-            const targetSpd = moveDir * (f.grounded ? f.def.walkSpeed : f.def.airSpeed);
-            const accel = f.grounded ? 2600 : 1450;
+            const targetSpd =
+              moveDir * (f.grounded ? f.def.walkSpeed : f.def.airSpeed) * speedMult;
+            const accel = f.grounded ? (isIceFloor ? 1200 : 2600) : 1450;
             if (moveDir !== 0) {
               if (f.facing !== moveDir && !f.move) f.facing = moveDir > 0 ? 1 : -1;
               if (f.vx < targetSpd) f.vx = Math.min(targetSpd, f.vx + accel * dt);
               else if (f.vx > targetSpd) f.vx = Math.max(targetSpd, f.vx - accel * dt);
             } else {
-              const decel = f.grounded ? 2400 : 420;
+              const decel = f.grounded ? (isIceFloor ? 480 : 2400) : 420;
               if (Math.abs(f.vx) <= decel * dt) f.vx = 0;
               else f.vx -= Math.sign(f.vx) * decel * dt;
             }
           }
         }
 
-        // Carry along moving platform if grounded
         if (f.grounded && f.standingPlatId) {
-          const curPlat = platBounds.find((p) => p.id === f.standingPlatId);
+          const curPlat = allPlats.find((p) => p.id === f.standingPlatId);
           if (curPlat) {
             f.x += curPlat.x - curPlat.prevX;
             f.y += curPlat.y - curPlat.prevY;
           }
         }
 
-        // Gravity & Fast Fall
         const prevY = f.y;
         if (!f.grounded) {
           const fastFall =
@@ -1475,10 +2353,44 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         f.x += f.vx * dt;
         f.y += f.vy * dt;
 
-        // Platform landing & walking off checks
+        // Rooftop Dojo Breakable Wall Collisions
+        for (const wall of dojoWalls) {
+          if (wall.hp <= 0) continue;
+          if (f.y > wall.topY && f.y - f.def.height < wall.bottomY) {
+            if (wall.side === 'left' && f.x - 16 < wall.x + 12 && f.x > wall.x - 36) {
+              if (f.hitStunTimer > 0 && Math.abs(f.vx) > 220) {
+                wall.hp = Math.max(0, wall.hp - 14);
+                f.vx = Math.abs(f.vx) * 0.85;
+                f.x = wall.x + 28;
+                screenShake = Math.max(screenShake, 7);
+                brawlAudio.playHit(10, true);
+                spawnParticles(wall.x + 8, f.y - 30, 10, '#F472B6', 190, 'spark', 4);
+                if (wall.hp <= 0) wall.respawnTimer = 10;
+              } else if (f.vx < 0) {
+                f.x = wall.x + 28;
+                f.vx = 0;
+              }
+            } else if (wall.side === 'right' && f.x + 16 > wall.x - 12 && f.x < wall.x + 36) {
+              if (f.hitStunTimer > 0 && Math.abs(f.vx) > 220) {
+                wall.hp = Math.max(0, wall.hp - 14);
+                f.vx = -Math.abs(f.vx) * 0.85;
+                f.x = wall.x - 28;
+                screenShake = Math.max(screenShake, 7);
+                brawlAudio.playHit(10, true);
+                spawnParticles(wall.x - 8, f.y - 30, 10, '#F472B6', 190, 'spark', 4);
+                if (wall.hp <= 0) wall.respawnTimer = 10;
+              } else if (f.vx > 0) {
+                f.x = wall.x - 28;
+                f.vx = 0;
+              }
+            }
+          }
+        }
+
+        // Platform landing
         let landedPlat: PlatBounds | null = null;
         if (f.vy >= 0) {
-          for (const p of platBounds) {
+          for (const p of allPlats) {
             if (p.passThrough && f.dropThroughTimer > 0) continue;
             const left = p.x - p.width / 2;
             const right = p.x + p.width / 2;
@@ -1503,24 +2415,30 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           f.standingPlatId = landedPlat.id;
           f.jumpsUsed = 0;
           f.upSpecialUsed = false;
-          // Cancel aerial endlag cleanly on landing
-          if (f.move && ['nair', 'fair', 'uair', 'dair'].includes(f.move.kind) && f.move.elapsed > 0.14) {
+          if (
+            f.move &&
+            ['nair', 'fair', 'uair', 'dair'].includes(f.move.kind) &&
+            f.move.elapsed > 0.14
+          ) {
             f.move = null;
           }
-        } else {
-          // Check if walked off platform edge
-          if (f.grounded && f.standingPlatId) {
-            const p = platBounds.find((pl) => pl.id === f.standingPlatId);
-            if (!p || f.x + 14 < p.x - p.width / 2 || f.x - 14 > p.x + p.width / 2) {
-              f.grounded = false;
-              f.standingPlatId = null;
-            }
+        } else if (f.grounded && f.standingPlatId) {
+          const p = allPlats.find((pl) => pl.id === f.standingPlatId);
+          if (!p || f.x + 14 < p.x - p.width / 2 || f.x - 14 > p.x + p.width / 2) {
+            f.grounded = false;
+            f.standingPlatId = null;
           }
         }
 
-        // Ledge Grab Check (only on solid platforms when falling and able to act)
-        if (!f.grounded && f.vy > -60 && f.hitStunTimer <= 0 && f.ledgeLockTimer <= 0 && !f.move) {
-          for (const p of platBounds) {
+        // Ledge Grab Check
+        if (
+          !f.grounded &&
+          f.vy > -60 &&
+          f.hitStunTimer <= 0 &&
+          f.ledgeLockTimer <= 0 &&
+          !f.move
+        ) {
+          for (const p of basePlatBounds) {
             if (p.passThrough) continue;
             const leftX = p.x - p.width / 2;
             const rightX = p.x + p.width / 2;
@@ -1541,12 +2459,12 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
         }
 
-        // Advance active attack move & check hitboxes
+        // Advance active move & check hitboxes + projectiles
         if (f.move) {
           const mv = f.move;
           mv.elapsed += dt;
 
-          // Neutral Special spawns projectile once after startup
+          // Neutral Special projectile spawn
           if (mv.kind === 'neutralSpecial' && !mv.firedProjectile && mv.elapsed >= mv.startup) {
             mv.firedProjectile = true;
             const pKind: ProjectileRuntime['kind'] =
@@ -1558,9 +2476,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
                     ? 'kunai'
                     : f.def.id === 'titan'
                       ? 'boulder'
-                      : 'fireball';
+                      : f.def.id === 'cryo'
+                        ? 'frost'
+                        : f.def.id === 'bramble'
+                          ? 'seed'
+                          : f.def.id === 'echo'
+                            ? 'arrow'
+                            : 'fireball';
             const speed =
-              pKind === 'kunai' ? 680 : pKind === 'spark' ? 560 : pKind === 'boulder' ? 420 : 510;
+              pKind === 'arrow'
+                ? 780
+                : pKind === 'kunai'
+                  ? 680
+                  : pKind === 'spark'
+                    ? 560
+                    : pKind === 'boulder'
+                      ? 420
+                      : 510;
             projectiles.push({
               id: `${f.slotId}_${Math.random().toString(36).slice(2, 7)}`,
               ownerSlotId: f.slotId,
@@ -1568,17 +2500,108 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               x: f.x + f.facing * 28,
               y: f.y - 34,
               vx: f.facing * speed,
-              vy: pKind === 'boulder' ? -110 : 0,
+              vy: pKind === 'boulder' || pKind === 'seed' ? -130 : 0,
               radius: pKind === 'fireball' ? 16 : pKind === 'boulder' ? 15 : 13,
-              damage: (pKind === 'fireball' ? 10 : pKind === 'boulder' ? 12 : 7.5) * f.def.damageMult,
+              damage:
+                (pKind === 'fireball' ? 10 : pKind === 'boulder' ? 12 : 8) * f.def.damageMult,
               baseKb: 220 * f.def.knockbackMult,
               kbGrowth: 8.4 * f.def.knockbackMult,
-              color: f.def.primaryColor,
-              accentColor: f.def.accentColor,
+              color: f.primaryColor,
+              accentColor: f.accentColor,
               life: 1.45,
+              chillDuration: pKind === 'frost' ? 2.6 : 0,
               kind: pKind,
             });
             brawlAudio.playProjectile();
+          }
+
+          // Ultimate signature projectiles
+          if (mv.kind === 'ultimate' && !mv.firedProjectile && mv.elapsed >= mv.startup) {
+            mv.firedProjectile = true;
+            if (f.def.id === 'vanguard') {
+              [-24, 0, 24].forEach((oy) => {
+                projectiles.push({
+                  id: `ult_${Math.random().toString(36).slice(2, 7)}`,
+                  ownerSlotId: f.slotId,
+                  team: f.team,
+                  x: f.x + f.facing * 36,
+                  y: f.y - 36 + oy,
+                  vx: f.facing * 720,
+                  vy: 0,
+                  radius: 26,
+                  damage: 24,
+                  baseKb: 410,
+                  kbGrowth: 15,
+                  color: f.primaryColor,
+                  accentColor: f.accentColor,
+                  life: 1.4,
+                  piercing: true,
+                  hitIds: new Set(),
+                  kind: 'megaWave',
+                });
+              });
+            } else if (f.def.id === 'kaze') {
+              [-0.36, -0.18, 0, 0.18, 0.36].forEach((ang) => {
+                projectiles.push({
+                  id: `ult_${Math.random().toString(36).slice(2, 7)}`,
+                  ownerSlotId: f.slotId,
+                  team: f.team,
+                  x: f.x + f.facing * 24,
+                  y: f.y - 34,
+                  vx: Math.cos(ang) * 760 * f.facing,
+                  vy: Math.sin(ang) * 520,
+                  radius: 15,
+                  damage: 18,
+                  baseKb: 360,
+                  kbGrowth: 13.5,
+                  color: f.primaryColor,
+                  accentColor: f.accentColor,
+                  life: 1.2,
+                  kind: 'kunai',
+                });
+              });
+            } else if (f.def.id === 'echo') {
+              [-140, -70, 0, 70, 140].forEach((ox) => {
+                projectiles.push({
+                  id: `ult_${Math.random().toString(36).slice(2, 7)}`,
+                  ownerSlotId: f.slotId,
+                  team: f.team,
+                  x: f.x + f.facing * 120 + ox,
+                  y: f.y - 260,
+                  vx: f.facing * 90,
+                  vy: 740,
+                  radius: 18,
+                  damage: 20,
+                  baseKb: 380,
+                  kbGrowth: 14,
+                  color: f.primaryColor,
+                  accentColor: f.accentColor,
+                  life: 1.1,
+                  kind: 'arrow',
+                });
+              });
+            } else if (f.def.id === 'pyra') {
+              [0, 1, 2, 3].forEach((dirIdx) => {
+                const ang = (dirIdx / 4) * Math.PI * 2 + 0.4;
+                projectiles.push({
+                  id: `ult_${Math.random().toString(36).slice(2, 7)}`,
+                  ownerSlotId: f.slotId,
+                  team: f.team,
+                  x: f.x,
+                  y: f.y - 34,
+                  vx: Math.cos(ang) * 500,
+                  vy: Math.sin(ang) * 500,
+                  radius: 20,
+                  damage: 21,
+                  baseKb: 375,
+                  kbGrowth: 14,
+                  color: f.primaryColor,
+                  accentColor: f.accentColor,
+                  life: 1.2,
+                  kind: 'fireball',
+                });
+              });
+            }
           }
 
           if (mv.elapsed >= mv.startup && mv.elapsed <= mv.activeEnd) {
@@ -1603,7 +2626,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
                   mv.kbGrowth,
                   mv.angleDeg,
                   mv.hitStop,
-                  mv.heavy
+                  mv.heavy,
+                  mv.chillDuration ?? 0,
+                  mv.pullTarget
                 );
               }
             }
@@ -1623,29 +2648,38 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
         if (outLeft || outRight || outBottom || outTop) {
           f.falls += 1;
-          f.stocks = Math.max(0, f.stocks - 1);
+          if (config.mode !== 'training') {
+            f.stocks = Math.max(0, f.stocks - 1);
+          }
           if (f.lastAttackerSlotId && matchTimeElapsed - f.lastHitTime < 9) {
             const credit = fighters.find((c) => c.slotId === f.lastAttackerSlotId);
             if (credit && credit.slotId !== f.slotId) {
               credit.kos += 1;
+              if (fastestKoSec === null) {
+                fastestKoSec = matchTimeElapsed;
+              }
             }
           }
           f.lastAttackerSlotId = null;
 
-          // Blast beam angle inward from boundary
           const angle = Math.atan2(-f.y, -f.x);
+          const bx = Math.max(bz.left + 20, Math.min(bz.right - 20, f.x));
+          const by = Math.max(bz.top + 20, Math.min(bz.bottom - 20, f.y));
           blastBeams.push({
-            x: Math.max(bz.left + 20, Math.min(bz.right - 20, f.x)),
-            y: Math.max(bz.top + 20, Math.min(bz.bottom - 20, f.y)),
+            x: bx,
+            y: by,
             angle,
-            color: f.def.primaryColor,
+            color: f.primaryColor,
             life: 0.55,
             maxLife: 0.55,
           });
+          // Colored KO blast-zone pixel fireworks
+          spawnParticles(bx, by, 26, f.primaryColor, 380, 'spark', 5.5);
+          spawnParticles(bx, by, 14, f.accentColor, 260, 'spark', 4);
           screenShake = 16;
           brawlAudio.playKOExplosion();
 
-          if (f.stocks <= 0) {
+          if (config.mode !== 'training' && f.stocks <= 0) {
             f.eliminated = true;
           } else {
             f.respawnTimer = 0.95;
@@ -1658,9 +2692,27 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       for (let i = projectiles.length - 1; i >= 0; i--) {
         const pr = projectiles[i];
         pr.life -= dt;
-        if (pr.kind === 'boulder') pr.vy += 650 * dt;
+        if (pr.kind === 'boulder' || pr.kind === 'seed' || pr.kind === 'bomb') {
+          pr.vy += 650 * dt;
+        }
         pr.x += pr.vx * dt;
         pr.y += pr.vy * dt;
+
+        // Seed / Bomb floor bounce
+        if (pr.kind === 'seed' && pr.vy > 0) {
+          for (const p of allPlats) {
+            if (
+              pr.x >= p.x - p.width / 2 &&
+              pr.x <= p.x + p.width / 2 &&
+              pr.y >= p.y - 6 &&
+              pr.y <= p.y + 12
+            ) {
+              pr.y = p.y - 6;
+              pr.vy = -280;
+              break;
+            }
+          }
+        }
 
         if (Math.random() < 0.65) {
           particles.push({
@@ -1678,9 +2730,15 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
         let hit = false;
         for (const target of fighters) {
-          if (target.slotId === pr.ownerSlotId || target.eliminated || target.respawnTimer > 0) continue;
+          if (target.slotId === pr.ownerSlotId || target.eliminated || target.respawnTimer > 0) {
+            continue;
+          }
           if (config.mode === 'team2v2' && target.team === pr.team) continue;
-          const dist = Math.hypot(target.x - pr.x, target.y - target.def.height * 0.5 - pr.y);
+          if (pr.hitIds?.has(target.slotId)) continue;
+          const dist = Math.hypot(
+            target.x - pr.x,
+            target.y - target.def.height * 0.5 - pr.y
+          );
           if (dist <= pr.radius + target.def.width * 0.52) {
             const owner = fighters.find((o) => o.slotId === pr.ownerSlotId) ?? null;
             applyAttackImpact(
@@ -1693,11 +2751,16 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               pr.baseKb,
               pr.kbGrowth,
               -32,
-              0.055,
-              false
+              pr.kind === 'bomb' || pr.kind === 'megaWave' ? 0.09 : 0.055,
+              pr.kind === 'bomb' || pr.kind === 'megaWave',
+              pr.chillDuration ?? 0
             );
-            hit = true;
-            break;
+            if (pr.piercing && pr.hitIds) {
+              pr.hitIds.add(target.slotId);
+            } else {
+              hit = true;
+              break;
+            }
           }
         }
 
@@ -1708,12 +2771,18 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           pr.x > stage.blastZone.right ||
           pr.y > stage.blastZone.bottom
         ) {
-          if (hit) spawnParticles(pr.x, pr.y, 10, pr.color, 210, 'spark', 4);
+          if (hit) {
+            spawnParticles(pr.x, pr.y, pr.kind === 'bomb' ? 22 : 10, pr.color, 240, 'spark', 4.5);
+            if (pr.kind === 'bomb') {
+              screenShake = Math.max(screenShake, 12);
+              brawlAudio.playKOExplosion();
+            }
+          }
           projectiles.splice(i, 1);
         }
       }
 
-      // Update Particles, Blast Beams, Damage Popups
+      // Update Particles, Blast Beams, Popups
       for (let i = particles.length - 1; i >= 0; i--) {
         const pt = particles[i];
         pt.life -= dt;
@@ -1776,7 +2845,11 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
     function drawFighter(f: FighterRuntime) {
       if (f.eliminated || f.respawnTimer > 0) return;
-      if (f.invincibleTimer > 0 && Math.floor(f.invincibleTimer * 18) % 2 === 0 && f.flashTimer <= 0) {
+      if (
+        f.invincibleTimer > 0 &&
+        Math.floor(f.invincibleTimer * 18) % 2 === 0 &&
+        f.flashTimer <= 0
+      ) {
         ctx.globalAlpha = 0.55;
       }
 
@@ -1792,7 +2865,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             : '#FB7185'
           : f.isHuman
             ? '#34D399'
-            : f.def.primaryColor;
+            : f.primaryColor;
       const caretY = Math.round(-f.def.height - 14);
       ctx.fillStyle = '#09090B';
       ctx.fillRect(-7, caretY - 12, 14, 4);
@@ -1808,39 +2881,45 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       const labelTxt = f.isHuman ? 'YOU' : f.label.toUpperCase();
       ctx.fillStyle = '#09090B';
       ctx.fillText(labelTxt, 1, caretY - 16);
-      ctx.fillStyle = '#F8FAFC';
+      ctx.fillStyle = f.isBoss ? '#FACC15' : '#F8FAFC';
       ctx.fillText(labelTxt, 0, caretY - 17);
       ctx.restore();
 
-      ctx.scale(f.facing * f.squashX, f.squashY);
+      ctx.scale(f.facing * f.squashX * f.scale, f.squashY * f.scale);
 
       const hitTint = f.flashTimer > 0;
-      const pri = hitTint ? '#FFFFFF' : f.def.primaryColor;
-      const sec = hitTint ? '#CBD5E1' : f.def.secondaryColor;
-      const acc = hitTint ? '#FFFFFF' : f.def.accentColor;
+      const chilledTint = f.chilledTimer > 0 && !hitTint;
+      const pri = hitTint ? '#FFFFFF' : chilledTint ? '#22D3EE' : f.primaryColor;
+      const sec = hitTint ? '#CBD5E1' : chilledTint ? '#0E7490' : f.secondaryColor;
+      const acc = hitTint ? '#FFFFFF' : chilledTint ? '#ECFEFF' : f.accentColor;
       const outline = hitTint ? '#F8FAFC' : '#09090B';
+
+      // Ultimate Ready / Speed Buff Pixel Aura
+      if (f.ultimateCharge >= 100 && Math.floor(matchTimeElapsed * 10) % 2 === 0) {
+        pRect(-8, -22, 1, 22, '#FDE047');
+        pRect(7, -22, 1, 22, '#FDE047');
+      }
 
       const moving = f.grounded && Math.abs(f.vx) > 25;
       const runFrame = moving ? Math.floor(f.animPhase * 1.4) % 4 : 0;
       const bob = f.grounded ? (runFrame % 2 === 1 ? -1 : 0) : -1;
-      const legOffset = !f.grounded
-        ? 1
-        : runFrame === 1
-          ? 2
-          : runFrame === 3
-            ? -2
-            : 0;
-      const h = f.def.height;
+      const legOffset = !f.grounded ? 1 : runFrame === 1 ? 2 : runFrame === 3 ? -2 : 0;
+      const h = f.def.height / f.scale;
       const isTitan = f.def.id === 'titan';
 
-      // Pixel ground contact shadow
       if (f.grounded) {
         pRect(isTitan ? -7 : -5, 0, isTitan ? 14 : 10, 1, 'rgba(9,9,11,0.5)');
         pRect(isTitan ? -5 : -4, 1, isTitan ? 10 : 8, 1, 'rgba(9,9,11,0.28)');
       }
 
-      // Billowing pixel cape / scarf / flame tail
-      if (f.def.id === 'kaze' || f.def.id === 'vanguard' || f.def.id === 'pyra') {
+      // Billowing pixel cape / scarf / hood
+      if (
+        f.def.id === 'kaze' ||
+        f.def.id === 'vanguard' ||
+        f.def.id === 'pyra' ||
+        f.def.id === 'cryo' ||
+        f.def.id === 'echo'
+      ) {
         const waveStep = Math.round(Math.sin(f.animPhase * 1.5));
         const trailCol = f.def.id === 'pyra' ? '#EA580C' : acc;
         pRect(-5, -13 + bob, 3, 2, outline);
@@ -1850,87 +2929,98 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         pRect(-4, -13 + bob, 2, 2, pri);
       }
 
-      // Pixel Boots & Legs (quantized 3px grid)
+      // Boots & Legs
       const legW = isTitan ? 3 : 2;
-      // Back leg
       pRect(-3 - legOffset, -6, legW + 1, 6, outline);
       pRect(-2 - legOffset, -6, legW, 4, sec);
       pRect(-2 - legOffset, -2, legW, 2, pri);
-      // Front leg
       pRect(1 + legOffset, -6, legW + 1, 6, outline);
       pRect(2 + legOffset, -6, legW, 4, sec);
       pRect(2 + legOffset, -2, legW, 2, pri);
 
-      // Torso (with 1-pixel dark outline)
+      // Torso
       const torsoW = isTitan ? 12 : 9;
       const torsoX = isTitan ? -6 : -4;
       const torsoTop = isTitan ? -16 : -14;
       pRect(torsoX - 1, torsoTop + bob - 1, torsoW + 2, 10, outline);
       pRect(torsoX, torsoTop + bob, torsoW, 8, sec);
-      // Chest Core / Armor Plate
       pRect(torsoX + 2, torsoTop + 2 + bob, torsoW - 4, 4, pri);
       if (f.def.id === 'volt') {
-        // Lightning bolt pixel chest crest
         pRect(-1, torsoTop + 2 + bob, 2, 2, acc);
         pRect(0, torsoTop + 4 + bob, 2, 2, acc);
       } else {
         pRect(torsoX + 3, torsoTop + 3 + bob, 2, 2, acc);
       }
 
-      // Head / Helmet (distinct pixel silhouette per fighter!)
+      // Head / Helmet
       const headTop = isTitan ? -23 : -21;
       const headW = isTitan ? 10 : 8;
       const headX = isTitan ? -5 : -4;
       pRect(headX - 1, headTop + bob - 1, headW + 2, 9, outline);
       pRect(headX, headTop + bob, headW, 7, pri);
 
-      // Unique pixel headgear / crest
+      // Fighter-unique headgear silhouettes
       if (f.def.id === 'vanguard') {
-        // Knight plume & crown horn
         pRect(-2, headTop - 3 + bob, 4, 3, acc);
         pRect(-4, headTop - 2 + bob, 2, 2, acc);
       } else if (f.def.id === 'volt') {
-        // Spiky electric yellow hair spikes
         pRect(-4, headTop - 3 + bob, 2, 3, acc);
         pRect(-1, headTop - 4 + bob, 2, 4, acc);
         pRect(2, headTop - 3 + bob, 2, 3, acc);
       } else if (f.def.id === 'kaze') {
-        // Ninja headband knot
         pRect(headX, headTop + 1 + bob, headW, 2, sec);
         pRect(headX - 3, headTop + 1 + bob, 3, 1, acc);
       } else if (f.def.id === 'titan') {
-        // Twin iron colossus horns
         pRect(headX - 2, headTop - 2 + bob, 2, 3, acc);
         pRect(headX + headW, headTop - 2 + bob, 2, 3, acc);
       } else if (f.def.id === 'pyra') {
-        // Animated flame crown pixels
         const flicker = Math.floor(matchTimeElapsed * 10) % 2;
         pRect(-3, headTop - 3 - flicker + bob, 2, 3, '#EF4444');
         pRect(-1, headTop - 4 + flicker + bob, 3, 4, acc);
         pRect(2, headTop - 3 - flicker + bob, 2, 3, '#FB923C');
+      } else if (f.def.id === 'cryo') {
+        // Pointed frost mage hat / crystal crown
+        pRect(-3, headTop - 2 + bob, 6, 2, sec);
+        pRect(-2, headTop - 5 + bob, 4, 3, pri);
+        pRect(-1, headTop - 7 + bob, 2, 2, acc);
+      } else if (f.def.id === 'bramble') {
+        // Leafy horn hood
+        pRect(-4, headTop - 2 + bob, 3, 2, '#65A30D');
+        pRect(1, headTop - 3 + bob, 3, 3, '#A3E635');
+        pRect(-1, headTop - 2 + bob, 2, 2, acc);
+      } else if (f.def.id === 'echo') {
+        // Cyber archer antenna / visor fin
+        pRect(-4, headTop - 2 + bob, 2, 4, acc);
+        pRect(headX + headW - 1, headTop - 3 + bob, 2, 3, acc);
       }
 
-      // Dark pixel visor & glowing eye pixels
+      // Visor & glowing pixel eye
       pRect(0, headTop + 2 + bob, headX + headW, 3, '#09090B');
       pRect(2, headTop + 3 + bob, isTitan ? 3 : 2, 1, acc);
 
-      // Weapon & Arm Pixel Visuals
+      // Weapon / Attack Pixel Visuals
       const mv = f.move;
       if (mv && mv.elapsed <= mv.activeEnd + 0.06) {
         const swingProg = Math.min(1, mv.elapsed / mv.activeEnd);
         ctx.save();
-        if (f.def.weaponKind === 'sword' || f.def.weaponKind === 'daggers') {
+        if (
+          f.def.weaponKind === 'sword' ||
+          f.def.weaponKind === 'daggers' ||
+          f.def.weaponKind === 'staff'
+        ) {
           const swingAng = -1.1 + swingProg * 2.1;
           ctx.translate(3 * PX, Math.round((-h * 0.56) / PX) * PX + bob * PX);
           ctx.rotate(swingAng);
-          const bladeLen = f.def.weaponKind === 'sword' ? 14 : 9;
+          const bladeLen = f.def.weaponKind === 'daggers' ? 9 : 14;
           pRect(0, -1, bladeLen, 2, outline);
           pRect(1, -1, bladeLen - 2, 1, acc);
           pRect(0, -2, 2, 4, pri);
+          if (f.def.weaponKind === 'staff') {
+            pRect(bladeLen - 2, -3, 4, 6, acc);
+          }
 
-          // Stepped pixel slash arc
           if (mv.elapsed >= mv.startup && mv.elapsed <= mv.activeEnd) {
-            const arcR = Math.round(mv.radius / PX);
+            const arcR = Math.round(mv.radius / f.scale / PX);
             for (let a = -3; a <= 3; a++) {
               const theta = a * 0.25;
               const sx = Math.round(Math.cos(theta) * arcR);
@@ -1939,6 +3029,17 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               pRect(sx + 1, sy, 1, 1, acc);
             }
           }
+        } else if (f.def.weaponKind === 'whip') {
+          // Extended Pixel Vine Whip!
+          const reach = mv.kind === 'sideSpecial' ? 22 : 13;
+          pRect(2, -10 + bob, reach, 2, outline);
+          pRect(3, -10 + bob, reach - 2, 1, pri);
+          pRect(reach, -11 + bob, 3, 3, acc);
+        } else if (f.def.weaponKind === 'bow') {
+          // Drawn Cyber Bow
+          pRect(4, -14 + bob, 2, 10, pri);
+          pRect(3, -13 + bob, 1, 8, acc);
+          pRect(5, -10 + bob, 5, 2, '#FFFFFF');
         } else if (f.def.weaponKind === 'hammer') {
           const hammerAng = -1.4 + swingProg * 2.2;
           ctx.translate(2 * PX, Math.round((-h * 0.54) / PX) * PX + bob * PX);
@@ -1948,11 +3049,13 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           pRect(10, -3, 4, 6, pri);
           pRect(11, -2, 2, 2, acc);
         } else {
-          // Pixel Gauntlets / Solar Orbs stepped burst ring
           if (mv.elapsed >= mv.startup) {
-            const rBlocks = Math.max(4, Math.round((mv.radius * (0.7 + swingProg * 0.35)) / PX));
-            const cx = Math.round(mv.ox / PX);
-            const cy = Math.round(mv.oy / PX);
+            const rBlocks = Math.max(
+              4,
+              Math.round((mv.radius / f.scale * (0.7 + swingProg * 0.35)) / PX)
+            );
+            const cx = Math.round(mv.ox / f.scale / PX);
+            const cy = Math.round(mv.oy / f.scale / PX);
             for (let a = 0; a < 12; a++) {
               const ang = (a / 12) * Math.PI * 2;
               const bx = cx + Math.round(Math.cos(ang) * rBlocks);
@@ -1963,7 +3066,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         }
         ctx.restore();
       } else {
-        // Idle / Run Pixel Weapon Poise
+        // Idle Pixel Weapon Poise
         if (f.def.weaponKind === 'sword') {
           pRect(3, -10 + bob, 2, 2, pri);
           for (let s = 0; s < 6; s++) {
@@ -1977,31 +3080,39 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           pRect(3, -12 + bob, 2, 6, '#78716C');
           pRect(2, -15 + bob, 5, 4, outline);
           pRect(3, -14 + bob, 3, 2, pri);
+        } else if (f.def.weaponKind === 'staff') {
+          pRect(4, -14 + bob, 1, 12, '#78716C');
+          pRect(3, -17 + bob, 3, 3, acc);
+        } else if (f.def.weaponKind === 'whip') {
+          pRect(4, -9 + bob, 4, 2, pri);
+          pRect(6, -7 + bob, 3, 2, acc);
+        } else if (f.def.weaponKind === 'bow') {
+          pRect(4, -14 + bob, 2, 9, pri);
+          pRect(3, -12 + bob, 1, 5, acc);
         } else if (f.def.weaponKind === 'orbs') {
           const orbStep = Math.round(Math.sin(f.animPhase) * 1.2);
           pRect(5 + orbStep, -12 + bob, 3, 3, pri);
           pRect(6 + orbStep, -11 + bob, 1, 1, acc);
         } else {
-          // Volt gauntlets
           pRect(3, -10 + bob, 3, 3, outline);
           pRect(4, -9 + bob, 2, 2, acc);
         }
       }
 
-      // Stepped Pixel Shield Bubble
+      // Stepped Pixel Shield Bubble (+ bright Parry rim during initial window)
       if (f.shieldActive && f.shieldHealth > 0) {
         const sR = Math.round((24 + (f.shieldHealth / 100) * 18) / PX);
         const cy = Math.round((-h * 0.5) / PX);
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        const rimCol = f.shieldParryTimer > 0 ? '#FDE047' : '#BAE6FD';
+        ctx.fillStyle =
+          f.shieldParryTimer > 0 ? 'rgba(253, 224, 71, 0.32)' : 'rgba(56, 189, 248, 0.25)';
         ctx.fillRect((-sR + 1) * PX, (cy - sR + 1) * PX, (sR * 2 - 2) * PX, (sR * 2 - 2) * PX);
-        // Pixel shield border corners
-        pRect(-sR + 2, cy - sR, sR * 2 - 4, 1, '#BAE6FD');
-        pRect(-sR + 2, cy + sR - 1, sR * 2 - 4, 1, '#BAE6FD');
-        pRect(-sR, cy - sR + 2, 1, sR * 2 - 4, '#BAE6FD');
-        pRect(sR - 1, cy - sR + 2, 1, sR * 2 - 4, '#BAE6FD');
+        pRect(-sR + 2, cy - sR, sR * 2 - 4, 1, rimCol);
+        pRect(-sR + 2, cy + sR - 1, sR * 2 - 4, 1, rimCol);
+        pRect(-sR, cy - sR + 2, 1, sR * 2 - 4, rimCol);
+        pRect(sR - 1, cy - sR + 2, 1, sR * 2 - 4, rimCol);
       }
 
-      // Shield stun pixel stars
       if (f.shieldStunTimer > 0) {
         for (let s = 0; s < 3; s++) {
           const sa = matchTimeElapsed * 6 + (s * Math.PI * 2) / 3;
@@ -2050,26 +3161,26 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       ctx.fillStyle = `${stage.accentGlow}55`;
       ctx.fillRect(sunX - 24, sunY - 24, 48, 48);
 
-      // Stepped Pixel Mountain / Ruin Skyline
+      // Stepped Pixel Mountain Skyline
       const shiftX = snap(-cameraX * 0.1);
       const colW = 24;
       ctx.fillStyle = 'rgba(9, 11, 15, 0.42)';
       for (let mx = -colW; mx < ARENA_LOGICAL_W + colW; mx += colW) {
-        const wave = Math.sin((mx - shiftX) * 0.011) * 58 + Math.cos((mx - shiftX) * 0.025) * 30;
+        const wave =
+          Math.sin((mx - shiftX) * 0.011) * 58 + Math.cos((mx - shiftX) * 0.025) * 30;
         const mTop = snap(420 + wave);
         ctx.fillRect(mx, mTop, colW, ARENA_LOGICAL_H - mTop);
       }
 
-      // Square Pixel Motes / Stars
+      // Square Pixel Stars
       for (const m of bgMotes) {
-        const mx = snap(((m.x - cameraX * 0.25 + 1600) % ARENA_LOGICAL_W));
-        const my = snap(((m.y - matchTimeElapsed * m.speed + 1200) % ARENA_LOGICAL_H));
+        const mx = snap((m.x - cameraX * 0.25 + 1600) % ARENA_LOGICAL_W);
+        const my = snap((m.y - matchTimeElapsed * m.speed + 1200) % ARENA_LOGICAL_H);
         const sz = m.r > 2 ? 4 : 2;
         ctx.fillStyle = `rgba(255,255,255,${m.alpha})`;
         ctx.fillRect(mx, my, sz, sz);
       }
 
-      // World transform with pixel-snapped screen shake
       const shakeX = screenShake > 0 ? snap((Math.random() - 0.5) * screenShake) : 0;
       const shakeY = screenShake > 0 ? snap((Math.random() - 0.5) * screenShake) : 0;
 
@@ -2078,34 +3189,86 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       ctx.scale(cameraZoom, cameraZoom);
       ctx.translate(-cameraX, -cameraY);
 
-      // Subtle blast-zone pixel guide
       const bz = stage.blastZone;
-      ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+      ctx.strokeStyle = suddenDeathTriggered
+        ? 'rgba(239, 68, 68, 0.35)'
+        : 'rgba(255,255,255,0.1)';
       ctx.lineWidth = 3;
       ctx.setLineDash([12, 12]);
       ctx.strokeRect(bz.left, bz.top, bz.right - bz.left, bz.bottom - bz.top);
       ctx.setLineDash([]);
 
-      // Stepped Pixel Stage Platforms
-      for (const p of platBounds) {
+      // Draw King of the Hill Capture Zone
+      if (config.mode === 'koth') {
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+        ctx.fillRect(
+          snap(kothZone.x - kothZone.w / 2),
+          snap(kothZone.y - kothZone.h),
+          kothZone.w,
+          kothZone.h
+        );
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(
+          snap(kothZone.x - kothZone.w / 2),
+          snap(kothZone.y - kothZone.h),
+          kothZone.w,
+          kothZone.h
+        );
+        ctx.fillStyle = '#FDE047';
+        ctx.font = '700 10px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('HILL ZONE', Math.round(kothZone.x), Math.round(kothZone.y - kothZone.h - 6));
+        ctx.restore();
+      }
+
+      // Draw Lava Geyser Hazards (Volcanic Forge)
+      if (config.hazardsEnabled && stage.hazardKind === 'lava' && lavaPhase !== 'idle') {
+        const geyserXs = [-295, 295];
+        for (const gx of geyserXs) {
+          if (lavaPhase === 'warn') {
+            const pulse = Math.floor(matchTimeElapsed * 12) % 2 === 0;
+            ctx.fillStyle = pulse ? 'rgba(249, 115, 22, 0.45)' : 'rgba(239, 68, 68, 0.25)';
+            ctx.fillRect(snap(gx - 28), -160, 56, 300);
+            ctx.fillStyle = '#FDE047';
+            ctx.font = '800 11px ui-monospace, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('! LAVA !', gx, -168);
+          } else {
+            ctx.fillStyle = '#EA580C';
+            ctx.fillRect(snap(gx - 26), -165, 52, 310);
+            ctx.fillStyle = '#FDE047';
+            ctx.fillRect(snap(gx - 12), -165, 24, 310);
+          }
+        }
+      }
+
+      // Draw Stage Platforms + Cryo Temp Ice Platforms
+      for (const p of getAllPlatforms()) {
         const x0 = snap(p.x - p.width / 2);
         const y0 = snap(p.y);
         const pw = snap(p.width);
         const ph = snap(p.thickness);
 
-        if (p.passThrough) {
+        if (p.isTempIce) {
+          ctx.fillStyle = '#09090B';
+          ctx.fillRect(x0 - 3, y0 - 3, pw + 6, ph + 6);
+          ctx.fillStyle = '#06B6D4';
+          ctx.fillRect(x0, y0, pw, ph);
+          ctx.fillStyle = '#CFFAFE';
+          ctx.fillRect(x0, y0, pw, 4);
+        } else if (p.passThrough) {
           ctx.fillStyle = '#09090B';
           ctx.fillRect(x0 - 3, y0 - 3, pw + 6, ph + 6);
           ctx.fillStyle = stage.platformColor;
           ctx.fillRect(x0, y0, pw, ph);
           ctx.fillStyle = stage.deckTrimColor;
           ctx.fillRect(x0, y0, pw, 5);
-          // Pixel underside brackets
           ctx.fillStyle = '#09090B';
           ctx.fillRect(x0 + 12, y0 + ph, 10, 6);
           ctx.fillRect(x0 + pw - 22, y0 + ph, 10, 6);
         } else {
-          // Stepped pixel rock island underside
           const tiers = 5;
           for (let t = 0; t < tiers; t++) {
             const inset = snap(18 + t * (pw * 0.068));
@@ -2114,58 +3277,109 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             ctx.fillRect(x0 + inset, y0 + ph + t * 15, tierW, 15);
           }
 
-          // Main deck dark pixel border
           ctx.fillStyle = '#09090B';
           ctx.fillRect(x0 - 3, y0 - 3, pw + 6, ph + 6);
-
-          // Main deck stone fill
           ctx.fillStyle = stage.deckColor;
           ctx.fillRect(x0, y0, pw, ph);
 
-          // Pixel brick pattern across deck face
           ctx.fillStyle = 'rgba(255,255,255,0.06)';
           for (let bx = x0 + 12; bx < x0 + pw - 28; bx += 36) {
             ctx.fillRect(bx, y0 + 14, 24, 8);
             ctx.fillRect(bx + 15, y0 + 28, 22, 8);
           }
 
-          // Top trim strip & pixel grass/plate notches
           ctx.fillStyle = stage.deckTrimColor;
           ctx.fillRect(x0, y0, pw, 9);
           for (let gx = x0 + 16; gx < x0 + pw - 20; gx += 42) {
             ctx.fillRect(gx, y0 + 9, 10, 4);
           }
 
-          // Crisp pixel ledge corner glints
           ctx.fillStyle = '#F8FAFC';
           ctx.fillRect(x0, y0, 12, 4);
           ctx.fillRect(x0 + pw - 12, y0, 12, 4);
         }
       }
 
-      // Draw Pixel Projectiles
+      // Draw Rooftop Dojo Breakable Walls
+      for (const wall of dojoWalls) {
+        if (wall.hp <= 0) continue;
+        const wx = snap(wall.x - 10);
+        const wy = snap(wall.topY);
+        const wh = wall.bottomY - wall.topY;
+        ctx.fillStyle = '#09090B';
+        ctx.fillRect(wx - 3, wy - 3, 26, wh + 6);
+        ctx.fillStyle = wall.hp <= 14 ? '#9F1239' : '#78350F';
+        ctx.fillRect(wx, wy, 20, wh);
+        ctx.fillStyle = '#F472B6';
+        ctx.fillRect(wx, wy, 20, 6);
+        ctx.fillRect(wx, wy + 44, 20, 4);
+        ctx.fillRect(wx, wy + 92, 20, 4);
+      }
+
+      // Draw Bramble Floor Traps
+      for (const tr of floorTraps) {
+        const tx = snap(tr.x);
+        const ty = snap(tr.y);
+        ctx.fillStyle = '#09090B';
+        ctx.fillRect(tx - 16, ty - 9, 32, 9);
+        ctx.fillStyle = '#84CC16';
+        ctx.fillRect(tx - 13, ty - 6, 6, 6);
+        ctx.fillRect(tx - 3, ty - 11, 6, 11);
+        ctx.fillRect(tx + 7, ty - 6, 6, 6);
+      }
+
+      // Draw Stage Items
+      for (const itm of items) {
+        const ix = snap(itm.x);
+        const iy = snap(itm.y - 14 + Math.sin(itm.bobPhase) * 4);
+        ctx.save();
+        ctx.translate(ix, iy);
+        pRect(-5, -5, 10, 10, '#09090B');
+        if (itm.kind === 'heal') {
+          pRect(-4, -4, 8, 8, '#10B981');
+          pRect(-1, -3, 2, 6, '#FFFFFF');
+          pRect(-3, -1, 6, 2, '#FFFFFF');
+        } else if (itm.kind === 'bomb') {
+          pRect(-4, -4, 8, 8, '#EF4444');
+          pRect(-2, -2, 4, 4, '#FDE047');
+        } else if (itm.kind === 'boots') {
+          pRect(-4, -4, 8, 8, '#F59E0B');
+          pRect(-2, -1, 5, 3, '#FEF3C7');
+        } else if (itm.kind === 'warp') {
+          pRect(-4, -4, 8, 8, '#38BDF8');
+          pRect(-2, -2, 4, 4, '#FFFFFF');
+        } else {
+          // Brawl Orb
+          const pulse = Math.floor(matchTimeElapsed * 12) % 2 === 0;
+          pRect(-4, -4, 8, 8, pulse ? '#E879F9' : '#38BDF8');
+          pRect(-2, -2, 4, 4, '#FDE047');
+        }
+        ctx.restore();
+      }
+
+      // Draw Projectiles
       for (const pr of projectiles) {
         ctx.save();
         ctx.translate(snap(pr.x), snap(pr.y));
         const dir = pr.vx < 0 ? -1 : 1;
         ctx.scale(dir, 1);
-        if (pr.kind === 'wave') {
-          pRect(-2, -6, 3, 3, pr.color);
-          pRect(0, -4, 3, 3, pr.accentColor);
-          pRect(1, -1, 3, 3, '#FFFFFF');
-          pRect(0, 2, 3, 3, pr.accentColor);
-          pRect(-2, 4, 3, 3, pr.color);
-        } else if (pr.kind === 'kunai') {
+        if (pr.kind === 'wave' || pr.kind === 'megaWave') {
+          const s = pr.kind === 'megaWave' ? 2 : 1;
+          pRect(-2 * s, -6 * s, 3 * s, 3 * s, pr.color);
+          pRect(0, -4 * s, 3 * s, 3 * s, pr.accentColor);
+          pRect(1 * s, -1 * s, 3 * s, 3 * s, '#FFFFFF');
+          pRect(0, 2 * s, 3 * s, 3 * s, pr.accentColor);
+          pRect(-2 * s, 4 * s, 3 * s, 3 * s, pr.color);
+        } else if (pr.kind === 'kunai' || pr.kind === 'arrow') {
           pRect(-5, -1, 4, 2, '#09090B');
           pRect(-2, -2, 4, 4, pr.color);
           pRect(1, -1, 5, 2, pr.accentColor);
           pRect(5, -1, 2, 2, '#FFFFFF');
-        } else if (pr.kind === 'boulder') {
+        } else if (pr.kind === 'boulder' || pr.kind === 'bomb') {
           pRect(-5, -5, 10, 10, '#09090B');
           pRect(-4, -4, 8, 8, pr.color);
           pRect(-2, -2, 4, 4, pr.accentColor);
         } else {
-          // Pixel Spark / Fireball
           pRect(-5, -4, 10, 8, '#09090B');
           pRect(-4, -5, 8, 10, pr.color);
           pRect(-2, -2, 4, 4, pr.accentColor);
@@ -2174,12 +3388,55 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ctx.restore();
       }
 
-      // Draw Pixel Fighters
+      // Draw Fighters
       for (const f of fighters) {
         drawFighter(f);
       }
 
-      // Draw Pixel Particles
+      // Training Mode Hitbox / Frame-Data Overlay
+      if (showHitboxesRef.current) {
+        for (const f of fighters) {
+          if (f.eliminated || f.respawnTimer > 0) continue;
+          ctx.save();
+          // Hurtbox
+          ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(
+            f.x - f.def.width * 0.5,
+            f.y - f.def.height,
+            f.def.width,
+            f.def.height
+          );
+          if (f.move) {
+            const mv = f.move;
+            const isActive = mv.elapsed >= mv.startup && mv.elapsed <= mv.activeEnd;
+            const hx = f.x + mv.ox * f.facing;
+            const hy = f.y + mv.oy;
+            ctx.beginPath();
+            ctx.arc(hx, hy, mv.radius, 0, Math.PI * 2);
+            ctx.fillStyle = isActive
+              ? 'rgba(244, 63, 94, 0.35)'
+              : 'rgba(251, 191, 36, 0.2)';
+            ctx.fill();
+            ctx.strokeStyle = isActive ? '#F43F5E' : '#FBBF24';
+            ctx.stroke();
+
+            ctx.fillStyle = '#F8FAFC';
+            ctx.font = '700 10px ui-monospace, monospace';
+            ctx.textAlign = 'center';
+            const fCur = Math.round(mv.elapsed * 60);
+            const fTot = Math.round(mv.total * 60);
+            ctx.fillText(
+              `${mv.kind} ${fCur}/${fTot}f`,
+              f.x,
+              f.y - f.def.height - 32
+            );
+          }
+          ctx.restore();
+        }
+      }
+
+      // Draw Particles
       for (const pt of particles) {
         const alpha = Math.max(0, pt.life / pt.maxLife);
         ctx.globalAlpha = alpha;
@@ -2189,14 +3446,14 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           ctx.lineWidth = 3;
           ctx.strokeRect(snap(pt.x - r), snap(pt.y - r), r * 2, r * 2);
         } else {
-          const sz = Math.max(3, snap(pt.size * 2 * alpha));
+          const sz = Math.max(3, snap(pt.size * 2 * (pt.kind === 'snow' ? 1 : alpha)));
           ctx.fillStyle = pt.color;
           ctx.fillRect(snap(pt.x - sz * 0.5), snap(pt.y - sz * 0.5), sz, sz);
         }
       }
       ctx.globalAlpha = 1;
 
-      // Draw Stepped Pixel KO Blast Beams
+      // Draw KO Blast Beams
       for (const bm of blastBeams) {
         const alpha = Math.max(0, bm.life / bm.maxLife);
         ctx.save();
@@ -2211,7 +3468,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ctx.restore();
       }
 
-      // Draw Pixel Damage Popups
+      // Draw Damage Popups
       for (const pp of popups) {
         ctx.save();
         ctx.globalAlpha = Math.min(1, pp.life * 2);
@@ -2224,7 +3481,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ctx.restore();
       }
 
-      ctx.restore(); // end world transform
+      ctx.restore();
 
       // Offscreen Fighter Pixel Badges
       for (const f of fighters) {
@@ -2237,7 +3494,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           ctx.save();
           ctx.fillStyle = '#09090B';
           ctx.fillRect(bx - 22, by - 16, 44, 32);
-          ctx.strokeStyle = f.def.primaryColor;
+          ctx.strokeStyle = f.primaryColor;
           ctx.lineWidth = 3;
           ctx.strokeRect(bx - 21, by - 15, 42, 30);
           ctx.fillStyle = '#F8FAFC';
@@ -2249,7 +3506,20 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         }
       }
 
-      // Retro Pixel Countdown Overlay
+      // Dynamic Sudden Death Banner
+      if (bannerTimer > 0 && bannerText) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.72)';
+        ctx.fillRect(0, ARENA_LOGICAL_H * 0.2, ARENA_LOGICAL_W, 74);
+        ctx.font = '900 40px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#EF4444';
+        ctx.fillText(bannerText, ARENA_LOGICAL_W * 0.5, ARENA_LOGICAL_H * 0.2 + 37);
+        ctx.restore();
+      }
+
+      // Countdown Overlay
       if (countdownTimer > 0) {
         const text = countdownTimer > 0.5 ? `${Math.ceil(countdownTimer * 1.8)}` : 'BRAWL!';
         ctx.save();
@@ -2276,18 +3546,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         slotId: f.slotId,
         label: f.label,
         fighterId: f.def.id,
+        paletteId: f.paletteId,
         isHuman: f.isHuman,
+        isBoss: f.isBoss,
         team: f.team,
         stocks: f.stocks,
         damagePercent: Math.round(f.damagePercent),
         kos: f.kos,
         eliminated: f.eliminated,
         shieldHealth: Math.round(f.shieldHealth),
+        ultimateCharge: Math.round(f.ultimateCharge),
+        chilledTimer: f.chilledTimer,
+        kothScore: Math.round(f.kothScore),
       }));
       const remaining =
-        config.timeLimitSec > 0
-          ? Math.max(0, Math.ceil(config.timeLimitSec - matchTimeElapsed))
-          : null;
+        config.mode === 'training' || suddenDeathTriggered || config.timeLimitSec <= 0
+          ? null
+          : Math.max(0, Math.ceil(config.timeLimitSec - matchTimeElapsed));
       onHudUpdateRef.current(hud, remaining);
     };
 

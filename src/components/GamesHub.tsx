@@ -320,8 +320,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       id: 'brawl',
       shortLabel: 'Brawl',
       title: 'Skybound Brawl',
-      kicker: '2D Platform Fighter · 5 Fighters · Calibrated AI Bots',
-      hook: 'Chain aerial combos, charge Smash finishers, and knock smart bots off floating sky arenas in 1v1, FFA, or 2v2 Teams.',
+      kicker: '2D Platform Fighter · 8 Fighters · Calibrated AI Bots',
+      hook: 'Chain aerial combos, charge Ultimate finishers, and knock smart bots off 7 dynamic stages in 1v1, FFA, Arcade Boss Rush, or King of the Hill.',
       ctaLabel: 'Play Skybound Brawl',
       cover: brawlHubCover,
       alt: 'Armored blade warrior clashing with a lightning striker over floating sky temple platforms',
@@ -1079,7 +1079,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
                   <span>2D Platform Fighter</span>
                   <span aria-hidden="true">·</span>
-                  <span>5 Fighters</span>
+                  <span>8 Fighters</span>
                   <span aria-hidden="true">·</span>
                   <span>vs Bots</span>
                 </div>
@@ -1087,7 +1087,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   Skybound Brawl
                 </h3>
                 <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                  Smash-style platform combat across 4 sky stages. Chain aerials, Smash finishers, shields, and Up-Special recoveries against 4 tiers of AI bots.
+                  Smash-style pixel combat across 7 stages with Ultimates, Stage Items, Hazards, Arcade Boss Rush, King of the Hill, and Training Lab.
                 </p>
               </div>
 

@@ -607,6 +607,8 @@ export function loadBrawlProgress(): StoredBrawlProgress {
     selectedMode: raw.selectedMode ?? '1v1',
     selectedDifficulty: raw.selectedDifficulty ?? 'brawler',
     selectedStocks: typeof raw.selectedStocks === 'number' ? raw.selectedStocks : 3,
+    itemsEnabled: typeof raw.itemsEnabled === 'boolean' ? raw.itemsEnabled : true,
+    hazardsEnabled: typeof raw.hazardsEnabled === 'boolean' ? raw.hazardsEnabled : true,
     matchesPlayed: typeof raw.matchesPlayed === 'number' ? raw.matchesPlayed : 0,
     wins: typeof raw.wins === 'number' ? raw.wins : 0,
     totalKos: typeof raw.totalKos === 'number' ? raw.totalKos : 0,
@@ -614,6 +616,15 @@ export function loadBrawlProgress(): StoredBrawlProgress {
       typeof raw.highestDamageMatch === 'number' ? raw.highestDamageMatch : 0,
     bestAceStreak: typeof raw.bestAceStreak === 'number' ? raw.bestAceStreak : 0,
     currentAceStreak: typeof raw.currentAceStreak === 'number' ? raw.currentAceStreak : 0,
+    arcadeClears: typeof raw.arcadeClears === 'number' ? raw.arcadeClears : 0,
+    arcadeBestTimeSec:
+      typeof raw.arcadeBestTimeSec === 'number' ? raw.arcadeBestTimeSec : null,
+    selectedPalettes:
+      raw.selectedPalettes && typeof raw.selectedPalettes === 'object'
+        ? raw.selectedPalettes
+        : {},
+    fighterMastery:
+      raw.fighterMastery && typeof raw.fighterMastery === 'object' ? raw.fighterMastery : {},
   };
 }
 
@@ -623,6 +634,9 @@ export function saveBrawlSelection(updates: {
   selectedMode?: BrawlMatchMode;
   selectedDifficulty?: BrawlBotDifficulty;
   selectedStocks?: number;
+  itemsEnabled?: boolean;
+  hazardsEnabled?: boolean;
+  selectedPalettes?: Partial<Record<BrawlFighterId, string>>;
 }): StoredBrawlProgress {
   const cur = loadBrawlProgress();
   const next: StoredBrawlProgress = {
@@ -632,16 +646,22 @@ export function saveBrawlSelection(updates: {
     selectedMode: updates.selectedMode ?? cur.selectedMode,
     selectedDifficulty: updates.selectedDifficulty ?? cur.selectedDifficulty,
     selectedStocks: updates.selectedStocks ?? cur.selectedStocks,
+    itemsEnabled: updates.itemsEnabled ?? cur.itemsEnabled,
+    hazardsEnabled: updates.hazardsEnabled ?? cur.hazardsEnabled,
+    selectedPalettes: updates.selectedPalettes ?? cur.selectedPalettes,
   };
   safeWriteJson(BRAWL_PROGRESS_KEY, next);
   return next;
 }
 
 export function recordBrawlMatchResult(params: {
+  fighterId: BrawlFighterId;
   won: boolean;
   kos: number;
   damageDealt: number;
   difficulty: BrawlBotDifficulty;
+  arcadeCleared?: boolean;
+  arcadeTotalSec?: number;
 }): StoredBrawlProgress {
   const cur = loadBrawlProgress();
   const nextAceStreak =
@@ -650,6 +670,22 @@ export function recordBrawlMatchResult(params: {
         ? cur.currentAceStreak + 1
         : 0
       : cur.currentAceStreak;
+
+  const prevMastery = cur.fighterMastery[params.fighterId] ?? {
+    wins: 0,
+    kos: 0,
+    damage: 0,
+    matches: 0,
+  };
+
+  let nextArcadeBest = cur.arcadeBestTimeSec;
+  if (params.arcadeCleared && typeof params.arcadeTotalSec === 'number' && params.arcadeTotalSec > 0) {
+    nextArcadeBest =
+      cur.arcadeBestTimeSec === null
+        ? params.arcadeTotalSec
+        : Math.min(cur.arcadeBestTimeSec, params.arcadeTotalSec);
+  }
+
   const next: StoredBrawlProgress = {
     ...cur,
     matchesPlayed: cur.matchesPlayed + 1,
@@ -658,6 +694,17 @@ export function recordBrawlMatchResult(params: {
     highestDamageMatch: Math.max(cur.highestDamageMatch, params.damageDealt),
     currentAceStreak: nextAceStreak,
     bestAceStreak: Math.max(cur.bestAceStreak, nextAceStreak),
+    arcadeClears: cur.arcadeClears + (params.arcadeCleared ? 1 : 0),
+    arcadeBestTimeSec: nextArcadeBest,
+    fighterMastery: {
+      ...cur.fighterMastery,
+      [params.fighterId]: {
+        wins: prevMastery.wins + (params.won ? 1 : 0),
+        kos: prevMastery.kos + params.kos,
+        damage: prevMastery.damage + params.damageDealt,
+        matches: prevMastery.matches + 1,
+      },
+    },
   };
   safeWriteJson(BRAWL_PROGRESS_KEY, next);
   return next;

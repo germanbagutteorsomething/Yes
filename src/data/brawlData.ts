@@ -2,8 +2,10 @@ import type {
   BrawlBotDifficulty,
   BrawlFighterDef,
   BrawlFighterId,
+  BrawlFighterPalette,
   BrawlStageDef,
   BrawlStageId,
+  StoredBrawlProgress,
 } from '../types/brawl';
 
 export const BRAWL_FIGHTERS: BrawlFighterDef[] = [
@@ -39,6 +41,8 @@ export const BRAWL_FIGHTERS: BrawlFighterDef[] = [
       upDesc: 'Soaring vertical spin slash for crisp ledge recovery.',
       downName: 'Aegis Shockwave',
       downDesc: 'Slams aura blade into the deck, launching nearby rivals.',
+      ultimateName: 'Hyper Aegis Beam',
+      ultimateDesc: 'Unleashes a massive emerald energy slash beam across the arena.',
     },
   },
   {
@@ -73,6 +77,8 @@ export const BRAWL_FIGHTERS: BrawlFighterDef[] = [
       upDesc: 'Explodes upward in a streak of gold lightning.',
       downName: 'Static Burst',
       downDesc: 'Releases an electric ring around you to break pressure.',
+      ultimateName: 'Thunderstorm Surge',
+      ultimateDesc: 'Calls twin lightning pillars and a supercharged shockwave.',
     },
   },
   {
@@ -107,6 +113,8 @@ export const BRAWL_FIGHTERS: BrawlFighterDef[] = [
       upDesc: 'Acrobatic ascending slash paired with 3 total jumps.',
       downName: 'Dive Kick',
       downDesc: 'Angles downward in mid-air for surprise meteor hits.',
+      ultimateName: 'Phantom Kunai Storm',
+      ultimateDesc: 'Fires a fan of shadow kunai followed by a blistering omni-slash.',
     },
   },
   {
@@ -141,6 +149,8 @@ export const BRAWL_FIGHTERS: BrawlFighterDef[] = [
       upDesc: 'Fires twin thrusters skyward before crashing down.',
       downName: 'Earthquake Stomp',
       downDesc: 'Heavy ground slam that launches all nearby opponents.',
+      ultimateName: 'Cataclysm Meteor',
+      ultimateDesc: 'Drops a colossal hammer shockwave that shakes the entire stage.',
     },
   },
   {
@@ -175,6 +185,116 @@ export const BRAWL_FIGHTERS: BrawlFighterDef[] = [
       upDesc: 'Rises on fiery wings to recover from deep off-stage.',
       downName: 'Inferno Nova',
       downDesc: 'Erupts in a radial starburst to clear encroaching fighters.',
+      ultimateName: 'Supernova Sunburst',
+      ultimateDesc: 'Ignites a blazing solar explosion launching rivals in every direction.',
+    },
+  },
+  {
+    id: 'cryo',
+    name: 'Cryo',
+    title: 'Frost Weaver',
+    archetype: 'Ice Mage · Control',
+    tagline: 'Chilling frostbolts that slow enemies and conjure temporary pixel ice platforms.',
+    primaryColor: '#06B6D4',
+    secondaryColor: '#164E63',
+    accentColor: '#CFFAFE',
+    weaponKind: 'staff',
+    weight: 96,
+    walkSpeed: 350,
+    airSpeed: 325,
+    jumpVel: -660,
+    doubleJumpVel: -635,
+    maxJumps: 2,
+    gravity: 1480,
+    fastFallMult: 1.52,
+    damageMult: 0.98,
+    knockbackMult: 1.02,
+    width: 40,
+    height: 62,
+    stats: { speed: 6, power: 7, weight: 5, recovery: 8 },
+    specials: {
+      neutralName: 'Frostbolt',
+      neutralDesc: 'Launches an ice shard that chills and slows struck opponents.',
+      sideName: 'Glacier Dash',
+      sideDesc: 'Skates forward on frost mist, chilling fighters in your path.',
+      upName: 'Cryo Geyser',
+      upDesc: 'Boosts skyward on a column of crystalline ice.',
+      downName: 'Ice Block',
+      downDesc: 'Conjures a temporary frost platform beneath you for 4.5s.',
+      ultimateName: 'Absolute Zero',
+      ultimateDesc: 'Unleashes a roaring blizzard wave that deeply chills and launches foes.',
+    },
+  },
+  {
+    id: 'bramble',
+    name: 'Bramble',
+    title: 'Thorn Warden',
+    archetype: 'Vine Grappler',
+    tagline: 'Long-range pixel vine tethers that yank rivals inward plus floor spike traps.',
+    primaryColor: '#84CC16',
+    secondaryColor: '#365314',
+    accentColor: '#ECFCCB',
+    weaponKind: 'whip',
+    weight: 112,
+    walkSpeed: 335,
+    airSpeed: 290,
+    jumpVel: -655,
+    doubleJumpVel: -625,
+    maxJumps: 2,
+    gravity: 1640,
+    fastFallMult: 1.58,
+    damageMult: 1.1,
+    knockbackMult: 1.06,
+    width: 44,
+    height: 64,
+    stats: { speed: 5, power: 8, weight: 8, recovery: 7 },
+    specials: {
+      neutralName: 'Seed Burst',
+      neutralDesc: 'Fires a bouncing thorn pod across the stage.',
+      sideName: 'Vine Tether',
+      sideDesc: 'Long-reach whip lash that yanks distant foes straight into combo range.',
+      upName: 'Sprout Vault',
+      upDesc: 'Launches upward off a coiling vine whip.',
+      downName: 'Bramble Snare',
+      downDesc: 'Plants a thorny floor trap that erupts under enemies.',
+      ultimateName: 'Briar Coliseum',
+      ultimateDesc: 'Erupts giant thorny roots across the stage around Bramble.',
+    },
+  },
+  {
+    id: 'echo',
+    name: 'Echo',
+    title: 'Cyber Archer',
+    archetype: 'Precision Marksman',
+    tagline: 'High-speed plasma arrows, nimble backsteps, and instant phase-blink recovery.',
+    primaryColor: '#A855F7',
+    secondaryColor: '#3B0764',
+    accentColor: '#F3E8FF',
+    weaponKind: 'bow',
+    weight: 86,
+    walkSpeed: 410,
+    airSpeed: 360,
+    jumpVel: -675,
+    doubleJumpVel: -645,
+    maxJumps: 2,
+    gravity: 1540,
+    fastFallMult: 1.62,
+    damageMult: 1.0,
+    knockbackMult: 1.02,
+    width: 38,
+    height: 60,
+    stats: { speed: 9, power: 7, weight: 4, recovery: 9 },
+    specials: {
+      neutralName: 'Plasma Arrow',
+      neutralDesc: 'Shoots a piercing high-velocity laser bolt across the screen.',
+      sideName: 'Volt Volley',
+      sideDesc: 'Dashes forward and fires twin close-range energy bolts.',
+      upName: 'Phase Blink',
+      upDesc: 'Teleports skyward in a burst of cyber pixels with an exit shockwave.',
+      downName: 'Pulse Mine',
+      downDesc: 'Drops a hovering arc burst to punish rushdown fighters.',
+      ultimateName: 'Orbital Arrow Rain',
+      ultimateDesc: 'Teleports overhead and rains a volley of piercing plasma arrows.',
     },
   },
 ];
@@ -184,6 +304,298 @@ export const BRAWL_FIGHTERS_BY_ID: Record<BrawlFighterId, BrawlFighterDef> =
     acc[f.id] = f;
     return acc;
   }, {} as Record<BrawlFighterId, BrawlFighterDef>);
+
+export const BRAWL_FIGHTER_PALETTES: Record<BrawlFighterId, BrawlFighterPalette[]> = {
+  vanguard: [
+    {
+      id: 'default',
+      name: 'Emerald Knight',
+      primaryColor: '#10B981',
+      secondaryColor: '#064E3B',
+      accentColor: '#A7F3D0',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'royal',
+      name: 'Azure Paladin',
+      primaryColor: '#3B82F6',
+      secondaryColor: '#1E3A8A',
+      accentColor: '#DBEAFE',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Vanguard KOs',
+    },
+    {
+      id: 'crimson',
+      name: 'Crimson Sovereign',
+      primaryColor: '#F43F5E',
+      secondaryColor: '#4C0519',
+      accentColor: '#FFE4E6',
+      unlockType: 'arcade',
+      unlockTarget: 1,
+      unlockLabel: 'Clear Arcade',
+    },
+  ],
+  volt: [
+    {
+      id: 'default',
+      name: 'Storm Gold',
+      primaryColor: '#F59E0B',
+      secondaryColor: '#1E293B',
+      accentColor: '#FDE68A',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'plasma',
+      name: 'Overcharge Cyan',
+      primaryColor: '#22D3EE',
+      secondaryColor: '#0F172A',
+      accentColor: '#ECFEFF',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Volt KOs',
+    },
+    {
+      id: 'obsidian',
+      name: 'Midnight Surge',
+      primaryColor: '#E879F9',
+      secondaryColor: '#18181B',
+      accentColor: '#FDF4FF',
+      unlockType: 'wins',
+      unlockTarget: 3,
+      unlockLabel: '3 Volt Wins',
+    },
+  ],
+  kaze: [
+    {
+      id: 'default',
+      name: 'Sky Mist',
+      primaryColor: '#38BDF8',
+      secondaryColor: '#0F172A',
+      accentColor: '#BAE6FD',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'crimson-oni',
+      name: 'Blood Moon',
+      primaryColor: '#FB7185',
+      secondaryColor: '#1F1215',
+      accentColor: '#FECDD3',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Kaze KOs',
+    },
+    {
+      id: 'jade',
+      name: 'Jade Phantom',
+      primaryColor: '#34D399',
+      secondaryColor: '#052E16',
+      accentColor: '#DCFCE7',
+      unlockType: 'wins',
+      unlockTarget: 3,
+      unlockLabel: '3 Kaze Wins',
+    },
+  ],
+  titan: [
+    {
+      id: 'default',
+      name: 'Forge Red',
+      primaryColor: '#EF4444',
+      secondaryColor: '#27272A',
+      accentColor: '#FCA5A5',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'steel',
+      name: 'Cobalt Mech',
+      primaryColor: '#60A5FA',
+      secondaryColor: '#1E293B',
+      accentColor: '#E0F2FE',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Titan KOs',
+    },
+    {
+      id: 'gilded',
+      name: 'Gilded Colossus',
+      primaryColor: '#FACC15',
+      secondaryColor: '#292524',
+      accentColor: '#FEF9C3',
+      unlockType: 'arcade',
+      unlockTarget: 1,
+      unlockLabel: 'Clear Arcade',
+    },
+  ],
+  pyra: [
+    {
+      id: 'default',
+      name: 'Solar Flare',
+      primaryColor: '#FB923C',
+      secondaryColor: '#4C1D95',
+      accentColor: '#FDE047',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'blueflame',
+      name: 'Cobalt Phoenix',
+      primaryColor: '#38BDF8',
+      secondaryColor: '#312E81',
+      accentColor: '#E0F2FE',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Pyra KOs',
+    },
+    {
+      id: 'eclipse',
+      name: 'Solar Eclipse',
+      primaryColor: '#F43F5E',
+      secondaryColor: '#18181B',
+      accentColor: '#FDE047',
+      unlockType: 'wins',
+      unlockTarget: 3,
+      unlockLabel: '3 Pyra Wins',
+    },
+  ],
+  cryo: [
+    {
+      id: 'default',
+      name: 'Glacier Teal',
+      primaryColor: '#06B6D4',
+      secondaryColor: '#164E63',
+      accentColor: '#CFFAFE',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'aurora',
+      name: 'Aurora Borealis',
+      primaryColor: '#34D399',
+      secondaryColor: '#1E1B4B',
+      accentColor: '#A7F3D0',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Cryo KOs',
+    },
+    {
+      id: 'amethyst',
+      name: 'Permafrost Crystal',
+      primaryColor: '#C084FC',
+      secondaryColor: '#1E293B',
+      accentColor: '#F3E8FF',
+      unlockType: 'wins',
+      unlockTarget: 3,
+      unlockLabel: '3 Cryo Wins',
+    },
+  ],
+  bramble: [
+    {
+      id: 'default',
+      name: 'Forest Vine',
+      primaryColor: '#84CC16',
+      secondaryColor: '#365314',
+      accentColor: '#ECFCCB',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'autumn',
+      name: 'Autumn Briar',
+      primaryColor: '#F97316',
+      secondaryColor: '#431407',
+      accentColor: '#FED7AA',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Bramble KOs',
+    },
+    {
+      id: 'sakura',
+      name: 'Sakura Thorn',
+      primaryColor: '#F472B6',
+      secondaryColor: '#3F1D38',
+      accentColor: '#FCE7F3',
+      unlockType: 'wins',
+      unlockTarget: 3,
+      unlockLabel: '3 Bramble Wins',
+    },
+  ],
+  echo: [
+    {
+      id: 'default',
+      name: 'Cyber Violet',
+      primaryColor: '#A855F7',
+      secondaryColor: '#3B0764',
+      accentColor: '#F3E8FF',
+      unlockType: 'default',
+      unlockTarget: 0,
+      unlockLabel: 'Starter',
+    },
+    {
+      id: 'neon',
+      name: 'Synth Lime',
+      primaryColor: '#4ADE80',
+      secondaryColor: '#0F172A',
+      accentColor: '#DCFCE7',
+      unlockType: 'kos',
+      unlockTarget: 5,
+      unlockLabel: '5 Echo KOs',
+    },
+    {
+      id: 'stealth',
+      name: 'Ghost Spec',
+      primaryColor: '#E2E8F0',
+      secondaryColor: '#09090B',
+      accentColor: '#38BDF8',
+      unlockType: 'arcade',
+      unlockTarget: 1,
+      unlockLabel: 'Clear Arcade',
+    },
+  ],
+};
+
+export function isPaletteUnlocked(
+  fighterId: BrawlFighterId,
+  palette: BrawlFighterPalette,
+  progress: StoredBrawlProgress
+): boolean {
+  if (palette.unlockType === 'default') return true;
+  const mastery = progress.fighterMastery?.[fighterId];
+  if (palette.unlockType === 'kos') {
+    return (mastery?.kos ?? 0) >= palette.unlockTarget;
+  }
+  if (palette.unlockType === 'wins') {
+    return (mastery?.wins ?? 0) >= palette.unlockTarget;
+  }
+  if (palette.unlockType === 'arcade') {
+    return (progress.arcadeClears ?? 0) >= palette.unlockTarget;
+  }
+  return false;
+}
+
+export function getFighterPaletteColors(
+  fighterId: BrawlFighterId,
+  paletteId?: string
+): { primaryColor: string; secondaryColor: string; accentColor: string } {
+  const def = BRAWL_FIGHTERS_BY_ID[fighterId];
+  const palettes = BRAWL_FIGHTER_PALETTES[fighterId];
+  const match = paletteId ? palettes.find((p) => p.id === paletteId) : undefined;
+  return {
+    primaryColor: match?.primaryColor ?? def.primaryColor,
+    secondaryColor: match?.secondaryColor ?? def.secondaryColor,
+    accentColor: match?.accentColor ?? def.accentColor,
+  };
+}
 
 export const BRAWL_STAGES: BrawlStageDef[] = [
   {
@@ -316,6 +728,83 @@ export const BRAWL_STAGES: BrawlStageDef[] = [
       { id: 'high-arch', x: 0, y: -135, width: 150, thickness: 15, passThrough: true },
     ],
   },
+  {
+    id: 'volcano',
+    name: 'Volcanic Forge',
+    subtitle: 'Molten Geyser Crag',
+    description: 'Obsidian anvil perched above magma vents that periodically erupt along the flanks.',
+    skyTop: '#1D0906',
+    skyBottom: '#7C2D12',
+    accentGlow: '#F97316',
+    deckColor: '#1C1917',
+    deckTrimColor: '#F97316',
+    platformColor: '#44403C',
+    hazardKind: 'lava',
+    hazardLabel: 'Lava Geysers',
+    blastZone: { left: -940, right: 940, top: -630, bottom: 540 },
+    spawnPoints: [
+      { x: -220, y: 0, facing: 1 },
+      { x: 220, y: 0, facing: -1 },
+      { x: -150, y: -120, facing: 1 },
+      { x: 150, y: -120, facing: -1 },
+    ],
+    platforms: [
+      { id: 'volcano-main', x: 0, y: 120, width: 720, thickness: 50, passThrough: false },
+      { id: 'lava-ledge-l', x: -220, y: -18, width: 150, thickness: 15, passThrough: true },
+      { id: 'lava-ledge-r', x: 220, y: -18, width: 150, thickness: 15, passThrough: true },
+    ],
+  },
+  {
+    id: 'dojo',
+    name: 'Rooftop Dojo',
+    subtitle: 'Breakable Bamboo Walls',
+    description: 'Moonlit pagoda roof flanked by destructible timber walls that bounce high-speed launches.',
+    skyTop: '#160E24',
+    skyBottom: '#3B235A',
+    accentGlow: '#F472B6',
+    deckColor: '#29211B',
+    deckTrimColor: '#EC4899',
+    platformColor: '#574235',
+    hazardKind: 'walls',
+    hazardLabel: 'Breakable Walls',
+    blastZone: { left: -940, right: 940, top: -640, bottom: 540 },
+    spawnPoints: [
+      { x: -200, y: 0, facing: 1 },
+      { x: 200, y: 0, facing: -1 },
+      { x: -100, y: -130, facing: 1 },
+      { x: 100, y: -130, facing: -1 },
+    ],
+    platforms: [
+      { id: 'dojo-roof', x: 0, y: 120, width: 740, thickness: 48, passThrough: false },
+      { id: 'pagoda-beam', x: 0, y: -25, width: 250, thickness: 16, passThrough: true },
+    ],
+  },
+  {
+    id: 'glacier',
+    name: 'Frost Cavern',
+    subtitle: 'Low-Friction Ice Deck',
+    description: 'Glittering crystal cavern with slick permafrost traction and twin hovering ice ledges.',
+    skyTop: '#081C26',
+    skyBottom: '#155E75',
+    accentGlow: '#22D3EE',
+    deckColor: '#164E63',
+    deckTrimColor: '#67E8F9',
+    platformColor: '#0E7490',
+    hazardKind: 'ice',
+    hazardLabel: 'Slippery Ice',
+    blastZone: { left: -950, right: 950, top: -640, bottom: 540 },
+    spawnPoints: [
+      { x: -230, y: 0, facing: 1 },
+      { x: 230, y: 0, facing: -1 },
+      { x: -170, y: -125, facing: 1 },
+      { x: 170, y: -125, facing: -1 },
+    ],
+    platforms: [
+      { id: 'ice-floor', x: 0, y: 120, width: 760, thickness: 48, passThrough: false },
+      { id: 'ice-left', x: -185, y: -20, width: 165, thickness: 15, passThrough: true },
+      { id: 'ice-right', x: 185, y: -20, width: 165, thickness: 15, passThrough: true },
+    ],
+  },
 ];
 
 export const BRAWL_STAGES_BY_ID: Record<BrawlStageId, BrawlStageDef> =
@@ -333,3 +822,78 @@ export const BRAWL_DIFFICULTY_LABELS: Record<
   veteran: { label: 'Veteran', desc: 'Punishes openings, shields attacks, chases off-stage.' },
   ace: { label: 'Ace', desc: 'Sharp edge-guards, smash finishers, aggressive air combos.' },
 };
+
+export interface ArcadeLadderRound {
+  stageIndex: number; // 1..5
+  title: string;
+  subtitle: string;
+  stageId: BrawlStageId;
+  difficulty: BrawlBotDifficulty;
+  stocks: number;
+  enemies: {
+    fighterId: BrawlFighterId | 'mirror';
+    label: string;
+    isBoss?: boolean;
+    scale?: number;
+    stocks?: number;
+  }[];
+}
+
+export const ARCADE_LADDER_ROUNDS: ArcadeLadderRound[] = [
+  {
+    stageIndex: 1,
+    title: 'Round 1 · Sky Gate Skirmish',
+    subtitle: 'Warm-up duel against nimble Cyber Archer Echo.',
+    stageId: 'sanctum',
+    difficulty: 'rookie',
+    stocks: 2,
+    enemies: [{ fighterId: 'echo', label: 'Echo Scout' }],
+  },
+  {
+    stageIndex: 2,
+    title: 'Round 2 · Twin Ambush',
+    subtitle: 'Outlast 2 bots at once on the Rooftop Dojo.',
+    stageId: 'dojo',
+    difficulty: 'brawler',
+    stocks: 2,
+    enemies: [
+      { fighterId: 'kaze', label: 'Shadow Kaze' },
+      { fighterId: 'bramble', label: 'Thorn Bramble' },
+    ],
+  },
+  {
+    stageIndex: 3,
+    title: 'Round 3 · GIANT TITAN BOSS',
+    subtitle: 'Overcome a towering colossus above Volcanic Forge.',
+    stageId: 'volcano',
+    difficulty: 'brawler',
+    stocks: 3,
+    enemies: [
+      {
+        fighterId: 'titan',
+        label: 'TITAN BOSS',
+        isBoss: true,
+        scale: 1.42,
+        stocks: 3,
+      },
+    ],
+  },
+  {
+    stageIndex: 4,
+    title: 'Round 4 · Frost Mirror Match',
+    subtitle: 'Face a Veteran clone of your own chosen fighter.',
+    stageId: 'glacier',
+    difficulty: 'veteran',
+    stocks: 3,
+    enemies: [{ fighterId: 'mirror', label: 'Mirror Rival' }],
+  },
+  {
+    stageIndex: 5,
+    title: 'Final · Ace Championship',
+    subtitle: 'Crown the gauntlet against Ace Champion Volt.',
+    stageId: 'colosseum',
+    difficulty: 'ace',
+    stocks: 3,
+    enemies: [{ fighterId: 'volt', label: 'Champion Volt' }],
+  },
+];

@@ -1,10 +1,45 @@
-export type BrawlFighterId = 'vanguard' | 'volt' | 'kaze' | 'titan' | 'pyra';
+export type BrawlFighterId =
+  | 'vanguard'
+  | 'volt'
+  | 'kaze'
+  | 'titan'
+  | 'pyra'
+  | 'cryo'
+  | 'bramble'
+  | 'echo';
 
-export type BrawlStageId = 'sanctum' | 'colosseum' | 'skyship' | 'foundry';
+export type BrawlStageId =
+  | 'sanctum'
+  | 'colosseum'
+  | 'skyship'
+  | 'foundry'
+  | 'volcano'
+  | 'dojo'
+  | 'glacier';
 
 export type BrawlBotDifficulty = 'rookie' | 'brawler' | 'veteran' | 'ace';
 
-export type BrawlMatchMode = '1v1' | 'ffa3' | 'ffa4' | 'team2v2';
+export type BrawlMatchMode =
+  | '1v1'
+  | 'ffa3'
+  | 'ffa4'
+  | 'team2v2'
+  | 'arcade'
+  | 'koth'
+  | 'training';
+
+export type BrawlTrainingBotMode = 'stand' | 'jump' | 'shield' | 'attack';
+
+export interface BrawlFighterPalette {
+  id: string;
+  name: string;
+  primaryColor: string;
+  secondaryColor: string;
+  accentColor: string;
+  unlockType: 'default' | 'kos' | 'wins' | 'arcade';
+  unlockTarget: number;
+  unlockLabel: string;
+}
 
 export interface BrawlSpecialKit {
   neutralName: string;
@@ -15,6 +50,8 @@ export interface BrawlSpecialKit {
   upDesc: string;
   downName: string;
   downDesc: string;
+  ultimateName: string;
+  ultimateDesc: string;
 }
 
 export interface BrawlFighterDef {
@@ -26,7 +63,15 @@ export interface BrawlFighterDef {
   primaryColor: string;
   secondaryColor: string;
   accentColor: string;
-  weaponKind: 'sword' | 'gauntlets' | 'daggers' | 'hammer' | 'orbs';
+  weaponKind:
+    | 'sword'
+    | 'gauntlets'
+    | 'daggers'
+    | 'hammer'
+    | 'orbs'
+    | 'staff'
+    | 'whip'
+    | 'bow';
   weight: number; // 100 = standard, higher = harder to launch
   walkSpeed: number; // px/s
   airSpeed: number; // px/s
@@ -72,6 +117,8 @@ export interface BrawlStageDef {
   deckColor: string;
   deckTrimColor: string;
   platformColor: string;
+  hazardKind?: 'lava' | 'walls' | 'ice';
+  hazardLabel?: string;
   blastZone: {
     left: number;
     right: number;
@@ -87,8 +134,12 @@ export interface BrawlSlotConfig {
   isHuman: boolean;
   team: 1 | 2;
   fighterId: BrawlFighterId;
+  paletteId?: string;
   difficulty: BrawlBotDifficulty;
   label: string;
+  isBoss?: boolean;
+  scale?: number;
+  overrideStocks?: number;
 }
 
 export interface BrawlMatchConfig {
@@ -97,6 +148,11 @@ export interface BrawlMatchConfig {
   stocks: number;
   timeLimitSec: number; // 0 = Stock Only (no timer)
   botDifficulty: BrawlBotDifficulty;
+  itemsEnabled: boolean;
+  hazardsEnabled: boolean;
+  arcadeStageIndex?: number; // 1..5
+  trainingBotMode?: BrawlTrainingBotMode;
+  showHitboxes?: boolean;
   slots: BrawlSlotConfig[];
 }
 
@@ -104,6 +160,7 @@ export interface BrawlFighterSummary {
   slotId: string;
   label: string;
   fighterId: BrawlFighterId;
+  paletteId?: string;
   isHuman: boolean;
   team: 1 | 2;
   kos: number;
@@ -112,6 +169,17 @@ export interface BrawlFighterSummary {
   remainingStocks: number;
   damagePercent: number;
   placement: number;
+  kothScore?: number;
+}
+
+export interface BrawlMatchHighlights {
+  topDamageLabel: string;
+  topDamageValue: number;
+  maxLaunchSpeed: number;
+  fastestKoSec: number | null;
+  ultimatesLanded: number;
+  itemsUsed: number;
+  suddenDeathTriggered: boolean;
 }
 
 export interface BrawlMatchResult {
@@ -124,6 +192,8 @@ export interface BrawlMatchResult {
   mode: BrawlMatchMode;
   stageId: BrawlStageId;
   botDifficulty: BrawlBotDifficulty;
+  arcadeStageIndex?: number;
+  highlights: BrawlMatchHighlights;
   standings: BrawlFighterSummary[];
 }
 
@@ -131,13 +201,25 @@ export interface BrawlLiveFighterHud {
   slotId: string;
   label: string;
   fighterId: BrawlFighterId;
+  paletteId?: string;
   isHuman: boolean;
+  isBoss?: boolean;
   team: 1 | 2;
   stocks: number;
   damagePercent: number;
   kos: number;
   eliminated: boolean;
   shieldHealth: number;
+  ultimateCharge: number; // 0..100
+  chilledTimer: number;
+  kothScore: number;
+}
+
+export interface BrawlFighterMastery {
+  wins: number;
+  kos: number;
+  damage: number;
+  matches: number;
 }
 
 export interface StoredBrawlProgress {
@@ -146,10 +228,16 @@ export interface StoredBrawlProgress {
   selectedMode: BrawlMatchMode;
   selectedDifficulty: BrawlBotDifficulty;
   selectedStocks: number;
+  itemsEnabled: boolean;
+  hazardsEnabled: boolean;
   matchesPlayed: number;
   wins: number;
   totalKos: number;
   highestDamageMatch: number;
   bestAceStreak: number;
   currentAceStreak: number;
+  arcadeClears: number;
+  arcadeBestTimeSec: number | null;
+  selectedPalettes: Partial<Record<BrawlFighterId, string>>;
+  fighterMastery: Partial<Record<BrawlFighterId, BrawlFighterMastery>>;
 }
