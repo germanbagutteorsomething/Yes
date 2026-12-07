@@ -476,6 +476,7 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
       joystickPointerIdRef.current = e.pointerId;
       e.currentTarget.setPointerCapture(e.pointerId);
       setJoystickActive(true);
+      triggerHaptic(6);
       updateJoystickFromPointer(e.clientX, e.clientY);
     },
     [updateJoystickFromPointer]
@@ -1296,13 +1297,13 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
                 )
               }
               title={showTouchControls ? 'Hide Touch Controls' : 'Show Touch Controls'}
-              className={`inline-flex h-9 w-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex h-11 w-11 sm:h-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition-colors whitespace-nowrap ${
                 showTouchControls
                   ? 'border-emerald-400/50 bg-emerald-950/80 text-emerald-200'
                   : 'border-white/15 bg-stone-950/80 text-white hover:bg-stone-900'
               }`}
             >
-              <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <Gamepad2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
               <span className="hidden md:inline">Touch</span>
             </button>
 
@@ -1310,27 +1311,28 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
               type="button"
               onClick={() => setSlowMo((s) => !s)}
               title="Slow-Mo Toggle (M)"
-              className={`inline-flex h-9 px-2.5 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex h-11 sm:h-9 px-2.5 items-center justify-center gap-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap ${
                 slowMo
                   ? 'border-purple-400/70 bg-purple-950/85 text-purple-200'
                   : 'border-white/15 bg-stone-950/80 text-white hover:bg-stone-900'
               }`}
             >
-              <Zap className="w-3.5 h-3.5" />
-              <span>Slow-Mo: {slowMo ? 'On' : 'Off'}</span>
+              <Zap className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="sm:hidden">{slowMo ? 'Slow' : '1x'}</span>
+              <span className="hidden sm:inline">Slow-Mo: {slowMo ? 'On' : 'Off'}</span>
             </button>
 
             <button
               type="button"
               onClick={handleCycleCamera}
               title={`Camera: ${cameraMode === 'fpv' ? '1st Person' : cameraMode} (C)`}
-              className={`inline-flex h-9 w-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border sm:px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`inline-flex h-11 w-11 sm:h-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border sm:px-2.5 text-xs font-medium transition-colors whitespace-nowrap ${
                 cameraMode === 'fpv'
                   ? 'border-sky-400/60 bg-sky-950/85 text-sky-200'
                   : 'border-white/15 bg-stone-950/80 text-white hover:bg-stone-900'
               }`}
             >
-              <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+              <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline capitalize">
                 {cameraMode === 'fpv' ? '1st Person' : cameraMode}
               </span>
@@ -1340,25 +1342,25 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
               type="button"
               onClick={() => handleDropIn(mapId)}
               title="Restart Run"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-stone-950/80 text-white hover:bg-stone-900 transition-colors"
+              className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-white/15 bg-stone-950/80 text-white hover:bg-stone-900 transition-colors"
             >
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
             </button>
 
             <button
               type="button"
               onClick={toggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-              className="inline-flex h-9 w-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-stone-950/80 sm:px-2.5 text-xs font-medium text-white hover:bg-stone-900 transition-colors whitespace-nowrap"
+              className="inline-flex h-11 w-11 sm:h-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-stone-950/80 sm:px-2.5 text-xs font-medium text-white hover:bg-stone-900 transition-colors whitespace-nowrap"
             >
               {isFullscreen ? (
                 <>
-                  <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Minimize2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                   <span className="hidden md:inline">Exit Full</span>
                 </>
               ) : (
                 <>
-                  <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <Maximize2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                   <span className="hidden md:inline">Fullscreen</span>
                 </>
               )}
@@ -1368,9 +1370,9 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
               type="button"
               onClick={handleTogglePause}
               title="Pause / Parks (Esc)"
-              className="inline-flex h-9 w-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-stone-950/80 sm:px-2.5 text-xs font-medium text-white hover:bg-stone-900 transition-colors whitespace-nowrap"
+              className="inline-flex h-11 w-11 sm:h-9 sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-stone-950/80 sm:px-2.5 text-xs font-medium text-white hover:bg-stone-900 transition-colors whitespace-nowrap"
             >
-              <Pause className="w-3.5 h-3.5" aria-hidden="true" />
+              <Pause className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">Menu</span>
             </button>
           </div>
@@ -1430,7 +1432,7 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
 
       {/* Bottom Controls Dock: 360° Analog Thumbstick + Multi-Touch Ollie/Grab Arc */}
       {phase === 'playing' && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 p-3 sm:p-5">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 p-2.5 sm:p-5">
           {showTouchControls ? (
             <>
               {/* Left Thumb: 360° Proportional Analog Thumbstick (Carve, Tuck, Brake, & Cork) */}
@@ -1492,15 +1494,15 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
               </div>
 
               {/* Right Thumb: Grab Arc + BOOST & Primary OLLIE Triggers */}
-              <div className="pointer-events-auto flex flex-col items-end gap-2 touch-none">
+              <div className="pointer-events-auto flex flex-col items-end gap-1.5 sm:gap-2 touch-none">
                 {/* 3 Grab Triggers */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 sm:gap-1.5">
                   <button
                     type="button"
                     onPointerDown={handleGrabDown('mute')}
                     onPointerUp={handleGrabUp}
                     onPointerCancel={handleGrabUp}
-                    className={`h-12 min-w-[54px] px-3 rounded-xl border text-xs font-bold transition-transform touch-none select-none ${
+                    className={`h-12 min-w-[48px] sm:min-w-[54px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold transition-transform touch-none select-none ${
                       activeGrabUi === 'mute'
                         ? 'scale-95 border-amber-300 bg-amber-500 text-stone-950'
                         : 'border-white/20 bg-stone-950/75 text-amber-300'
@@ -1513,7 +1515,7 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
                     onPointerDown={handleGrabDown('tail')}
                     onPointerUp={handleGrabUp}
                     onPointerCancel={handleGrabUp}
-                    className={`h-12 min-w-[54px] px-3 rounded-xl border text-xs font-bold transition-transform touch-none select-none ${
+                    className={`h-12 min-w-[48px] sm:min-w-[54px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold transition-transform touch-none select-none ${
                       activeGrabUi === 'tail'
                         ? 'scale-95 border-sky-300 bg-sky-500 text-stone-950'
                         : 'border-white/20 bg-stone-950/75 text-sky-300'
@@ -1526,7 +1528,7 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
                     onPointerDown={handleGrabDown('japan')}
                     onPointerUp={handleGrabUp}
                     onPointerCancel={handleGrabUp}
-                    className={`h-12 min-w-[56px] px-3 rounded-xl border text-xs font-bold transition-transform touch-none select-none ${
+                    className={`h-12 min-w-[52px] sm:min-w-[56px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold transition-transform touch-none select-none ${
                       activeGrabUi === 'japan'
                         ? 'scale-95 border-rose-300 bg-rose-500 text-white'
                         : 'border-white/20 bg-stone-950/75 text-rose-300'
@@ -1537,14 +1539,14 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
                 </div>
 
                 {/* BOOST + Primary OLLIE Triggers */}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     onPointerDown={handleBoostDown}
                     onPointerUp={handleBoostUp}
                     onPointerCancel={handleBoostUp}
                     disabled={hud.boostCharge < 15 && !hud.isBoosting}
-                    className={`h-16 w-[74px] sm:h-[70px] sm:w-20 rounded-2xl border-2 text-xs font-extrabold tracking-wide shadow-lg transition-transform touch-none select-none ${
+                    className={`h-16 w-[68px] sm:h-[70px] sm:w-20 rounded-2xl border-2 text-xs font-extrabold tracking-wide shadow-lg transition-transform touch-none select-none ${
                       boostPressedUi || hud.isBoosting
                         ? 'scale-95 border-cyan-200 bg-cyan-500 text-stone-950'
                         : hud.boostCharge >= 15
@@ -1559,7 +1561,7 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
                     onPointerDown={handleOllieDown}
                     onPointerUp={handleOllieUp}
                     onPointerCancel={handleOllieUp}
-                    className={`h-16 w-24 sm:h-[70px] sm:w-28 rounded-2xl border-2 text-sm font-extrabold tracking-wide text-white shadow-lg transition-transform touch-none select-none ${
+                    className={`h-16 w-[86px] sm:h-[70px] sm:w-28 rounded-2xl border-2 text-sm font-extrabold tracking-wide text-white shadow-lg transition-transform touch-none select-none ${
                       olliePressedUi
                         ? 'scale-95 border-emerald-200 bg-emerald-500'
                         : 'border-emerald-300/60 bg-emerald-600/95 hover:bg-emerald-500'

@@ -1114,10 +1114,10 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
       {/* Main 3D Stage (viewport-fitted so top HUD & controls never clip on tablets/laptops) */}
       <div
-        className={`relative w-full overflow-hidden rounded-2xl border border-stone-300 dark:border-stone-800 bg-stone-950 shadow-sm ${
+        className={`relative w-full overflow-hidden rounded-2xl border border-stone-300 dark:border-stone-800 bg-stone-950 shadow-sm touch-none select-none ${
           isFullscreen
             ? 'flex-1 min-h-[380px]'
-            : 'h-[calc(100dvh-195px)] min-h-[340px] max-h-[680px]'
+            : 'h-[calc(100dvh-165px)] sm:h-[calc(100dvh-195px)] min-h-[380px] max-h-[720px]'
         }`}
       >
         {/* Dedicated Empty WebGL Mount */}
@@ -1426,8 +1426,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
             {/* Digital Speedometer, Nitro, Tire Wear & Aero Health */}
             <div
-              className={`pointer-events-none absolute left-3 rounded-xl bg-stone-950/88 border border-white/15 px-3.5 py-2 text-white min-w-[178px] space-y-1.5 ${
-                touchMode ? 'bottom-[136px] sm:bottom-[142px]' : 'bottom-3'
+              className={`pointer-events-none absolute left-2.5 sm:left-3 rounded-xl bg-stone-950/88 border border-white/15 px-2.5 py-1.5 sm:px-3.5 sm:py-2 text-white min-w-[144px] sm:min-w-[178px] space-y-1 sm:space-y-1.5 ${
+                touchMode ? 'bottom-[138px] sm:bottom-[152px]' : 'bottom-3'
               }`}
             >
               <div className="flex items-baseline justify-between gap-3">
@@ -1538,7 +1538,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
             {/* Customizable Multi-Touch Mobile Controls Overlay */}
             {touchMode && (
               <div
-                className={`absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 pointer-events-none ${
+                className={`absolute inset-x-2.5 sm:inset-x-3 bottom-2.5 sm:bottom-3 flex items-end justify-between gap-2 pointer-events-none touch-none select-none ${
                   touchConfig.swapSides ? 'flex-row-reverse' : 'flex-row'
                 }`}
                 style={{ opacity: touchConfig.opacity }}
@@ -1552,14 +1552,14 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                   }}
                 >
                   {touchConfig.steerMode === 'buttons' ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2">
                       <button
                         type="button"
                         onPointerDown={(e) => handleTouchButtonDown(e, 'left')}
                         onPointerUp={(e) => handleTouchButtonUp(e, 'left')}
                         onPointerCancel={(e) => handleTouchButtonUp(e, 'left')}
                         aria-label="Steer left"
-                        className="h-20 w-24 rounded-2xl bg-stone-950/90 border-2 border-white/25 text-white font-black text-lg active:scale-95 active:border-emerald-400 touch-none select-none flex items-center justify-center"
+                        className="h-16 w-[68px] sm:h-20 sm:w-24 rounded-2xl bg-stone-950/90 border-2 border-white/25 text-white font-black text-lg active:scale-95 active:border-emerald-400 touch-none select-none flex items-center justify-center"
                       >
                         ◀
                       </button>
@@ -1569,7 +1569,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                         onPointerUp={(e) => handleTouchButtonUp(e, 'right')}
                         onPointerCancel={(e) => handleTouchButtonUp(e, 'right')}
                         aria-label="Steer right"
-                        className="h-20 w-24 rounded-2xl bg-stone-950/90 border-2 border-white/25 text-white font-black text-lg active:scale-95 active:border-emerald-400 touch-none select-none flex items-center justify-center"
+                        className="h-16 w-[68px] sm:h-20 sm:w-24 rounded-2xl bg-stone-950/90 border-2 border-white/25 text-white font-black text-lg active:scale-95 active:border-emerald-400 touch-none select-none flex items-center justify-center"
                       >
                         ▶
                       </button>
@@ -1580,34 +1580,34 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       onPointerMove={handleSteerMove}
                       onPointerUp={handleSteerEnd}
                       onPointerCancel={handleSteerEnd}
-                      className="relative h-24 w-48 sm:w-56 rounded-2xl bg-stone-950/88 border-2 border-white/25 touch-none select-none flex items-center justify-between px-4 overflow-hidden"
+                      className="relative h-20 w-[152px] sm:h-24 sm:w-56 rounded-2xl bg-stone-950/88 border-2 border-white/25 touch-none select-none flex items-center justify-between px-3 sm:px-4 overflow-hidden"
                       aria-label="Analog steering wheel slider"
                     >
                       {/* Center tick & track */}
-                      <div className="absolute inset-x-5 top-1/2 -translate-y-1/2 h-2 rounded-full bg-stone-800 border border-white/10" />
-                      <div className="absolute left-1/2 top-4 bottom-4 w-0.5 -translate-x-1/2 bg-white/20" />
+                      <div className="absolute inset-x-4 sm:inset-x-5 top-1/2 -translate-y-1/2 h-2 rounded-full bg-stone-800 border border-white/10" />
+                      <div className="absolute left-1/2 top-3.5 bottom-3.5 sm:top-4 sm:bottom-4 w-0.5 -translate-x-1/2 bg-white/20" />
 
                       {/* Directional Left/Right indicators */}
                       <span
-                        className={`relative z-10 font-black text-base transition-colors ${
+                        className={`relative z-10 font-black text-sm sm:text-base transition-colors ${
                           steerKnobVisual < -0.15 ? 'text-emerald-400' : 'text-stone-400'
                         }`}
                       >
                         ◀
                       </span>
                       <span
-                        className={`relative z-10 font-black text-base transition-colors ${
+                        className={`relative z-10 font-black text-sm sm:text-base transition-colors ${
                           steerKnobVisual > 0.15 ? 'text-emerald-400' : 'text-stone-400'
                         }`}
                       >
                         ▶
                       </span>
 
-                      {/* Analog Steering Thumb Puck */}
+                      {/* Analog Steering Thumb Puck (Proportional to track width) */}
                       <div
-                        className="pointer-events-none absolute top-1/2 left-1/2 h-14 w-14 -mt-7 -ml-7 rounded-full bg-emerald-500/95 border-2 border-white shadow-lg flex items-center justify-center text-stone-950 font-black text-[10px] tracking-wider"
+                        className="pointer-events-none absolute top-1/2 h-12 w-12 sm:h-14 sm:w-14 -mt-6 sm:-mt-7 -ml-6 sm:-ml-7 rounded-full bg-emerald-500/95 border-2 border-white shadow-lg flex items-center justify-center text-stone-950 font-black text-[9px] sm:text-[10px] tracking-wider"
                         style={{
-                          transform: `translateX(${steerKnobVisual * 58}px)`,
+                          left: `${50 + steerKnobVisual * 32}%`,
                         }}
                       >
                         STEER
@@ -1618,7 +1618,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
 
                 {/* Pedals & Quick Utility Cluster */}
                 <div
-                  className={`pointer-events-auto flex flex-col gap-2 ${
+                  className={`pointer-events-auto flex flex-col gap-1.5 sm:gap-2 ${
                     touchConfig.swapSides ? 'items-start' : 'items-end'
                   }`}
                   style={{
@@ -1626,32 +1626,33 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                     transformOrigin: touchConfig.swapSides ? 'bottom left' : 'bottom right',
                   }}
                 >
-                  {/* Quick Utility Row */}
-                  <div className="flex items-center gap-1.5">
+                  {/* Quick Utility Row (>=44px touch targets) */}
+                  <div className="flex items-center gap-1 sm:gap-1.5">
                     <button
                       type="button"
                       onClick={cycleCamera}
-                      className="h-10 px-2.5 rounded-xl border border-white/20 bg-stone-950/88 text-[11px] font-bold text-emerald-300 flex items-center gap-1 touch-none select-none active:bg-stone-800 whitespace-nowrap"
+                      aria-label="Cycle Camera"
+                      className="h-11 px-2 sm:px-2.5 rounded-xl border border-white/20 bg-stone-950/88 text-[11px] font-bold text-emerald-300 flex items-center gap-1 touch-none select-none active:bg-stone-800 whitespace-nowrap"
                     >
                       <Camera className="w-3.5 h-3.5" />
-                      <span>{cameraLabel}</span>
+                      <span className="hidden xs:inline sm:inline">{cameraLabel}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setAutoGas((a) => !a)}
-                      className={`h-10 px-2.5 rounded-xl border text-[11px] font-bold touch-none select-none whitespace-nowrap ${
+                      className={`h-11 px-2 sm:px-2.5 rounded-xl border text-[10px] sm:text-[11px] font-bold touch-none select-none whitespace-nowrap ${
                         autoGas
                           ? 'bg-sky-950/90 border-sky-400/60 text-sky-300'
                           : 'bg-stone-950/88 border-white/20 text-stone-300'
                       }`}
                     >
-                      {autoGas ? 'AUTO-GAS' : 'MANUAL'}
+                      {autoGas ? 'AUTO' : 'MANUAL'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setControlsModalOpen(true)}
                       aria-label="Customize touch controls"
-                      className="h-10 w-10 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
+                      className="h-11 w-11 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
                     >
                       <Sliders className="w-4 h-4" />
                     </button>
@@ -1659,20 +1660,20 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       type="button"
                       onClick={startRace}
                       aria-label="Restart race"
-                      className="h-10 w-10 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
+                      className="h-11 w-11 rounded-xl bg-stone-950/88 border border-white/20 text-stone-200 flex items-center justify-center touch-none select-none active:bg-stone-800"
                     >
                       <RotateCcw className="w-4 h-4" />
                     </button>
                   </div>
 
-                  {/* Primary Action Pedals */}
-                  <div className="flex items-end gap-2">
+                  {/* Primary Action Pedals (2-row compact grid on narrow phones, horizontal arc on sm+) */}
+                  <div className="grid grid-cols-2 sm:flex sm:items-end gap-1.5 sm:gap-2">
                     <button
                       type="button"
                       onPointerDown={(e) => handleTouchButtonDown(e, 'brake')}
                       onPointerUp={(e) => handleTouchButtonUp(e, 'brake')}
                       onPointerCancel={(e) => handleTouchButtonUp(e, 'brake')}
-                      className="h-14 min-w-[64px] px-3 rounded-xl bg-rose-700/90 border-2 border-white/25 text-white font-black text-xs active:scale-95 touch-none select-none"
+                      className="h-12 sm:h-14 min-w-[68px] sm:min-w-[64px] px-2.5 sm:px-3 rounded-xl bg-rose-700/90 border-2 border-white/25 text-white font-black text-[11px] sm:text-xs active:scale-95 touch-none select-none"
                     >
                       BRAKE
                     </button>
@@ -1682,9 +1683,9 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       onPointerDown={(e) => handleTouchButtonDown(e, 'handbrake')}
                       onPointerUp={(e) => handleTouchButtonUp(e, 'handbrake')}
                       onPointerCancel={(e) => handleTouchButtonUp(e, 'handbrake')}
-                      className="h-16 min-w-[74px] px-3.5 rounded-xl bg-amber-600/95 border-2 border-white/30 text-white font-black text-xs active:scale-95 touch-none select-none flex flex-col items-center justify-center gap-0.5"
+                      className="h-12 sm:h-16 min-w-[68px] sm:min-w-[74px] px-2.5 sm:px-3.5 rounded-xl bg-amber-600/95 border-2 border-white/30 text-white font-black text-[11px] sm:text-xs active:scale-95 touch-none select-none flex items-center sm:flex-col justify-center gap-1 sm:gap-0.5"
                     >
-                      <Flame className="w-4 h-4" />
+                      <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                       <span>SLIDE</span>
                     </button>
 
@@ -1693,13 +1694,15 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       onPointerDown={(e) => handleTouchButtonDown(e, 'nitro')}
                       onPointerUp={(e) => handleTouchButtonUp(e, 'nitro')}
                       onPointerCancel={(e) => handleTouchButtonUp(e, 'nitro')}
-                      className="relative overflow-hidden h-16 min-w-[74px] px-3.5 rounded-xl bg-sky-700/95 border-2 border-white/30 text-white font-black text-xs active:scale-95 touch-none select-none flex flex-col items-center justify-center gap-0.5"
+                      className={`relative overflow-hidden h-12 sm:h-16 min-w-[68px] sm:min-w-[74px] px-2.5 sm:px-3.5 rounded-xl bg-sky-700/95 border-2 border-white/30 text-white font-black text-[11px] sm:text-xs active:scale-95 touch-none select-none flex items-center sm:flex-col justify-center gap-1 sm:gap-0.5 ${
+                        autoGas ? 'col-span-2 sm:col-span-1' : ''
+                      }`}
                     >
                       <span
                         className="absolute inset-x-0 bottom-0 bg-sky-400/35 pointer-events-none"
                         style={{ height: `${hud.nitroPct}%` }}
                       />
-                      <Zap className="relative z-10 w-4 h-4" />
+                      <Zap className="relative z-10 w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                       <span className="relative z-10">NITRO</span>
                     </button>
 
@@ -1709,7 +1712,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                         onPointerDown={(e) => handleTouchButtonDown(e, 'throttle')}
                         onPointerUp={(e) => handleTouchButtonUp(e, 'throttle')}
                         onPointerCancel={(e) => handleTouchButtonUp(e, 'throttle')}
-                        className="h-20 min-w-[72px] px-4 rounded-xl bg-emerald-600/95 border-2 border-white/35 text-white font-black text-xs active:scale-95 touch-none select-none"
+                        className="h-12 sm:h-20 min-w-[68px] sm:min-w-[72px] px-3 sm:px-4 rounded-xl bg-emerald-600/95 border-2 border-white/35 text-white font-black text-[11px] sm:text-xs active:scale-95 touch-none select-none"
                       >
                         GAS
                       </button>

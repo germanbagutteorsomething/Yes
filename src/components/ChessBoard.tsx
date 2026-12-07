@@ -774,6 +774,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
     if (selectedSquare && legalTargets.has(sq)) {
       e.preventDefault();
+      if (e.pointerType === 'touch' && typeof navigator !== 'undefined' && navigator.vibrate) {
+        try { navigator.vibrate(8); } catch { /* ignore */ }
+      }
       onAttemptMove(selectedSquare, sq);
       setSelectedSquare(null);
       return;
@@ -781,6 +784,9 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
 
     if (piece && piece.color === activeTurn) {
       e.preventDefault();
+      if (e.pointerType === 'touch' && typeof navigator !== 'undefined' && navigator.vibrate) {
+        try { navigator.vibrate(5); } catch { /* ignore */ }
+      }
       const boardWidth = boardRef.current?.getBoundingClientRect().width ?? 480;
       setDragState({
         from: sq,

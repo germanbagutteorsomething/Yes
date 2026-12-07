@@ -21,13 +21,20 @@ export interface BrawlInputBridge {
   right: boolean;
   up: boolean;
   down: boolean;
+  dashHeld: boolean;
   shieldHeld: boolean;
+  smashHeld: boolean;
   jumpQueued: boolean;
   attackQueued: boolean;
   smashQueued: boolean;
   specialQueued: boolean;
   dodgeQueued: boolean;
+  grabQueued: boolean;
+  tauntQueued: boolean;
+  oneTapRecoveryQueued: boolean;
   ultimateQueued: boolean;
+  attackSwipeDir: 'left' | 'right' | 'up' | 'down' | null;
+  smashSwipeDir: 'left' | 'right' | 'up' | 'down' | null;
 }
 
 export function createEmptyBrawlInput(): BrawlInputBridge {
@@ -36,13 +43,20 @@ export function createEmptyBrawlInput(): BrawlInputBridge {
     right: false,
     up: false,
     down: false,
+    dashHeld: false,
     shieldHeld: false,
+    smashHeld: false,
     jumpQueued: false,
     attackQueued: false,
     smashQueued: false,
     specialQueued: false,
     dodgeQueued: false,
+    grabQueued: false,
+    tauntQueued: false,
+    oneTapRecoveryQueued: false,
     ultimateQueued: false,
+    attackSwipeDir: null,
+    smashSwipeDir: null,
   };
 }
 
@@ -52,6 +66,7 @@ interface BrawlCanvasArenaProps {
   paused: boolean;
   soundEnabled: boolean;
   touchInputRef: React.MutableRefObject<BrawlInputBridge>;
+  tapJump?: boolean;
   trainingBotMode?: BrawlTrainingBotMode;
   showHitboxes?: boolean;
   trainingResetTick?: number;
@@ -71,6 +86,7 @@ type MoveKind =
   | 'sideSmash'
   | 'upSmash'
   | 'downSmash'
+  | 'grab'
   | 'neutralSpecial'
   | 'sideSpecial'
   | 'upSpecial'
@@ -95,6 +111,9 @@ interface ActiveMove {
   armor: boolean;
   chillDuration?: number;
   pullTarget?: boolean;
+  charging?: boolean;
+  chargeTime?: number;
+  chargeSoundStep?: number;
   hitIds: Set<string>;
   firedProjectile: boolean;
 }
@@ -122,6 +141,8 @@ interface FighterRuntime {
   jumpsUsed: number;
   upSpecialUsed: boolean;
   damagePercent: number;
+  staminaHp: number;
+  staminaMaxHp: number;
   stocks: number;
   eliminated: boolean;
   kos: number;
@@ -148,6 +169,13 @@ interface FighterRuntime {
   chilledTimer: number;
   speedBuffTimer: number;
   warpDiveTimer: number;
+  batReadyTimer: number;
+  starTimer: number;
+  tauntTimer: number;
+  tauntCooldown: number;
+  grabHoldTimer: number;
+  grabbedTargetSlotId: string | null;
+  grabbedBySlotId: string | null;
   kothScore: number;
   animPhase: number;
   squashX: number;
@@ -179,6 +207,8 @@ interface ProjectileRuntime {
   life: number;
   chillDuration?: number;
   piercing?: boolean;
+  returning?: boolean;
+  startX?: number;
   hitIds?: Set<string>;
   kind:
     | 'wave'
@@ -190,18 +220,33 @@ interface ProjectileRuntime {
     | 'seed'
     | 'arrow'
     | 'bomb'
+    | 'boomerang'
     | 'megaWave';
 }
 
 interface StageItemRuntime {
   id: string;
-  kind: 'heal' | 'bomb' | 'warp' | 'boots' | 'brawlOrb';
+  kind: 'heal' | 'bomb' | 'warp' | 'boots' | 'brawlOrb' | 'bat' | 'boomerang' | 'star' | 'assist';
   x: number;
   y: number;
   vy: number;
   grounded: boolean;
   life: number;
   bobPhase: number;
+}
+
+interface AssistGuardianRuntime {
+  id: string;
+  ownerSlotId: string;
+  team: 1 | 2;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  accentColor: string;
+  life: number;
+  fireTimer: number;
 }
 
 interface FloorTrapRuntime {
@@ -317,6 +362,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
   paused,
   soundEnabled,
   touchInputRef,
+  tapJump = true,
   trainingBotMode = 'stand',
   showHitboxes = false,
   trainingResetTick = 0,
@@ -325,6 +371,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pausedRef = useRef(paused);
+  const tapJumpRef = useRef(tapJump);
   const trainingBotModeRef = useRef<BrawlTrainingBotMode>(trainingBotMode);
   const showHitboxesRef = useRef<boolean>(showHitboxes);
   const trainingResetSignalRef = useRef<number>(trainingResetTick);
@@ -334,6 +381,10 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
   useEffect(() => {
     pausedRef.current = paused;
   }, [paused]);
+
+  useEffect(() => {
+    tapJumpRef.current = tapJump;
+  }, [tapJump]);
 
   useEffect(() => {
     trainingBotModeRef.current = trainingBotMode;
@@ -400,6 +451,12 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       if (e.code === 'KeyL' || e.code === 'KeyC') {
         kbInput.dodgeQueued = true;
       }
+      if (e.code === 'KeyF' || e.code === 'KeyQ') {
+        kbInput.grabQueued = true;
+      }
+      if (e.code === 'KeyT' || e.code === 'KeyG') {
+        kbInput.tauntQueued = true;
+      }
       if (e.code === 'KeyH' || e.code === 'KeyR' || e.code === 'Enter') {
         kbInput.ultimateQueued = true;
       }
@@ -417,10 +474,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
 
-    // Initialize runtime fighters
-    const fighters: FighterRuntime[] = config.slots.map((slot, idx) => {
+    const mutators = config.mutators ?? {
+      lowGravity: false,
+      turboSpeed: false,
+      giantMode: false,
+      suddenDeathStart: false,
+    };
+    const isStaminaMode = config.mode === 'stamina';
+    const staminaMax = isStaminaMode ? (config.staminaHp ?? 150) : 0;
+    const isSurvivalMode = config.mode === 'survival';
+    let survivalWave = 1;
+
+    function createFighterRuntime(
+      slot: BrawlMatchConfig['slots'][number],
+      idx: number
+    ): FighterRuntime {
       const baseDef = BRAWL_FIGHTERS_BY_ID[slot.fighterId];
-      const scale = slot.scale ?? 1;
+      const scale = (slot.scale ?? 1) * (mutators.giantMode ? 1.32 : 1);
       const def: BrawlFighterDef =
         scale !== 1
           ? {
@@ -428,8 +498,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               weight: Math.round(baseDef.weight * (slot.isBoss ? 1.32 : scale)),
               width: Math.round(baseDef.width * scale),
               height: Math.round(baseDef.height * scale),
-              damageMult: baseDef.damageMult * (slot.isBoss ? 1.15 : 1),
-              knockbackMult: baseDef.knockbackMult * (slot.isBoss ? 1.12 : 1),
+              damageMult: baseDef.damageMult * (slot.isBoss ? 1.15 : 1) * (mutators.giantMode ? 1.12 : 1),
+              knockbackMult: baseDef.knockbackMult * (slot.isBoss ? 1.12 : 1) * (mutators.giantMode ? 1.14 : 1),
             }
           : baseDef;
       const paletteColors = getFighterPaletteColors(slot.fighterId, slot.paletteId);
@@ -456,7 +526,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         standingPlatId: null,
         jumpsUsed: 0,
         upSpecialUsed: false,
-        damagePercent: 0,
+        damagePercent: mutators.suddenDeathStart && !isStaminaMode ? 150 : 0,
+        staminaHp: staminaMax,
+        staminaMaxHp: staminaMax,
         stocks: slot.overrideStocks ?? config.stocks,
         eliminated: false,
         kos: 0,
@@ -483,6 +555,13 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         chilledTimer: 0,
         speedBuffTimer: 0,
         warpDiveTimer: 0,
+        batReadyTimer: 0,
+        starTimer: 0,
+        tauntTimer: 0,
+        tauntCooldown: 0,
+        grabHoldTimer: 0,
+        grabbedTargetSlotId: null,
+        grabbedBySlotId: null,
         kothScore: 0,
         animPhase: idx * 1.4,
         squashX: 1,
@@ -496,10 +575,16 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         comboTimer: 0,
         afterimageTimer: 0,
       };
-    });
+    }
+
+    // Initialize runtime fighters
+    const fighters: FighterRuntime[] = config.slots.map((slot, idx) =>
+      createFighterRuntime(slot, idx)
+    );
 
     const projectiles: ProjectileRuntime[] = [];
     const items: StageItemRuntime[] = [];
+    const assistGuardians: AssistGuardianRuntime[] = [];
     const floorTraps: FloorTrapRuntime[] = [];
     const tempIcePlats: TempIcePlatRuntime[] = [];
     const particles: ParticleRuntime[] = [];
@@ -868,6 +953,26 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             hitIds: new Set(),
             firedProjectile: false,
           };
+        case 'grab':
+          return {
+            kind,
+            elapsed: 0,
+            startup: 0.05,
+            activeEnd: 0.17,
+            total: 0.3,
+            ox: 34 * f.scale,
+            oy: -32 * f.scale,
+            radius: 34 * f.scale,
+            damage: 3 * dm,
+            baseKb: 0,
+            kbGrowth: 0,
+            angleDeg: -45,
+            hitStop: 0.04,
+            heavy: false,
+            armor: false,
+            hitIds: new Set(),
+            firedProjectile: false,
+          };
         case 'neutralSpecial':
           return {
             kind,
@@ -979,10 +1084,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       }
     }
 
-    function startMove(f: FighterRuntime, kind: MoveKind) {
-      f.move = createMove(f, kind);
+    function startMove(f: FighterRuntime, kind: MoveKind, holdCharge = false) {
+      const mv = createMove(f, kind);
+      if (
+        holdCharge &&
+        (kind === 'sideSmash' || kind === 'upSmash' || kind === 'downSmash')
+      ) {
+        mv.charging = true;
+        mv.chargeTime = 0;
+        mv.chargeSoundStep = 0;
+      }
+      f.move = mv;
       f.shieldActive = false;
       f.shieldParryTimer = 0;
+      if (kind === 'grab') {
+        brawlAudio.playGrab();
+        return;
+      }
 
       if (kind === 'ultimate') {
         f.ultimateCharge = config.mode === 'training' ? 100 : 0;
@@ -1141,10 +1259,12 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       hitStop: number,
       heavy: boolean,
       chillDuration = 0,
-      pullTarget = false
+      pullTarget = false,
+      isProjectile = false
     ) {
       if (
         victim.invincibleTimer > 0 ||
+        victim.starTimer > 0 ||
         victim.dodgeTimer > 0 ||
         victim.eliminated ||
         victim.respawnTimer > 0
@@ -1153,6 +1273,19 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       }
       if (config.mode === 'team2v2' && attackerTeam === victim.team) {
         return;
+      }
+
+      // Home-Run Bat super hit!
+      let homeRunHit = false;
+      if (attacker && attacker.batReadyTimer > 0 && !isProjectile) {
+        attacker.batReadyTimer = 0;
+        homeRunHit = true;
+        damage += 13;
+        baseKb *= 1.65;
+        kbGrowth *= 1.45;
+        angleDeg = -28;
+        hitStop = Math.max(hitStop, 0.22);
+        heavy = true;
       }
 
       // PARRY Check! Guarding within initial parry window negates shield damage and stuns attacker briefly!
@@ -1220,6 +1353,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
       const hasArmor = Boolean(victim.move?.armor);
       victim.damagePercent = Math.min(999, victim.damagePercent + damage);
+      if (isStaminaMode) {
+        victim.staminaHp = Math.max(0, victim.staminaHp - damage);
+      }
       victim.lastAttackerSlotId = attackerSlotId;
       victim.lastHitTime = matchTimeElapsed;
       victim.flashTimer = 0.14;
@@ -1271,9 +1407,11 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             : 1;
 
       const rad = (angleDeg * Math.PI) / 180;
+      const pctForKb = isStaminaMode ? Math.min(60, victim.damagePercent * 0.28) : victim.damagePercent;
       const kbScalar =
-        (baseKb + kbGrowth * (victim.damagePercent * 0.27)) *
-        (100 / victim.def.weight);
+        (baseKb + kbGrowth * (pctForKb * 0.27)) *
+        (100 / victim.def.weight) *
+        (mutators.lowGravity ? 0.9 : 1);
 
       let triggeredKillSpark = false;
       if (!hasArmor) {
@@ -1305,27 +1443,44 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           const launchMag = Math.round(Math.hypot(victim.vx, victim.vy));
           maxLaunchSpeed = Math.max(maxLaunchSpeed, launchMag);
 
-          if ((heavy || damage >= 11) && launchMag >= 540 && victim.damagePercent >= 95) {
+          if (
+            homeRunHit ||
+            ((heavy || damage >= 11) && launchMag >= 540 && victim.damagePercent >= 95) ||
+            (isStaminaMode && victim.staminaHp <= 0)
+          ) {
             triggeredKillSpark = true;
           }
         }
-        victim.hitStopTimer = triggeredKillSpark ? Math.max(hitStop, 0.24) : hitStop;
+        victim.hitStopTimer = triggeredKillSpark ? Math.max(hitStop, 0.28) : hitStop;
         victim.squashX = 1.32;
         victim.squashY = 0.74;
       }
 
+      if (homeRunHit) {
+        brawlAudio.playHomeRunPing();
+        popups.push({
+          x: victim.x,
+          y: victim.y - 96 * victim.scale,
+          vy: -60,
+          text: 'HOME RUN!!',
+          color: '#FDE047',
+          life: 1.05,
+          scale: 1.38,
+        });
+      }
+
       if (triggeredKillSpark) {
-        if (attacker) attacker.hitStopTimer = Math.max(attacker.hitStopTimer, 0.2);
+        if (attacker) attacker.hitStopTimer = Math.max(attacker.hitStopTimer, 0.24);
         killSpark = {
-          timer: 0.26,
-          maxTimer: 0.26,
+          timer: 0.3,
+          maxTimer: 0.3,
           x: victim.x,
           y: victim.y - 30,
           color: attacker ? attacker.primaryColor : '#EF4444',
         };
-        screenShake = 18;
-        cameraZoomPunch = 0.11;
-        crowdHypeTimer = 2.0;
+        screenShake = 20;
+        cameraZoomPunch = 0.15;
+        crowdHypeTimer = 2.2;
         brawlAudio.playKillSpark();
         brawlAudio.playCrowdCheer();
         spawnParticles(victim.x, victim.y - 30, 26, '#EF4444', 420, 'spark', 6.5);
@@ -1373,11 +1528,29 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         x: victim.x + (Math.random() - 0.5) * 20,
         y: victim.y - 65 * victim.scale,
         vy: -55,
-        text: `+${Math.round(damage)}%`,
+        text: isStaminaMode ? `-${Math.round(damage)} HP` : `+${Math.round(damage)}%`,
         color: triggeredKillSpark ? '#FB7185' : chillDuration > 0 ? '#67E8F9' : heavy ? '#FBBF24' : '#F8FAFC',
         life: 0.65,
         scale: triggeredKillSpark ? 1.35 : heavy ? 1.15 : 0.95,
       });
+
+      // Stamina Mode 0 HP KO!
+      if (isStaminaMode && victim.staminaHp <= 0) {
+        victim.falls += 1;
+        victim.stocks = Math.max(0, victim.stocks - 1);
+        if (attacker && attacker.slotId !== victim.slotId) {
+          attacker.kos += 1;
+          if (fastestKoSec === null) fastestKoSec = matchTimeElapsed;
+        }
+        spawnParticles(victim.x, victim.y - 30, 32, victim.primaryColor, 400, 'spark', 6);
+        brawlAudio.playKOExplosion();
+        if (victim.stocks <= 0) {
+          victim.eliminated = true;
+        } else {
+          victim.respawnTimer = 0.95;
+        }
+        checkMatchEnd();
+      }
     }
 
     function isOverSolidGround(worldX: number, worldY: number): boolean {
@@ -1419,6 +1592,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       smashTrigger: boolean;
       specialTrigger: boolean;
       dodgeTrigger: boolean;
+      grabTrigger: boolean;
       ultimateTrigger: boolean;
     } {
       const out = {
@@ -1432,6 +1606,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         smashTrigger: false,
         specialTrigger: false,
         dodgeTrigger: false,
+        grabTrigger: false,
         ultimateTrigger: false,
       };
 
@@ -1627,7 +1802,16 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       }
 
       if (!bot.move) {
-        if (dist < 92 && Math.random() < 0.09 + diffMult * 0.16) {
+        if (bot.grabbedTargetSlotId) {
+          if (Math.random() < 0.35) out.up = true;
+          else if (bot.x < 0) out.left = true;
+          else out.right = true;
+          out.attackTrigger = true;
+          return out;
+        }
+        if (dist < 76 && target.shieldActive && Math.random() < 0.28 * diffMult) {
+          out.grabTrigger = true;
+        } else if (dist < 92 && Math.random() < 0.09 + diffMult * 0.16) {
           if (dy < -40) out.up = true;
           else if (dy > 35 && !bot.grounded) out.down = true;
 
@@ -1706,6 +1890,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         damagePercent: Math.round(f.damagePercent),
         placement: idx + 1,
         kothScore: config.mode === 'koth' ? Math.round(f.kothScore) : undefined,
+        staminaHp: isStaminaMode ? Math.round(f.staminaHp) : undefined,
       }));
 
       const human = fighters.find((f) => f.isHuman);
@@ -1723,6 +1908,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         winnerTeam =
           t1Stocks !== t2Stocks ? (t1Stocks > t2Stocks ? 1 : 2) : top ? top.team : 1;
         humanWon = Boolean(human && winnerTeam === human.team);
+      } else if (isSurvivalMode) {
+        humanWon = survivalWave >= 2;
       } else {
         humanWon = Boolean(human && top && top.slotId === human.slotId);
       }
@@ -1751,6 +1938,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         stageId: config.stageId,
         botDifficulty: config.botDifficulty,
         arcadeStageIndex: config.arcadeStageIndex,
+        survivalWaveReached: isSurvivalMode ? survivalWave : undefined,
         highlights,
         standings,
       });
@@ -1770,8 +1958,67 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       brawlAudio.playCrowdCheer();
     }
 
+    function spawnSurvivalWave(waveNum: number) {
+      const roster = Object.keys(BRAWL_FIGHTERS_BY_ID) as BrawlMatchConfig['slots'][number]['fighterId'][];
+      const isBossWave = waveNum % 3 === 0;
+      const botCount = isBossWave ? 1 : waveNum >= 4 ? 2 : 1;
+      const diff: BrawlBotDifficulty =
+        waveNum >= 6 ? 'ace' : waveNum >= 3 ? 'veteran' : waveNum >= 2 ? 'brawler' : 'rookie';
+
+      // Remove old eliminated bots to keep standings tidy while preserving wave spawn
+      for (let i = fighters.length - 1; i >= 0; i--) {
+        if (!fighters[i].isHuman && fighters[i].eliminated) {
+          fighters.splice(i, 1);
+        }
+      }
+
+      for (let b = 0; b < botCount; b++) {
+        const fId = roster[(waveNum * 3 + b * 2) % roster.length];
+        const slot: BrawlMatchConfig['slots'][number] = {
+          id: `wave_${waveNum}_${b + 1}`,
+          isHuman: false,
+          team: 2,
+          fighterId: isBossWave ? 'titan' : fId,
+          difficulty: diff,
+          label: isBossWave ? `W${waveNum} BOSS` : `Wave ${waveNum} Bot`,
+          isBoss: isBossWave,
+          scale: isBossWave ? 1.38 : 1,
+          overrideStocks: 1,
+        };
+        const spawned = createFighterRuntime(slot, b + 1);
+        spawned.y = -150;
+        spawned.invincibleTimer = 1.2;
+        fighters.push(spawned);
+        spawnParticles(spawned.x, spawned.y, 16, spawned.primaryColor, 220, 'spark', 5);
+      }
+    }
+
     function checkMatchEnd() {
       if (finished || pendingFinishSorted || config.mode === 'training') return;
+
+      // Survival Wave mode: clear enemies to spawn escalating waves!
+      if (isSurvivalMode) {
+        const human = fighters.find((f) => f.isHuman);
+        if (!human || human.eliminated) {
+          const sorted = [...fighters].sort((a, b) => {
+            if (a.isHuman !== b.isHuman) return a.isHuman ? -1 : 1;
+            return b.kos - a.kos;
+          });
+          beginGameFinish(sorted);
+          return;
+        }
+        const aliveBots = fighters.filter((f) => !f.isHuman && !f.eliminated);
+        if (aliveBots.length === 0) {
+          survivalWave += 1;
+          human.damagePercent = Math.max(0, human.damagePercent - 25);
+          brawlAudio.playWaveClear();
+          bannerText = survivalWave % 3 === 0 ? `BOSS WAVE ${survivalWave}!` : `WAVE ${survivalWave}!`;
+          bannerColor = survivalWave % 3 === 0 ? '#F43F5E' : '#34D399';
+          bannerTimer = 1.85;
+          spawnSurvivalWave(survivalWave);
+        }
+        return;
+      }
 
       // King of the Hill win check
       if (config.mode === 'koth') {
@@ -2058,12 +2305,22 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         }
       }
 
-      // Stage Items Spawning & Collision
+      // Stage Items Spawning & Collision (+ Home-Run Bat, Boomerang, Star, Assist Capsule)
       if (config.itemsEnabled) {
         itemSpawnTimer -= dt;
         if (itemSpawnTimer <= 0 && items.length < 3) {
-          itemSpawnTimer = 6.2 + Math.random() * 3.5;
-          const pool: StageItemRuntime['kind'][] = ['heal', 'bomb', 'warp', 'boots', 'brawlOrb'];
+          itemSpawnTimer = 5.8 + Math.random() * 3.2;
+          const pool: StageItemRuntime['kind'][] = [
+            'heal',
+            'bomb',
+            'warp',
+            'boots',
+            'brawlOrb',
+            'bat',
+            'boomerang',
+            'star',
+            'assist',
+          ];
           const kind = pool[Math.floor(Math.random() * pool.length)];
           items.push({
             id: `itm_${Math.random().toString(36).slice(2, 7)}`,
@@ -2109,11 +2366,14 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               brawlAudio.playItemPickup();
               if (itm.kind === 'heal') {
                 f.damagePercent = Math.max(0, f.damagePercent - 22);
+                if (isStaminaMode) {
+                  f.staminaHp = Math.min(f.staminaMaxHp, f.staminaHp + 28);
+                }
                 popups.push({
                   x: f.x,
                   y: f.y - 70,
                   vy: -45,
-                  text: 'HEAL -22%',
+                  text: isStaminaMode ? 'HEAL +28 HP' : 'HEAL -22%',
                   color: '#34D399',
                   life: 0.85,
                   scale: 1.0,
@@ -2158,8 +2418,87 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
                   scale: 1.05,
                 });
                 spawnParticles(itm.x, itm.y - 14, 16, '#38BDF8', 240, 'spark', 4.5);
+              } else if (itm.kind === 'bat') {
+                f.batReadyTimer = 8.5;
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'HOME-RUN BAT!',
+                  color: '#FDE047',
+                  life: 0.95,
+                  scale: 1.1,
+                });
+                spawnParticles(itm.x, itm.y - 14, 14, '#FDE047', 220, 'spark', 4.5);
+              } else if (itm.kind === 'star') {
+                f.starTimer = 4.6;
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'STAR POWER!',
+                  color: '#FACC15',
+                  life: 0.95,
+                  scale: 1.12,
+                });
+                spawnParticles(itm.x, itm.y - 14, 18, '#FACC15', 250, 'spark', 5);
+              } else if (itm.kind === 'boomerang') {
+                projectiles.push({
+                  id: `boom_${Math.random().toString(36).slice(2, 7)}`,
+                  ownerSlotId: f.slotId,
+                  team: f.team,
+                  x: f.x + f.facing * 28,
+                  y: f.y - 34,
+                  vx: f.facing * 620,
+                  vy: 0,
+                  startX: f.x,
+                  returning: false,
+                  radius: 17,
+                  damage: 11,
+                  baseKb: 250,
+                  kbGrowth: 9.5,
+                  color: '#06B6D4',
+                  accentColor: '#FEF08A',
+                  life: 2.1,
+                  piercing: true,
+                  hitIds: new Set(),
+                  kind: 'boomerang',
+                });
+                brawlAudio.playProjectile();
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'BOOMERANG!',
+                  color: '#22D3EE',
+                  life: 0.85,
+                  scale: 1.0,
+                });
+              } else if (itm.kind === 'assist') {
+                assistGuardians.push({
+                  id: `ast_${Math.random().toString(36).slice(2, 7)}`,
+                  ownerSlotId: f.slotId,
+                  team: f.team,
+                  x: f.x,
+                  y: f.y - 110,
+                  vx: f.facing * 120,
+                  vy: 0,
+                  color: f.primaryColor,
+                  accentColor: '#FDE047',
+                  life: 5.2,
+                  fireTimer: 0.35,
+                });
+                popups.push({
+                  x: f.x,
+                  y: f.y - 70,
+                  vy: -45,
+                  text: 'ASSIST ALLY!',
+                  color: '#A78BFA',
+                  life: 0.95,
+                  scale: 1.05,
+                });
+                spawnParticles(itm.x, itm.y - 14, 16, '#A78BFA', 220, 'spark', 5);
               } else if (itm.kind === 'bomb') {
-                // Launches forward as explosive pixel bomb!
                 projectiles.push({
                   id: `bomb_${Math.random().toString(36).slice(2, 7)}`,
                   ownerSlotId: f.slotId,
@@ -2194,6 +2533,59 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           if (consumed || itm.life <= 0 || itm.y > stage.blastZone.bottom) {
             items.splice(i, 1);
           }
+        }
+      }
+
+      // Assist Guardians update
+      for (let i = assistGuardians.length - 1; i >= 0; i--) {
+        const ag = assistGuardians[i];
+        ag.life -= dt;
+        ag.fireTimer -= dt;
+        const target = fighters
+          .filter(
+            (f) =>
+              f.slotId !== ag.ownerSlotId &&
+              !f.eliminated &&
+              f.respawnTimer <= 0 &&
+              (config.mode !== 'team2v2' || f.team !== ag.team)
+          )
+          .sort((a, b) => Math.hypot(a.x - ag.x, a.y - ag.y) - Math.hypot(b.x - ag.x, b.y - ag.y))[0];
+
+        if (target) {
+          const tx = target.x + (ag.x < target.x ? -130 : 130);
+          const ty = target.y - 95;
+          ag.vx += (tx - ag.x) * 4 * dt;
+          ag.vy += (ty - ag.y) * 4 * dt;
+          ag.vx *= Math.pow(0.25, dt);
+          ag.vy *= Math.pow(0.25, dt);
+          if (ag.fireTimer <= 0) {
+            ag.fireTimer = 0.78;
+            const ang = Math.atan2(target.y - 32 - ag.y, target.x - ag.x);
+            projectiles.push({
+              id: `astp_${Math.random().toString(36).slice(2, 7)}`,
+              ownerSlotId: ag.ownerSlotId,
+              team: ag.team,
+              x: ag.x,
+              y: ag.y,
+              vx: Math.cos(ang) * 600,
+              vy: Math.sin(ang) * 600,
+              radius: 12,
+              damage: 7.5,
+              baseKb: 210,
+              kbGrowth: 7.5,
+              color: ag.color,
+              accentColor: ag.accentColor,
+              life: 1.25,
+              kind: 'spark',
+            });
+            brawlAudio.playProjectile();
+          }
+        }
+        ag.x += ag.vx * dt;
+        ag.y += ag.vy * dt;
+        if (ag.life <= 0) {
+          spawnParticles(ag.x, ag.y, 10, ag.accentColor, 160, 'spark', 4);
+          assistGuardians.splice(i, 1);
         }
       }
 
@@ -2236,31 +2628,49 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       const hRight = keysDown.has('KeyD') || keysDown.has('ArrowRight') || tIn.right;
       const hUp = keysDown.has('KeyW') || keysDown.has('ArrowUp') || tIn.up;
       const hDown = keysDown.has('KeyS') || keysDown.has('ArrowDown') || tIn.down;
+      const hDashHeld = tIn.dashHeld;
       const hShieldHeld =
         keysDown.has('KeyL') ||
         keysDown.has('KeyC') ||
         keysDown.has('ShiftLeft') ||
         keysDown.has('ShiftRight') ||
         tIn.shieldHeld;
+      const hSmashHeld =
+        keysDown.has('KeyU') ||
+        keysDown.has('KeyE') ||
+        keysDown.has('KeyV') ||
+        tIn.smashHeld;
       const hJump = kbInput.jumpQueued || tIn.jumpQueued;
       const hAttack = kbInput.attackQueued || tIn.attackQueued;
       const hSmash = kbInput.smashQueued || tIn.smashQueued;
       const hSpecial = kbInput.specialQueued || tIn.specialQueued;
       const hDodge = kbInput.dodgeQueued || tIn.dodgeQueued;
+      const hGrab = kbInput.grabQueued || tIn.grabQueued;
+      const hTaunt = kbInput.tauntQueued || tIn.tauntQueued;
+      const hOneTapRec = tIn.oneTapRecoveryQueued;
       const hUltimate = kbInput.ultimateQueued || tIn.ultimateQueued;
+      const hAttackSwipeDir = tIn.attackSwipeDir;
+      const hSmashSwipeDir = tIn.smashSwipeDir;
 
       kbInput.jumpQueued = false;
       kbInput.attackQueued = false;
       kbInput.smashQueued = false;
       kbInput.specialQueued = false;
       kbInput.dodgeQueued = false;
+      kbInput.grabQueued = false;
+      kbInput.tauntQueued = false;
       kbInput.ultimateQueued = false;
       tIn.jumpQueued = false;
       tIn.attackQueued = false;
       tIn.smashQueued = false;
       tIn.specialQueued = false;
       tIn.dodgeQueued = false;
+      tIn.grabQueued = false;
+      tIn.tauntQueued = false;
+      tIn.oneTapRecoveryQueued = false;
       tIn.ultimateQueued = false;
+      tIn.attackSwipeDir = null;
+      tIn.smashSwipeDir = null;
 
       // Update fighters
       for (const f of fighters) {
@@ -2273,7 +2683,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             f.y = -175;
             f.vx = 0;
             f.vy = 0;
-            f.damagePercent = 0;
+            f.damagePercent = mutators.suddenDeathStart && !isStaminaMode ? 150 : 0;
+            f.staminaHp = f.staminaMaxHp;
             f.hitStunTimer = 0;
             f.hitStopTimer = 0;
             f.move = null;
@@ -2282,6 +2693,10 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             f.invincibleTimer = 2.0;
             f.shieldHealth = 100;
             f.chilledTimer = 0;
+            f.batReadyTimer = 0;
+            f.starTimer = 0;
+            f.grabbedBySlotId = null;
+            f.grabbedTargetSlotId = null;
             spawnParticles(f.x, f.y - 30, 14, f.primaryColor, 200, 'spark', 4.5);
           }
           continue;
@@ -2307,16 +2722,51 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         if (f.ledgeLockTimer > 0) f.ledgeLockTimer = Math.max(0, f.ledgeLockTimer - dt);
         if (f.chilledTimer > 0) f.chilledTimer = Math.max(0, f.chilledTimer - dt);
         if (f.speedBuffTimer > 0) f.speedBuffTimer = Math.max(0, f.speedBuffTimer - dt);
+        if (f.batReadyTimer > 0) f.batReadyTimer = Math.max(0, f.batReadyTimer - dt);
+        if (f.starTimer > 0) {
+          f.starTimer = Math.max(0, f.starTimer - dt);
+          if (Math.random() < 0.65) {
+            spawnParticles(f.x, f.y - 30, 1, '#FDE047', 110, 'spark', 4);
+          }
+          for (const target of fighters) {
+            if (target.slotId === f.slotId || target.eliminated || target.respawnTimer > 0) continue;
+            if (config.mode === 'team2v2' && target.team === f.team) continue;
+            if (Math.hypot(target.x - f.x, target.y - f.y) < 42 * f.scale) {
+              applyAttackImpact(f, f.team, f.slotId, target, f.x, 10, 270, 9.5, -36, 0.05, true);
+              target.invincibleTimer = Math.max(target.invincibleTimer, 0.45);
+            }
+          }
+        }
+        if (f.tauntTimer > 0) f.tauntTimer = Math.max(0, f.tauntTimer - dt);
+        if (f.tauntCooldown > 0) f.tauntCooldown = Math.max(0, f.tauntCooldown - dt);
         if (f.comboTimer > 0) {
           f.comboTimer = Math.max(0, f.comboTimer - dt);
           if (f.comboTimer <= 0) f.comboCount = 0;
         }
         if (f.afterimageTimer > 0) f.afterimageTimer = Math.max(0, f.afterimageTimer - dt);
 
+        // If currently grabbed by another fighter, stay pinned in front of them
+        if (f.grabbedBySlotId) {
+          const grabber = fighters.find(
+            (g) => g.slotId === f.grabbedBySlotId && !g.eliminated && g.grabbedTargetSlotId === f.slotId
+          );
+          if (!grabber) {
+            f.grabbedBySlotId = null;
+          } else {
+            f.x = grabber.x + grabber.facing * 28 * grabber.scale;
+            f.y = grabber.y;
+            f.vx = 0;
+            f.vy = 0;
+            continue;
+          }
+        }
+
         // Pixel Ghost Afterimages on fast specials, dodges, ultimates & high-speed knockback
         const shouldTrail =
           f.dodgeTimer > 0 ||
           f.speedBuffTimer > 0 ||
+          f.starTimer > 0 ||
+          mutators.turboSpeed ||
           (f.move && (f.move.kind === 'sideSpecial' || f.move.kind === 'upSpecial' || f.move.kind === 'ultimate')) ||
           (f.hitStunTimer > 0 && Math.hypot(f.vx, f.vy) > 420);
         if (shouldTrail && f.afterimageTimer <= 0) {
@@ -2379,26 +2829,40 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         let inRight = false;
         let inUp = false;
         let inDown = false;
+        let inDash = false;
         let inShield = false;
+        let inSmashHeld = false;
         let trigJump = false;
         let trigAttack = false;
         let trigSmash = false;
         let trigSpecial = false;
         let trigDodge = false;
+        let trigGrab = false;
+        let trigTaunt = false;
+        let trigRec = false;
         let trigUltimate = false;
+        let atkDirOverride: 'left' | 'right' | 'up' | 'down' | null = null;
+        let smhDirOverride: 'left' | 'right' | 'up' | 'down' | null = null;
 
         if (f.isHuman) {
           inLeft = hLeft;
           inRight = hRight;
           inUp = hUp;
           inDown = hDown;
+          inDash = hDashHeld;
           inShield = hShieldHeld;
-          trigJump = hJump || (inUp && !f.prevHumanUp && !f.grounded);
+          inSmashHeld = hSmashHeld;
+          trigJump = hJump || (tapJumpRef.current && inUp && !f.prevHumanUp && !f.grounded);
           trigAttack = hAttack;
           trigSmash = hSmash;
           trigSpecial = hSpecial;
           trigDodge = hDodge;
+          trigGrab = hGrab;
+          trigTaunt = hTaunt;
+          trigRec = hOneTapRec;
           trigUltimate = hUltimate;
+          atkDirOverride = hAttackSwipeDir;
+          smhDirOverride = hSmashSwipeDir;
           if (inDown && !f.prevHumanDown && f.grounded && f.standingPlatId) {
             const sp = allPlats.find((p) => p.id === f.standingPlatId);
             if (sp?.passThrough) {
@@ -2422,6 +2886,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           trigSmash = ai.smashTrigger;
           trigSpecial = ai.specialTrigger;
           trigDodge = ai.dodgeTrigger;
+          trigGrab = ai.grabTrigger;
           trigUltimate = ai.ultimateTrigger;
           if (inDown && !f.aiPrevDown && f.grounded && f.standingPlatId) {
             const sp = allPlats.find((p) => p.id === f.standingPlatId);
@@ -2435,6 +2900,73 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           f.aiPrevDown = inDown;
         }
 
+        // Handle active Grab hold -> 4-Way Throw!
+        if (f.grabbedTargetSlotId) {
+          f.grabHoldTimer -= dt;
+          f.vx *= Math.pow(0.05, dt * 8);
+          const victim = fighters.find((v) => v.slotId === f.grabbedTargetSlotId);
+          if (!victim || victim.eliminated) {
+            f.grabbedTargetSlotId = null;
+          } else {
+            const wantThrow =
+              f.grabHoldTimer <= 0 ||
+              trigAttack ||
+              trigSmash ||
+              trigGrab ||
+              inUp ||
+              inDown ||
+              inLeft ||
+              inRight;
+            if (wantThrow && f.grabHoldTimer < 0.44) {
+              let throwAng = -26;
+              let throwKb = 285;
+              let throwGrowth = 10.2;
+              let throwName = 'F-THROW!';
+              if (inUp) {
+                throwAng = -84;
+                throwKb = 270;
+                throwGrowth = 9.5;
+                throwName = 'UP THROW!';
+              } else if (inDown) {
+                throwAng = -68;
+                throwKb = 235;
+                throwGrowth = 7.4;
+                throwName = 'DOWN THROW!';
+              } else if ((inLeft && f.facing === 1) || (inRight && f.facing === -1)) {
+                f.facing = f.facing === 1 ? -1 : 1;
+                throwKb = 310;
+                throwGrowth = 11.4;
+                throwName = 'BACK THROW!';
+              }
+              victim.grabbedBySlotId = null;
+              f.grabbedTargetSlotId = null;
+              popups.push({
+                x: f.x,
+                y: f.y - 78 * f.scale,
+                vy: -42,
+                text: throwName,
+                color: '#FBBF24',
+                life: 0.72,
+                scale: 1.0,
+              });
+              applyAttackImpact(
+                f,
+                f.team,
+                f.slotId,
+                victim,
+                f.x - f.facing * 20,
+                9 * f.def.damageMult,
+                throwKb * f.def.knockbackMult,
+                throwGrowth * f.def.knockbackMult,
+                throwAng,
+                0.075,
+                true
+              );
+            }
+            continue;
+          }
+        }
+
         if (f.ledgeGrabbed) {
           f.vx = 0;
           f.vy = 0;
@@ -2445,7 +2977,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           if (inDown) {
             f.ledgeGrabbed = null;
             f.ledgeLockTimer = 0.45;
-          } else if (trigJump || inUp || trigAttack || trigSpecial) {
+          } else if (trigJump || inUp || trigAttack || trigSpecial || trigRec) {
             f.x = f.ledgeGrabbed.edgeX + (f.ledgeGrabbed.side === 'left' ? 28 : -28);
             f.y = f.ledgeGrabbed.edgeY - 6;
             f.vy = f.def.jumpVel * 0.78;
@@ -2510,8 +3042,11 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         }
 
         const speedMult =
-          (f.chilledTimer > 0 ? 0.7 : 1) * (f.speedBuffTimer > 0 ? 1.3 : 1);
-        const jumpMult = f.speedBuffTimer > 0 ? 1.1 : 1;
+          (f.chilledTimer > 0 ? 0.7 : 1) *
+          (f.speedBuffTimer > 0 ? 1.3 : 1) *
+          (mutators.turboSpeed ? 1.32 : 1) *
+          (inDash && f.grounded ? 1.2 : 1);
+        const jumpMult = (f.speedBuffTimer > 0 ? 1.1 : 1) * (mutators.turboSpeed ? 1.06 : 1);
 
         // Jumping
         if (canAct && !f.move && !f.shieldActive && trigJump) {
@@ -2546,13 +3081,37 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
         }
 
-        // Starting Attacks, Specials & Ultimates
+        // Starting Attacks, Grabs, Taunts, 1-Tap REC, Specials & Ultimates
         if (canAct && !f.move && !f.shieldActive) {
           const dirX = (inRight ? 1 : 0) - (inLeft ? 1 : 0);
           if (dirX !== 0) f.facing = dirX > 0 ? 1 : -1;
 
           if (trigUltimate && f.ultimateCharge >= 100) {
             startMove(f, 'ultimate');
+          } else if (trigRec && !f.upSpecialUsed) {
+            const centerTarget = getNearestSolidCenter(f.x);
+            if (Math.abs(centerTarget - f.x) > 16) {
+              f.facing = centerTarget >= f.x ? 1 : -1;
+            }
+            startMove(f, 'upSpecial');
+          } else if (trigGrab) {
+            startMove(f, 'grab');
+          } else if (trigTaunt && f.grounded && f.tauntCooldown <= 0) {
+            f.tauntTimer = 0.65;
+            f.tauntCooldown = 2.8;
+            f.ultimateCharge = Math.min(100, f.ultimateCharge + 4);
+            brawlAudio.playTaunt();
+            const quotes = ['COME ON!', 'TOO EZ!', 'PIXEL POWER!', 'WATCH THIS!'];
+            popups.push({
+              x: f.x,
+              y: f.y - 84 * f.scale,
+              vy: -32,
+              text: quotes[Math.floor(Math.random() * quotes.length)],
+              color: f.accentColor,
+              life: 0.95,
+              scale: 1.05,
+            });
+            spawnParticles(f.x, f.y - 30, 8, f.accentColor, 130, 'spark', 4);
           } else if (trigSpecial) {
             if (inUp && !f.upSpecialUsed) {
               startMove(f, 'upSpecial');
@@ -2563,20 +3122,40 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             } else {
               startMove(f, 'neutralSpecial');
             }
-          } else if (trigSmash && f.grounded) {
-            if (inUp) startMove(f, 'upSmash');
-            else if (inDown) startMove(f, 'downSmash');
-            else startMove(f, 'sideSmash');
-          } else if (trigAttack) {
+          } else if ((trigSmash || smhDirOverride) && f.grounded) {
+            if (smhDirOverride === 'left') {
+              f.facing = -1;
+              startMove(f, 'sideSmash', inSmashHeld);
+            } else if (smhDirOverride === 'right') {
+              f.facing = 1;
+              startMove(f, 'sideSmash', inSmashHeld);
+            } else if (smhDirOverride === 'up' || (!smhDirOverride && inUp)) {
+              startMove(f, 'upSmash', inSmashHeld);
+            } else if (smhDirOverride === 'down' || (!smhDirOverride && inDown)) {
+              startMove(f, 'downSmash', inSmashHeld);
+            } else {
+              startMove(f, 'sideSmash', inSmashHeld);
+            }
+          } else if (trigAttack || atkDirOverride) {
+            let effUp = inUp;
+            let effDown = inDown;
+            let effSide = dirX !== 0;
+            if (atkDirOverride) {
+              effUp = atkDirOverride === 'up';
+              effDown = atkDirOverride === 'down';
+              effSide = atkDirOverride === 'left' || atkDirOverride === 'right';
+              if (atkDirOverride === 'left') f.facing = -1;
+              if (atkDirOverride === 'right') f.facing = 1;
+            }
             if (f.grounded) {
-              if (inUp) startMove(f, 'upTilt');
-              else if (inDown) startMove(f, 'downTilt');
-              else if (dirX !== 0) startMove(f, 'sideTilt');
+              if (effUp) startMove(f, 'upTilt');
+              else if (effDown) startMove(f, 'downTilt');
+              else if (effSide) startMove(f, 'sideTilt');
               else startMove(f, 'jab');
             } else {
-              if (inUp) startMove(f, 'uair');
-              else if (inDown) startMove(f, 'dair');
-              else if (dirX !== 0) startMove(f, 'fair');
+              if (effUp) startMove(f, 'uair');
+              else if (effDown) startMove(f, 'dair');
+              else if (effSide) startMove(f, 'fair');
               else startMove(f, 'nair');
             }
           }
@@ -2622,7 +3201,8 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         if (!f.grounded) {
           const fastFall =
             inDown && f.vy > 0 && f.hitStunTimer <= 0 && !f.move ? f.def.fastFallMult : 1;
-          f.vy = Math.min(980, f.vy + f.def.gravity * fastFall * dt);
+          const gravMult = mutators.lowGravity ? 0.56 : 1;
+          f.vy = Math.min(980, f.vy + f.def.gravity * gravMult * fastFall * dt);
         }
 
         f.x += f.vx * dt;
@@ -2734,10 +3314,36 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
         }
 
-        // Advance active move & check hitboxes + projectiles
+        // Advance active move & check charging Smash + hitboxes + Grab + projectiles
         if (f.move) {
           const mv = f.move;
-          mv.elapsed += dt;
+          if (mv.charging) {
+            const chargeStep = mv.chargeTime ?? 0;
+            if (f.isHuman && inSmashHeld && chargeStep < 1.0) {
+              mv.chargeTime = Math.min(1.0, chargeStep + dt);
+              if (Math.random() < 0.65) {
+                spawnParticles(f.x, f.y - 30, 2, '#FDE047', 140, 'spark', 4.5);
+              }
+              const sBucket = Math.floor((mv.chargeTime ?? 0) * 4);
+              if (sBucket > (mv.chargeSoundStep ?? 0)) {
+                mv.chargeSoundStep = sBucket;
+                brawlAudio.playSmashChargeTick(mv.chargeTime ?? 0);
+              }
+              mv.elapsed = mv.startup * 0.6;
+            } else {
+              mv.charging = false;
+              const mult = mv.chargeTime ?? 0;
+              if (mult > 0.05) {
+                mv.damage *= 1 + mult * 0.45;
+                mv.baseKb *= 1 + mult * 0.3;
+                mv.kbGrowth *= 1 + mult * 0.25;
+                spawnParticles(f.x, f.y - 30, 12, '#FDE047', 240, 'spark', 5);
+                brawlAudio.playSwing(true);
+              }
+            }
+          } else {
+            mv.elapsed += dt * (mutators.turboSpeed ? 1.32 : 1);
+          }
 
           // Neutral Special projectile spawn
           if (mv.kind === 'neutralSpecial' && !mv.firedProjectile && mv.elapsed >= mv.startup) {
@@ -2889,6 +3495,34 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               const ty = target.y - target.def.height * 0.5;
               const dist = Math.hypot(tx - hx, ty - hy);
               if (dist <= mv.radius + target.def.width * 0.52) {
+                if (mv.kind === 'grab') {
+                  if (
+                    target.invincibleTimer <= 0 &&
+                    target.starTimer <= 0 &&
+                    target.dodgeTimer <= 0 &&
+                    (config.mode !== 'team2v2' || target.team !== f.team)
+                  ) {
+                    mv.hitIds.add(target.slotId);
+                    f.grabbedTargetSlotId = target.slotId;
+                    f.grabHoldTimer = 0.52;
+                    target.grabbedBySlotId = f.slotId;
+                    target.shieldActive = false;
+                    target.move = null;
+                    f.move = null;
+                    brawlAudio.playGrab();
+                    popups.push({
+                      x: target.x,
+                      y: target.y - 72,
+                      vy: -35,
+                      text: 'GRABBED!',
+                      color: '#FDE047',
+                      life: 0.65,
+                      scale: 0.95,
+                    });
+                    break;
+                  }
+                  continue;
+                }
                 mv.hitIds.add(target.slotId);
                 applyAttackImpact(
                   f,
@@ -2909,7 +3543,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             }
           }
 
-          if (mv.elapsed >= mv.total) {
+          if (f.move && mv.elapsed >= mv.total) {
             f.move = null;
           }
         }
@@ -2989,7 +3623,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           }
 
           // Announce FINAL STOCK tension when down to last stock 1v1
-          if (!finalStockAnnounced && config.mode !== 'training' && config.mode !== 'team2v2') {
+          if (!finalStockAnnounced && config.mode !== 'training' && config.mode !== 'team2v2' && !isSurvivalMode) {
             const aliveNow = fighters.filter((al) => !al.eliminated);
             if (aliveNow.length === 2 && aliveNow.every((al) => al.stocks === 1)) {
               finalStockAnnounced = true;
@@ -3002,12 +3636,20 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         }
       }
 
-      // Update Projectiles
+      // Update Projectiles (+ Boomerang return physics)
       for (let i = projectiles.length - 1; i >= 0; i--) {
         const pr = projectiles[i];
         pr.life -= dt;
         if (pr.kind === 'boulder' || pr.kind === 'seed' || pr.kind === 'bomb') {
           pr.vy += 650 * dt;
+        }
+        if (pr.kind === 'boomerang') {
+          const distFromStart = Math.abs(pr.x - (pr.startX ?? pr.x));
+          if (!pr.returning && distFromStart > 280) {
+            pr.returning = true;
+            pr.vx = -pr.vx;
+            pr.hitIds?.clear();
+          }
         }
         pr.x += pr.vx * dt;
         pr.y += pr.vy * dt;
@@ -3067,7 +3709,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
               -32,
               pr.kind === 'bomb' || pr.kind === 'megaWave' ? 0.09 : 0.055,
               pr.kind === 'bomb' || pr.kind === 'megaWave',
-              pr.chillDuration ?? 0
+              pr.chillDuration ?? 0,
+              false,
+              true
             );
             if (pr.piercing && pr.hitIds) {
               pr.hitIds.add(target.slotId);
@@ -3212,10 +3856,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       const acc = hitTint ? '#FFFFFF' : chilledTint ? '#ECFEFF' : f.accentColor;
       const outline = hitTint ? '#F8FAFC' : '#09090B';
 
-      // Ultimate Ready / Speed Buff Pixel Aura
-      if (f.ultimateCharge >= 100 && Math.floor(matchTimeElapsed * 10) % 2 === 0) {
+      // Ultimate Ready / Star Power / Bat / Charge Pixel Aura
+      const starColors = ['#FACC15', '#34D399', '#38BDF8', '#F472B6'];
+      if (f.starTimer > 0) {
+        const sc = starColors[Math.floor(matchTimeElapsed * 16) % starColors.length];
+        pRect(-9, -23, 1, 24, sc);
+        pRect(8, -23, 1, 24, sc);
+      } else if (f.ultimateCharge >= 100 && Math.floor(matchTimeElapsed * 10) % 2 === 0) {
         pRect(-8, -22, 1, 22, '#FDE047');
         pRect(7, -22, 1, 22, '#FDE047');
+      }
+      if (f.move?.charging && Math.floor(matchTimeElapsed * 20) % 2 === 0) {
+        pRect(-7, -20, 14, 1, '#FDE047');
+        pRect(-7, -2, 14, 1, '#F59E0B');
+      }
+      if (f.batReadyTimer > 0) {
+        pRect(5, -15, 2, 11, '#92400E');
+        pRect(5, -17, 3, 5, '#FDE047');
       }
 
       const moving = f.grounded && Math.abs(f.vx) > 25;
@@ -3711,7 +4368,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ctx.fillRect(tx + 7, ty - 6, 6, 6);
       }
 
-      // Draw Stage Items
+      // Draw Stage Items (+ Bat, Boomerang, Star, Assist Capsule)
       for (const itm of items) {
         const ix = snap(itm.x);
         const iy = snap(itm.y - 14 + Math.sin(itm.bobPhase) * 4);
@@ -3731,6 +4388,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         } else if (itm.kind === 'warp') {
           pRect(-4, -4, 8, 8, '#38BDF8');
           pRect(-2, -2, 4, 4, '#FFFFFF');
+        } else if (itm.kind === 'bat') {
+          pRect(-4, -4, 8, 8, '#78350F');
+          pRect(-1, -3, 2, 6, '#FDE047');
+          pRect(-2, -3, 4, 2, '#FFFFFF');
+        } else if (itm.kind === 'boomerang') {
+          pRect(-4, -4, 8, 8, '#0E7490');
+          pRect(-2, -2, 5, 2, '#67E8F9');
+          pRect(1, -2, 2, 5, '#FEF08A');
+        } else if (itm.kind === 'star') {
+          const pulse = Math.floor(matchTimeElapsed * 14) % 2 === 0;
+          pRect(-4, -4, 8, 8, pulse ? '#FACC15' : '#FB7185');
+          pRect(-1, -3, 2, 6, '#FFFFFF');
+          pRect(-3, -1, 6, 2, '#FFFFFF');
+        } else if (itm.kind === 'assist') {
+          pRect(-4, -4, 8, 8, '#7C3AED');
+          pRect(-2, -2, 4, 4, '#DDD6FE');
+          pRect(-1, -1, 2, 2, '#FDE047');
         } else {
           // Brawl Orb
           const pulse = Math.floor(matchTimeElapsed * 12) % 2 === 0;
@@ -3740,33 +4414,51 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ctx.restore();
       }
 
+      // Draw Assist Guardians
+      for (const ag of assistGuardians) {
+        ctx.save();
+        ctx.translate(snap(ag.x), snap(ag.y + Math.sin(matchTimeElapsed * 8) * 5));
+        pRect(-6, -6, 12, 12, '#09090B');
+        pRect(-5, -5, 10, 10, ag.color);
+        pRect(-2, -3, 4, 4, ag.accentColor);
+        pRect(-8, -2, 3, 4, '#FFFFFF');
+        pRect(5, -2, 3, 4, '#FFFFFF');
+        ctx.restore();
+      }
+
       // Draw Projectiles
       for (const pr of projectiles) {
         ctx.save();
         ctx.translate(snap(pr.x), snap(pr.y));
         const dir = pr.vx < 0 ? -1 : 1;
-        ctx.scale(dir, 1);
-        if (pr.kind === 'wave' || pr.kind === 'megaWave') {
-          const s = pr.kind === 'megaWave' ? 2 : 1;
-          pRect(-2 * s, -6 * s, 3 * s, 3 * s, pr.color);
-          pRect(0, -4 * s, 3 * s, 3 * s, pr.accentColor);
-          pRect(1 * s, -1 * s, 3 * s, 3 * s, '#FFFFFF');
-          pRect(0, 2 * s, 3 * s, 3 * s, pr.accentColor);
-          pRect(-2 * s, 4 * s, 3 * s, 3 * s, pr.color);
-        } else if (pr.kind === 'kunai' || pr.kind === 'arrow') {
-          pRect(-5, -1, 4, 2, '#09090B');
-          pRect(-2, -2, 4, 4, pr.color);
-          pRect(1, -1, 5, 2, pr.accentColor);
-          pRect(5, -1, 2, 2, '#FFFFFF');
-        } else if (pr.kind === 'boulder' || pr.kind === 'bomb') {
-          pRect(-5, -5, 10, 10, '#09090B');
-          pRect(-4, -4, 8, 8, pr.color);
-          pRect(-2, -2, 4, 4, pr.accentColor);
+        if (pr.kind === 'boomerang') {
+          ctx.rotate(matchTimeElapsed * 18);
+          pRect(-5, -2, 10, 4, pr.color);
+          pRect(-2, -5, 4, 10, pr.accentColor);
         } else {
-          pRect(-5, -4, 10, 8, '#09090B');
-          pRect(-4, -5, 8, 10, pr.color);
-          pRect(-2, -2, 4, 4, pr.accentColor);
-          pRect(-1, -1, 2, 2, '#FFFFFF');
+          ctx.scale(dir, 1);
+          if (pr.kind === 'wave' || pr.kind === 'megaWave') {
+            const s = pr.kind === 'megaWave' ? 2 : 1;
+            pRect(-2 * s, -6 * s, 3 * s, 3 * s, pr.color);
+            pRect(0, -4 * s, 3 * s, 3 * s, pr.accentColor);
+            pRect(1 * s, -1 * s, 3 * s, 3 * s, '#FFFFFF');
+            pRect(0, 2 * s, 3 * s, 3 * s, pr.accentColor);
+            pRect(-2 * s, 4 * s, 3 * s, 3 * s, pr.color);
+          } else if (pr.kind === 'kunai' || pr.kind === 'arrow') {
+            pRect(-5, -1, 4, 2, '#09090B');
+            pRect(-2, -2, 4, 4, pr.color);
+            pRect(1, -1, 5, 2, pr.accentColor);
+            pRect(5, -1, 2, 2, '#FFFFFF');
+          } else if (pr.kind === 'boulder' || pr.kind === 'bomb') {
+            pRect(-5, -5, 10, 10, '#09090B');
+            pRect(-4, -4, 8, 8, pr.color);
+            pRect(-2, -2, 4, 4, pr.accentColor);
+          } else {
+            pRect(-5, -4, 10, 8, '#09090B');
+            pRect(-4, -5, 8, 10, pr.color);
+            pRect(-2, -2, 4, 4, pr.accentColor);
+            pRect(-1, -1, 2, 2, '#FFFFFF');
+          }
         }
         ctx.restore();
       }
@@ -4026,15 +4718,23 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         team: f.team,
         stocks: f.stocks,
         damagePercent: Math.round(f.damagePercent),
+        staminaHp: isStaminaMode ? Math.round(f.staminaHp) : undefined,
+        staminaMaxHp: isStaminaMode ? f.staminaMaxHp : undefined,
         kos: f.kos,
         eliminated: f.eliminated,
         shieldHealth: Math.round(f.shieldHealth),
         ultimateCharge: Math.round(f.ultimateCharge),
         chilledTimer: f.chilledTimer,
         kothScore: Math.round(f.kothScore),
+        survivalWave: isSurvivalMode ? survivalWave : undefined,
+        hasBat: f.batReadyTimer > 0,
+        hasStar: f.starTimer > 0,
       }));
       const remaining =
-        config.mode === 'training' || suddenDeathTriggered || config.timeLimitSec <= 0
+        config.mode === 'training' ||
+        isSurvivalMode ||
+        suddenDeathTriggered ||
+        config.timeLimitSec <= 0
           ? null
           : Math.max(0, Math.ceil(config.timeLimitSec - matchTimeElapsed));
       onHudUpdateRef.current(hud, remaining);

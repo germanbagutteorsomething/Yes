@@ -26,9 +26,29 @@ export type BrawlMatchMode =
   | 'team2v2'
   | 'arcade'
   | 'koth'
+  | 'survival'
+  | 'stamina'
   | 'training';
 
 export type BrawlTrainingBotMode = 'stand' | 'jump' | 'shield' | 'attack';
+
+export interface BrawlMutators {
+  lowGravity: boolean;
+  turboSpeed: boolean;
+  giantMode: boolean;
+  suddenDeathStart: boolean;
+}
+
+export interface BrawlTouchConfig {
+  padStyle: 'stick' | 'slide' | 'dpad';
+  deckDocked: boolean;
+  tapJump: boolean;
+  buttonScale: number;
+  opacity: number;
+  showRecoveryMacro: boolean;
+  showGrabButton: boolean;
+  showTauntButton: boolean;
+}
 
 export interface BrawlFighterPalette {
   id: string;
@@ -150,6 +170,8 @@ export interface BrawlMatchConfig {
   botDifficulty: BrawlBotDifficulty;
   itemsEnabled: boolean;
   hazardsEnabled: boolean;
+  mutators?: BrawlMutators;
+  staminaHp?: number;
   arcadeStageIndex?: number; // 1..5
   trainingBotMode?: BrawlTrainingBotMode;
   showHitboxes?: boolean;
@@ -170,6 +192,7 @@ export interface BrawlFighterSummary {
   damagePercent: number;
   placement: number;
   kothScore?: number;
+  staminaHp?: number;
 }
 
 export interface BrawlMatchHighlights {
@@ -193,6 +216,7 @@ export interface BrawlMatchResult {
   stageId: BrawlStageId;
   botDifficulty: BrawlBotDifficulty;
   arcadeStageIndex?: number;
+  survivalWaveReached?: number;
   highlights: BrawlMatchHighlights;
   standings: BrawlFighterSummary[];
 }
@@ -207,12 +231,17 @@ export interface BrawlLiveFighterHud {
   team: 1 | 2;
   stocks: number;
   damagePercent: number;
+  staminaHp?: number;
+  staminaMaxHp?: number;
   kos: number;
   eliminated: boolean;
   shieldHealth: number;
   ultimateCharge: number; // 0..100
   chilledTimer: number;
   kothScore: number;
+  survivalWave?: number;
+  hasBat?: boolean;
+  hasStar?: boolean;
 }
 
 export interface BrawlFighterMastery {
@@ -230,6 +259,8 @@ export interface StoredBrawlProgress {
   selectedStocks: number;
   itemsEnabled: boolean;
   hazardsEnabled: boolean;
+  mutators: BrawlMutators;
+  touchConfig: BrawlTouchConfig;
   matchesPlayed: number;
   wins: number;
   totalKos: number;
@@ -238,6 +269,7 @@ export interface StoredBrawlProgress {
   currentAceStreak: number;
   arcadeClears: number;
   arcadeBestTimeSec: number | null;
+  bestSurvivalWave: number;
   selectedPalettes: Partial<Record<BrawlFighterId, string>>;
   fighterMastery: Partial<Record<BrawlFighterId, BrawlFighterMastery>>;
 }

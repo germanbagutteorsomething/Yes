@@ -5,14 +5,19 @@ import {
   ChevronRight,
   Flame,
   Gamepad2,
+  Hand,
+  HeartPulse,
   Lock,
   Maximize2,
   Minimize2,
+  Navigation,
   Pause,
   Play,
   RotateCcw,
   Shield,
   Shuffle,
+  SlidersHorizontal,
+  Smile,
   Sparkles,
   Swords,
   Trophy,
@@ -37,8 +42,10 @@ import type {
   BrawlMatchConfig,
   BrawlMatchMode,
   BrawlMatchResult,
+  BrawlMutators,
   BrawlSlotConfig,
   BrawlStageId,
+  BrawlTouchConfig,
   BrawlTrainingBotMode,
 } from '../types/brawl';
 import { recordDailyProgress } from '../utils/arcadeProgress';
@@ -74,6 +81,8 @@ const MODE_OPTIONS: {
   { id: 'team2v2', label: '2v2 Team Battle', sub: 'You + Ally Bot vs 2 Bots', botCount: 3 },
   { id: 'arcade', label: 'Arcade Boss Rush', sub: '5 Rounds · Giant Titan Boss', botCount: 1 },
   { id: 'koth', label: 'King of the Hill', sub: 'Hold Zone to 100 pts', botCount: 2 },
+  { id: 'survival', label: 'Endless Survival', sub: 'Escalating Waves · Bosses', botCount: 1 },
+  { id: 'stamina', label: 'Stamina HP Brawl', sub: 'HP Bar per Stock', botCount: 1 },
   { id: 'training', label: 'Training Lab', sub: 'Bot Controls · Hitboxes · % Reset', botCount: 1 },
 ];
 
@@ -122,6 +131,12 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
   const [hazardsEnabled, setHazardsEnabled] = useState<boolean>(
     initialProgress.hazardsEnabled
   );
+  const [mutators, setMutators] = useState<BrawlMutators>(initialProgress.mutators);
+  const [staminaHp, setStaminaHp] = useState<number>(150);
+  const [touchConfig, setTouchConfig] = useState<BrawlTouchConfig>(
+    initialProgress.touchConfig
+  );
+  const [showTouchSettings, setShowTouchSettings] = useState<boolean>(false);
   const [selectedPalettes, setSelectedPalettes] = useState<
     Partial<Record<BrawlFighterId, string>>
   >(initialProgress.selectedPalettes);
@@ -183,17 +198,21 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
       selectedStocks: stocks,
       itemsEnabled,
       hazardsEnabled,
+      mutators,
+      touchConfig,
       selectedPalettes,
     });
   }, [
     botDifficulty,
     hazardsEnabled,
     itemsEnabled,
+    mutators,
     selectedFighter,
     selectedMode,
     selectedPalettes,
     selectedStage,
     stocks,
+    touchConfig,
   ]);
 
   // Escape / P toggles pause during active match
@@ -249,6 +268,7 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
           botDifficulty: roundDef.difficulty,
           itemsEnabled,
           hazardsEnabled,
+          mutators,
           arcadeStageIndex: roundDef.stageIndex,
           slots,
         };
@@ -279,20 +299,32 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
           label:
             selectedMode === 'training'
               ? 'Dummy Bot'
-              : isAlly
-                ? 'Ally Bot'
-                : `Bot ${selectedMode === 'team2v2' ? i : i + 1}`,
+              : selectedMode === 'survival'
+                ? 'Wave 1 Bot'
+                : isAlly
+                  ? 'Ally Bot'
+                  : `Bot ${selectedMode === 'team2v2' ? i : i + 1}`,
         });
       }
 
       return {
         mode: selectedMode,
         stageId: selectedStage,
-        stocks: selectedMode === 'training' ? 99 : stocks,
-        timeLimitSec: selectedMode === 'training' ? 0 : timeLimitSec,
+        stocks:
+          selectedMode === 'training'
+            ? 99
+            : selectedMode === 'survival'
+              ? 3
+              : stocks,
+        timeLimitSec:
+          selectedMode === 'training' || selectedMode === 'survival'
+            ? 0
+            : timeLimitSec,
         botDifficulty,
         itemsEnabled: selectedMode === 'training' ? false : itemsEnabled,
         hazardsEnabled: selectedMode === 'training' ? false : hazardsEnabled,
+        mutators: selectedMode === 'training' ? undefined : mutators,
+        staminaHp: selectedMode === 'stamina' ? staminaHp : undefined,
         trainingBotMode,
         showHitboxes,
         slots,
@@ -304,11 +336,13 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
       botFighters,
       hazardsEnabled,
       itemsEnabled,
+      mutators,
       selectedFighter,
       selectedMode,
       selectedPalettes,
       selectedStage,
       showHitboxes,
+      staminaHp,
       stocks,
       timeLimitSec,
       trainingBotMode,
@@ -413,6 +447,7 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
         difficulty: result.botDifficulty,
         arcadeCleared: isArcadeFinalClear,
         arcadeTotalSec: isArcadeFinalClear ? nextArcadeTotal : undefined,
+        survivalWaveReached: result.survivalWaveReached,
       });
       setProgress(nextProg);
 
@@ -426,18 +461,344 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
     [arcadeElapsedTotalSec, onStatsChange, selectedFighter]
   );
 
+  const [touchUiState, setTouchUiState] = useState<{
+    left: boolean;
+    right: boolean;
+    up: boolean;
+    down: boolean;
+    dash: boolean;
+    shield: boolean;
+    smashCharging: boolean;
+    stickActive: boolean;
+    stickOriginX: number;
+    stickOriginY: number;
+    stickKnobX: number;
+    stickKnobY: number;
+  }>({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    dash: false,
+    shield: false,
+    smashCharging: false,
+    stickActive: false,
+    stickOriginX: 70,
+    stickOriginY: 64,
+    stickKnobX: 0,
+    stickKnobY: 0,
+  });
+
+  const triggerBrawlHaptic = useCallback((ms = 8) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignore on unsupported browsers
+      }
+    }
+  }, []);
+
   const activeTouchPointersRef = useRef<
     Map<number, 'left' | 'right' | 'up' | 'down' | 'shieldHeld'>
   >(new Map());
+  const slidePadPointerIdRef = useRef<number | null>(null);
+  const slideDirsRef = useRef<{
+    left: boolean;
+    right: boolean;
+    up: boolean;
+    down: boolean;
+    dash: boolean;
+  }>({
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    dash: false,
+  });
+
+  const stickOriginRef = useRef<{
+    pointerId: number | null;
+    clientX: number;
+    clientY: number;
+    localX: number;
+    localY: number;
+  }>({
+    pointerId: null,
+    clientX: 0,
+    clientY: 0,
+    localX: 70,
+    localY: 64,
+  });
+
+  const swipeButtonRef = useRef<
+    Record<
+      'attack' | 'smash',
+      {
+        pointerId: number | null;
+        startX: number;
+        startY: number;
+        fired: boolean;
+        timer: number | null;
+      }
+    >
+  >({
+    attack: { pointerId: null, startX: 0, startY: 0, fired: false, timer: null },
+    smash: { pointerId: null, startX: 0, startY: 0, fired: false, timer: null },
+  });
 
   const syncHeldTouchDirections = useCallback(() => {
     const held = new Set(activeTouchPointersRef.current.values());
-    touchInputRef.current.left = held.has('left');
-    touchInputRef.current.right = held.has('right');
-    touchInputRef.current.up = held.has('up');
-    touchInputRef.current.down = held.has('down');
-    touchInputRef.current.shieldHeld = held.has('shieldHeld');
+    const nextLeft = slideDirsRef.current.left || held.has('left');
+    const nextRight = slideDirsRef.current.right || held.has('right');
+    const nextUp = slideDirsRef.current.up || held.has('up');
+    const nextDown = slideDirsRef.current.down || held.has('down');
+    const nextDash = slideDirsRef.current.dash;
+    const nextShield = held.has('shieldHeld');
+
+    touchInputRef.current.left = nextLeft;
+    touchInputRef.current.right = nextRight;
+    touchInputRef.current.up = nextUp;
+    touchInputRef.current.down = nextDown;
+    touchInputRef.current.dashHeld = nextDash;
+    touchInputRef.current.shieldHeld = nextShield;
+
+    setTouchUiState((prev) =>
+      prev.left === nextLeft &&
+      prev.right === nextRight &&
+      prev.up === nextUp &&
+      prev.down === nextDown &&
+      prev.dash === nextDash &&
+      prev.shield === nextShield
+        ? prev
+        : {
+            ...prev,
+            left: nextLeft,
+            right: nextRight,
+            up: nextUp,
+            down: nextDown,
+            dash: nextDash,
+            shield: nextShield,
+          }
+    );
   }, []);
+
+  // Reset held touch flags on pause or phase exit so no inputs stick
+  useEffect(() => {
+    if (phase !== 'playing' || paused) {
+      activeTouchPointersRef.current.clear();
+      slidePadPointerIdRef.current = null;
+      stickOriginRef.current.pointerId = null;
+      slideDirsRef.current = { left: false, right: false, up: false, down: false, dash: false };
+      if (swipeButtonRef.current.attack.timer !== null) {
+        window.clearTimeout(swipeButtonRef.current.attack.timer);
+        swipeButtonRef.current.attack.timer = null;
+      }
+      if (swipeButtonRef.current.smash.timer !== null) {
+        window.clearTimeout(swipeButtonRef.current.smash.timer);
+        swipeButtonRef.current.smash.timer = null;
+      }
+      swipeButtonRef.current.attack.pointerId = null;
+      swipeButtonRef.current.smash.pointerId = null;
+      touchInputRef.current = createEmptyBrawlInput();
+      setTouchUiState((prev) => ({
+        ...prev,
+        left: false,
+        right: false,
+        up: false,
+        down: false,
+        dash: false,
+        shield: false,
+        smashCharging: false,
+        stickActive: false,
+        stickKnobX: 0,
+        stickKnobY: 0,
+      }));
+    }
+  }, [paused, phase]);
+
+  // Floating Analog Stick handlers
+  const handleStickDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (stickOriginRef.current.pointerId !== null) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const localX = Math.max(28, Math.min(rect.width - 28, e.clientX - rect.left));
+    const localY = Math.max(28, Math.min(rect.height - 28, e.clientY - rect.top));
+    stickOriginRef.current = {
+      pointerId: e.pointerId,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      localX,
+      localY,
+    };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    slideDirsRef.current = { left: false, right: false, up: false, down: false, dash: false };
+    syncHeldTouchDirections();
+    setTouchUiState((prev) => ({
+      ...prev,
+      stickActive: true,
+      stickOriginX: localX,
+      stickOriginY: localY,
+      stickKnobX: 0,
+      stickKnobY: 0,
+    }));
+  };
+
+  const handleStickMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (stickOriginRef.current.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const maxR = 40;
+    const rawDx = e.clientX - stickOriginRef.current.clientX;
+    const rawDy = e.clientY - stickOriginRef.current.clientY;
+    const dist = Math.hypot(rawDx, rawDy);
+    const clampScale = dist > maxR ? maxR / dist : 1;
+    const knobX = rawDx * clampScale;
+    const knobY = rawDy * clampScale;
+    const nx = rawDx / maxR;
+    const ny = rawDy / maxR;
+    const mag = Math.min(1.2, dist / maxR);
+
+    const prevUp = slideDirsRef.current.up;
+    const prevDown = slideDirsRef.current.down;
+    const prevDash = slideDirsRef.current.dash;
+
+    let left = false;
+    let right = false;
+    let up = false;
+    let down = false;
+    let dash = false;
+
+    if (mag >= 0.22) {
+      left = nx < -0.26;
+      right = nx > 0.26;
+      up = ny < -0.34;
+      down = ny > 0.34;
+      dash = mag >= 0.72 && (left || right);
+    }
+
+    slideDirsRef.current = { left, right, up, down, dash };
+    syncHeldTouchDirections();
+
+    if (up && !prevUp && touchConfig.tapJump) {
+      touchInputRef.current.jumpQueued = true;
+      triggerBrawlHaptic(8);
+    } else if (dash && !prevDash) {
+      triggerBrawlHaptic(6);
+    } else if (down && !prevDown && mag > 0.75) {
+      triggerBrawlHaptic(5);
+    }
+
+    setTouchUiState((prev) => ({
+      ...prev,
+      stickActive: true,
+      stickKnobX: knobX,
+      stickKnobY: knobY,
+    }));
+  };
+
+  const handleStickEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (stickOriginRef.current.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    stickOriginRef.current.pointerId = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    slideDirsRef.current = { left: false, right: false, up: false, down: false, dash: false };
+    syncHeldTouchDirections();
+    setTouchUiState((prev) => ({
+      ...prev,
+      stickActive: false,
+      stickKnobX: 0,
+      stickKnobY: 0,
+    }));
+  };
+
+  const updateSlidePadFromPointer = useCallback(
+    (el: HTMLDivElement, clientX: number, clientY: number, isInitialTap: boolean) => {
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const dx = (clientX - cx) / Math.max(1, rect.width / 2);
+      const dy = (clientY - cy) / Math.max(1, rect.height / 2);
+      const dist = Math.hypot(dx, dy);
+
+      const prevUp = slideDirsRef.current.up;
+      let left = false;
+      let right = false;
+      let up = false;
+      let down = false;
+      let dash = false;
+
+      if (dist >= 0.16) {
+        left = dx < -0.26;
+        right = dx > 0.26;
+        up = dy < -0.34;
+        down = dy > 0.34;
+        dash = dist >= 0.72 && (left || right);
+      }
+
+      const changed =
+        left !== slideDirsRef.current.left ||
+        right !== slideDirsRef.current.right ||
+        up !== slideDirsRef.current.up ||
+        down !== slideDirsRef.current.down;
+
+      slideDirsRef.current = { left, right, up, down, dash };
+      syncHeldTouchDirections();
+
+      // Trigger jump cleanly on Up only if tapJump is enabled
+      if (up && (!prevUp || isInitialTap) && touchConfig.tapJump) {
+        touchInputRef.current.jumpQueued = true;
+        triggerBrawlHaptic(8);
+      } else if (changed && (left || right || down)) {
+        triggerBrawlHaptic(5);
+      }
+    },
+    [syncHeldTouchDirections, touchConfig.tapJump, triggerBrawlHaptic]
+  );
+
+  const handleSlidePadDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (slidePadPointerIdRef.current !== null) return;
+    slidePadPointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    updateSlidePadFromPointer(e.currentTarget, e.clientX, e.clientY, true);
+  };
+
+  const handleSlidePadMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (slidePadPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    updateSlidePadFromPointer(e.currentTarget, e.clientX, e.clientY, false);
+  };
+
+  const handleSlidePadEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (slidePadPointerIdRef.current !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    slidePadPointerIdRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    slideDirsRef.current = { left: false, right: false, up: false, down: false, dash: false };
+    syncHeldTouchDirections();
+  };
 
   const handleTouchHoldStart = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -453,7 +814,8 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
     }
     activeTouchPointersRef.current.set(e.pointerId, key);
     syncHeldTouchDirections();
-    if (alsoQueue) {
+    triggerBrawlHaptic(8);
+    if (alsoQueue && !(key === 'up' && !touchConfig.tapJump)) {
       touchInputRef.current[alsoQueue] = true;
     }
   };
@@ -472,6 +834,9 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
       | 'smashQueued'
       | 'specialQueued'
       | 'dodgeQueued'
+      | 'grabQueued'
+      | 'tauntQueued'
+      | 'oneTapRecoveryQueued'
       | 'ultimateQueued',
     e?: React.PointerEvent<HTMLButtonElement>
   ) => {
@@ -479,11 +844,157 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
       e.preventDefault();
       e.stopPropagation();
     }
+    triggerBrawlHaptic(
+      key === 'smashQueued' || key === 'ultimateQueued' || key === 'oneTapRecoveryQueued'
+        ? 14
+        : 9
+    );
     touchInputRef.current[key] = true;
+  };
+
+  const getSwipeDir = (
+    dx: number,
+    dy: number
+  ): 'left' | 'right' | 'up' | 'down' | null => {
+    if (Math.hypot(dx, dy) < 16) return null;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx < 0 ? 'left' : 'right';
+    }
+    return dy < 0 ? 'up' : 'down';
+  };
+
+  // C-Stick Swipe ATTACK (tap = stick/neutral attack; swipe 16px+ = directional attack)
+  const handleSwipeAttackDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const st = swipeButtonRef.current.attack;
+    if (st.timer !== null) window.clearTimeout(st.timer);
+    st.pointerId = e.pointerId;
+    st.startX = e.clientX;
+    st.startY = e.clientY;
+    st.fired = false;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    st.timer = window.setTimeout(() => {
+      if (st.pointerId === e.pointerId && !st.fired) {
+        st.fired = true;
+        st.timer = null;
+        touchInputRef.current.attackSwipeDir = null;
+        touchInputRef.current.attackQueued = true;
+        triggerBrawlHaptic(9);
+      }
+    }, 45);
+  };
+
+  const handleSwipeAttackMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = swipeButtonRef.current.attack;
+    if (st.pointerId !== e.pointerId || st.fired) return;
+    const dir = getSwipeDir(e.clientX - st.startX, e.clientY - st.startY);
+    if (dir) {
+      if (st.timer !== null) {
+        window.clearTimeout(st.timer);
+        st.timer = null;
+      }
+      st.fired = true;
+      touchInputRef.current.attackSwipeDir = dir;
+      touchInputRef.current.attackQueued = true;
+      triggerBrawlHaptic(11);
+    }
+  };
+
+  const handleSwipeAttackEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = swipeButtonRef.current.attack;
+    if (st.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (st.timer !== null) {
+      window.clearTimeout(st.timer);
+      st.timer = null;
+    }
+    if (!st.fired) {
+      const dir = getSwipeDir(e.clientX - st.startX, e.clientY - st.startY);
+      touchInputRef.current.attackSwipeDir = dir;
+      touchInputRef.current.attackQueued = true;
+      triggerBrawlHaptic(9);
+      st.fired = true;
+    }
+    st.pointerId = null;
+  };
+
+  // C-Stick Swipe + Hold-to-Charge SMH
+  const handleSwipeSmashDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const st = swipeButtonRef.current.smash;
+    if (st.timer !== null) window.clearTimeout(st.timer);
+    st.pointerId = e.pointerId;
+    st.startX = e.clientX;
+    st.startY = e.clientY;
+    st.fired = false;
+    touchInputRef.current.smashHeld = true;
+    setTouchUiState((prev) => ({ ...prev, smashCharging: true }));
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    st.timer = window.setTimeout(() => {
+      if (st.pointerId === e.pointerId && !st.fired) {
+        st.fired = true;
+        st.timer = null;
+        touchInputRef.current.smashSwipeDir = null;
+        touchInputRef.current.smashQueued = true;
+        triggerBrawlHaptic(12);
+      }
+    }, 55);
+  };
+
+  const handleSwipeSmashMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = swipeButtonRef.current.smash;
+    if (st.pointerId !== e.pointerId || st.fired) return;
+    const dir = getSwipeDir(e.clientX - st.startX, e.clientY - st.startY);
+    if (dir) {
+      if (st.timer !== null) {
+        window.clearTimeout(st.timer);
+        st.timer = null;
+      }
+      st.fired = true;
+      touchInputRef.current.smashSwipeDir = dir;
+      touchInputRef.current.smashQueued = true;
+      triggerBrawlHaptic(14);
+    }
+  };
+
+  const handleSwipeSmashEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = swipeButtonRef.current.smash;
+    if (st.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (st.timer !== null) {
+      window.clearTimeout(st.timer);
+      st.timer = null;
+    }
+    if (!st.fired) {
+      const dir = getSwipeDir(e.clientX - st.startX, e.clientY - st.startY);
+      touchInputRef.current.smashSwipeDir = dir;
+      touchInputRef.current.smashQueued = true;
+      triggerBrawlHaptic(14);
+      st.fired = true;
+    }
+    touchInputRef.current.smashHeld = false;
+    setTouchUiState((prev) => ({ ...prev, smashCharging: false }));
+    st.pointerId = null;
   };
 
   const formatTimer = (sec: number | null): string => {
     if (activeConfig?.mode === 'training') return 'Training Lab';
+    if (activeConfig?.mode === 'survival') {
+      const wave = liveHud[0]?.survivalWave ?? 1;
+      return `Wave ${wave}`;
+    }
     if (sec === null) return 'Stock / Sudden Death';
     const m = Math.floor(sec / 60);
     const s = sec % 60;
@@ -517,17 +1028,18 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
             </div>
             <p className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
               {progress.wins} Wins · {progress.totalKos} Total KOs · {progress.arcadeClears} Arcade Clears
+              {progress.bestSurvivalWave > 0 ? ` · Wave ${progress.bestSurvivalWave}` : ''}
               {progress.arcadeBestTimeSec !== null ? ` · Best ${progress.arcadeBestTimeSec}s` : ''}
             </p>
           </div>
         </div>
 
         {phase !== 'setup' && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               onClick={() => setShowTouchControls((v) => !v)}
-              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-0 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 showTouchControls
                   ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
                   : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200'
@@ -535,10 +1047,48 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
             >
               Touch Pad {showTouchControls ? 'On' : 'Off'}
             </button>
+            {showTouchControls && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTouchConfig((c) => ({
+                      ...c,
+                      padStyle:
+                        c.padStyle === 'stick'
+                          ? 'slide'
+                          : c.padStyle === 'slide'
+                            ? 'dpad'
+                            : 'stick',
+                    }))
+                  }
+                  className="min-h-[44px] sm:min-h-0 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                >
+                  Pad:{' '}
+                  {touchConfig.padStyle === 'stick'
+                    ? 'Stick'
+                    : touchConfig.padStyle === 'slide'
+                      ? 'Slide'
+                      : 'Keys'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTouchSettings((v) => !v)}
+                  className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    showTouchSettings
+                      ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300'
+                      : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Controls</span>
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setPhase('setup')}
-              className="rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-0 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
             >
               Fighter Select
             </button>
@@ -975,8 +1525,33 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                     </div>
                   </div>
 
+                  {/* Stamina HP Pool (when Stamina mode active) */}
+                  {selectedMode === 'stamina' && (
+                    <div className="space-y-1.5 text-xs">
+                      <label className="block font-semibold text-stone-700 dark:text-stone-300">
+                        Stamina HP per Stock
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
+                        {[100, 150, 200].map((hp) => (
+                          <button
+                            key={hp}
+                            type="button"
+                            onClick={() => setStaminaHp(hp)}
+                            className={`rounded-md py-1.5 font-mono font-semibold transition-colors ${
+                              staminaHp === hp
+                                ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
+                                : 'text-stone-600 dark:text-stone-400'
+                            }`}
+                          >
+                            {hp} HP
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Stocks & Timer */}
-                  {selectedMode !== 'training' && (
+                  {selectedMode !== 'training' && selectedMode !== 'survival' && (
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       <div className="space-y-1.5">
                         <label className="block font-semibold text-stone-700 dark:text-stone-300">
@@ -1017,44 +1592,88 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                       </div>
                     </div>
                   )}
+
+                  {selectedMode === 'survival' && (
+                    <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+                      You start with 3 Stocks (+15% heal every wave, Boss every 3rd wave). Personal Best: Wave{' '}
+                      <span className="font-mono font-bold">{progress.bestSurvivalWave}</span>
+                    </div>
+                  )}
                 </>
               )}
 
-              {/* Items & Stage Hazards Toggles */}
+              {/* Items, Hazards & Match Mutators */}
               {selectedMode !== 'training' && (
-                <div className="grid grid-cols-2 gap-2.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setItemsEnabled((v) => !v)}
-                    className={`rounded-xl border px-3 py-2 text-left transition-colors ${
-                      itemsEnabled
-                        ? 'border-emerald-600 dark:border-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30'
-                        : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/50'
-                    }`}
-                  >
-                    <div className="font-semibold text-stone-900 dark:text-stone-100">
-                      Stage Items: {itemsEnabled ? 'ON' : 'OFF'}
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setItemsEnabled((v) => !v)}
+                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                        itemsEnabled
+                          ? 'border-emerald-600 dark:border-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30'
+                          : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/50'
+                      }`}
+                    >
+                      <div className="font-semibold text-stone-900 dark:text-stone-100">
+                        Stage Items: {itemsEnabled ? 'ON' : 'OFF'}
+                      </div>
+                      <div className="text-[10px] text-stone-500 dark:text-stone-400">
+                        Bat, Star, Boomerang, Assist
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHazardsEnabled((v) => !v)}
+                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                        hazardsEnabled
+                          ? 'border-emerald-600 dark:border-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30'
+                          : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/50'
+                      }`}
+                    >
+                      <div className="font-semibold text-stone-900 dark:text-stone-100">
+                        Hazards: {hazardsEnabled ? 'ON' : 'OFF'}
+                      </div>
+                      <div className="text-[10px] text-stone-500 dark:text-stone-400">
+                        Lava, Walls, Ice Deck
+                      </div>
+                    </button>
+                  </div>
+
+                  {/* Match Mutators */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-stone-600 dark:text-stone-300">
+                      Arena Mutators
                     </div>
-                    <div className="text-[10px] text-stone-500 dark:text-stone-400">
-                      Heal, Bombs, Boots, Orbs
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                      {(
+                        [
+                          ['lowGravity', 'Moon Gravity'],
+                          ['turboSpeed', 'Turbo 1.3x'],
+                          ['giantMode', 'Giant Brawl'],
+                          ['suddenDeathStart', '150% Sudden Start'],
+                        ] as [keyof BrawlMutators, string][]
+                      ).map(([mKey, label]) => {
+                        const on = mutators[mKey];
+                        return (
+                          <button
+                            key={mKey}
+                            type="button"
+                            onClick={() =>
+                              setMutators((prev) => ({ ...prev, [mKey]: !prev[mKey] }))
+                            }
+                            className={`rounded-lg border px-2.5 py-1.5 text-left font-semibold transition-colors ${
+                              on
+                                ? 'border-fuchsia-600 dark:border-fuchsia-400 bg-fuchsia-50/80 dark:bg-fuchsia-950/35 text-fuchsia-900 dark:text-fuchsia-200'
+                                : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/50 text-stone-600 dark:text-stone-300'
+                            }`}
+                          >
+                            {label}: {on ? 'ON' : 'OFF'}
+                          </button>
+                        );
+                      })}
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setHazardsEnabled((v) => !v)}
-                    className={`rounded-xl border px-3 py-2 text-left transition-colors ${
-                      hazardsEnabled
-                        ? 'border-emerald-600 dark:border-emerald-400 bg-emerald-50/70 dark:bg-emerald-950/30'
-                        : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/50'
-                    }`}
-                  >
-                    <div className="font-semibold text-stone-900 dark:text-stone-100">
-                      Hazards: {hazardsEnabled ? 'ON' : 'OFF'}
-                    </div>
-                    <div className="text-[10px] text-stone-500 dark:text-stone-400">
-                      Lava, Walls, Ice Deck
-                    </div>
-                  </button>
+                  </div>
                 </div>
               )}
 
@@ -1068,9 +1687,11 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                 <span>
                   {selectedMode === 'arcade'
                     ? 'Start Arcade Gauntlet'
-                    : selectedMode === 'training'
-                      ? 'Enter Training Lab'
-                      : 'Start Brawl Match'}
+                    : selectedMode === 'survival'
+                      ? 'Start Endless Survival'
+                      : selectedMode === 'training'
+                        ? 'Enter Training Lab'
+                        : 'Start Brawl Match'}
                 </span>
                 <ChevronRight className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -1109,9 +1730,9 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                 </div>
                 <div>
                   <span className="font-mono font-bold text-stone-900 dark:text-stone-100">
-                    U / E
+                    Hold U / E
                   </span>{' '}
-                  Heavy Smash Finisher
+                  Charge Smash Finisher
                 </div>
                 <div>
                   <span className="font-mono font-bold text-stone-900 dark:text-stone-100">
@@ -1121,9 +1742,21 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                 </div>
                 <div>
                   <span className="font-mono font-bold text-stone-900 dark:text-stone-100">
+                    F / Q
+                  </span>{' '}
+                  Grab &amp; 4-Way Throw
+                </div>
+                <div>
+                  <span className="font-mono font-bold text-stone-900 dark:text-stone-100">
                     L / C / Shift
                   </span>{' '}
                   Shield (Tap=Parry) / Dodge
+                </div>
+                <div>
+                  <span className="font-mono font-bold text-stone-900 dark:text-stone-100">
+                    T / G
+                  </span>{' '}
+                  Taunt (+4% Ult Meter)
                 </div>
                 <div>
                   <span className="font-mono font-bold text-fuchsia-700 dark:text-fuchsia-400">
@@ -1244,6 +1877,129 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
             </div>
           </div>
 
+          {/* Live Touch Controls Customization Drawer */}
+          {showTouchControls && showTouchSettings && (
+            <div className="rounded-xl border border-sky-300/70 dark:border-sky-800/70 bg-white dark:bg-[#161614] p-3 text-xs space-y-2.5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-display font-bold text-stone-900 dark:text-stone-100">
+                  Mobile Controls Layout
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      ['stick', 'Float Stick'],
+                      ['slide', 'Slide Pad'],
+                      ['dpad', '4-Way Keys'],
+                    ] as [BrawlTouchConfig['padStyle'], string][]
+                  ).map(([styleId, label]) => (
+                    <button
+                      key={styleId}
+                      type="button"
+                      onClick={() => setTouchConfig((c) => ({ ...c, padStyle: styleId }))}
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        touchConfig.padStyle === styleId
+                          ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                          : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTouchConfig((c) => ({ ...c, deckDocked: !c.deckDocked }))
+                    }
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      touchConfig.deckDocked
+                        ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-300'
+                        : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                    }`}
+                  >
+                    {touchConfig.deckDocked ? 'Deck: Below' : 'Deck: On Game'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTouchConfig((c) => ({ ...c, tapJump: !c.tapJump }))}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                      touchConfig.tapJump
+                        ? 'border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                        : 'border-stone-200 dark:border-stone-700 text-stone-600 dark:text-stone-300'
+                    }`}
+                  >
+                    Up-Jump: {touchConfig.tapJump ? 'On' : 'Off'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-stone-200/70 dark:border-stone-800/70">
+                <label className="flex items-center gap-2 text-[11px] font-mono text-stone-600 dark:text-stone-300">
+                  <span>Size {Math.round(touchConfig.buttonScale * 100)}%</span>
+                  <input
+                    type="range"
+                    min={0.8}
+                    max={1.25}
+                    step={0.05}
+                    value={touchConfig.buttonScale}
+                    onChange={(e) =>
+                      setTouchConfig((c) => ({
+                        ...c,
+                        buttonScale: Number(e.target.value),
+                      }))
+                    }
+                    className="w-24 accent-emerald-600"
+                  />
+                </label>
+
+                <label className="flex items-center gap-2 text-[11px] font-mono text-stone-600 dark:text-stone-300">
+                  <span>Opacity {Math.round(touchConfig.opacity * 100)}%</span>
+                  <input
+                    type="range"
+                    min={0.45}
+                    max={1}
+                    step={0.05}
+                    value={touchConfig.opacity}
+                    onChange={(e) =>
+                      setTouchConfig((c) => ({
+                        ...c,
+                        opacity: Number(e.target.value),
+                      }))
+                    }
+                    className="w-24 accent-emerald-600"
+                  />
+                </label>
+
+                <div className="flex flex-wrap items-center gap-1.5 ml-auto text-[11px]">
+                  {(
+                    [
+                      ['showRecoveryMacro', 'REC'],
+                      ['showGrabButton', 'GRB'],
+                      ['showTauntButton', 'TNT'],
+                    ] as [
+                      'showRecoveryMacro' | 'showGrabButton' | 'showTauntButton',
+                      string,
+                    ][]
+                  ).map(([btnKey, lbl]) => (
+                    <button
+                      key={btnKey}
+                      type="button"
+                      onClick={() =>
+                        setTouchConfig((c) => ({ ...c, [btnKey]: !c[btnKey] }))
+                      }
+                      className={`rounded-md border px-2 py-0.5 font-mono font-bold transition-colors ${
+                        touchConfig[btnKey]
+                          ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                          : 'border-stone-200 dark:border-stone-700 text-stone-400'
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* 16:9 Pixel Arena Canvas Container with Overlaid Mobile Controls */}
           <div
             className={`relative aspect-video w-full overflow-hidden rounded-lg border-2 border-stone-800 dark:border-stone-700 bg-stone-950 shadow-sm select-none touch-none ${
@@ -1258,6 +2014,7 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
               paused={paused}
               soundEnabled={soundEnabled}
               touchInputRef={touchInputRef}
+              tapJump={touchConfig.tapJump}
               trainingBotMode={trainingBotMode}
               showHitboxes={showHitboxes && activeConfig.mode === 'training'}
               trainingResetTick={trainingResetTick}
@@ -1265,66 +2022,217 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
               onMatchFinish={handleMatchFinish}
             />
 
-            {/* On-Game Translucent Pixel Touch Controls */}
-            {showTouchControls && phase === 'playing' && !paused && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2 p-1.5 sm:p-3 text-white select-none touch-none">
-                {/* Bottom-Left Pixel D-Pad */}
-                <div className="pointer-events-auto grid grid-cols-3 gap-1 w-[124px] sm:w-[144px] touch-none select-none">
-                  <div />
-                  <button
-                    type="button"
-                    onPointerDown={(e) => handleTouchHoldStart(e, 'up', 'jumpQueued')}
-                    onPointerUp={handleTouchHoldEnd}
-                    onPointerCancel={handleTouchHoldEnd}
-                    onLostPointerCapture={handleTouchHoldEnd}
-                    className="h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
-                    aria-label="Aim Up or Jump"
-                  >
-                    ▲
-                  </button>
-                  <div />
-                  <button
-                    type="button"
-                    onPointerDown={(e) => handleTouchHoldStart(e, 'left')}
-                    onPointerUp={handleTouchHoldEnd}
-                    onPointerCancel={handleTouchHoldEnd}
-                    onLostPointerCapture={handleTouchHoldEnd}
-                    className="h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
-                    aria-label="Move Left"
-                  >
-                    ◀
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => handleTouchHoldStart(e, 'down')}
-                    onPointerUp={handleTouchHoldEnd}
-                    onPointerCancel={handleTouchHoldEnd}
-                    onLostPointerCapture={handleTouchHoldEnd}
-                    className="h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
-                    aria-label="Crouch or Drop Platform"
-                  >
-                    ▼
-                  </button>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => handleTouchHoldStart(e, 'right')}
-                    onPointerUp={handleTouchHoldEnd}
-                    onPointerCancel={handleTouchHoldEnd}
-                    onLostPointerCapture={handleTouchHoldEnd}
-                    className="h-11 rounded-[2px] border-2 border-stone-400/50 bg-stone-950/60 active:bg-emerald-600/85 active:border-emerald-300 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
-                    aria-label="Move Right"
-                  >
-                    ▶
-                  </button>
+            {/* On-Game Translucent Pixel Touch Controls (when Overlay mode active) */}
+            {showTouchControls && !touchConfig.deckDocked && phase === 'playing' && !paused && (
+              <div
+                style={{ opacity: touchConfig.opacity }}
+                className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-1.5 sm:gap-2 p-1.5 sm:p-3 text-white select-none touch-none"
+              >
+                {/* Bottom-Left Floating Stick, Slide Pad, or Pixel D-Pad */}
+                <div
+                  style={{
+                    transform: `scale(${touchConfig.buttonScale})`,
+                    transformOrigin: 'bottom left',
+                  }}
+                  className="pointer-events-auto touch-none select-none"
+                >
+                  {touchConfig.padStyle === 'stick' ? (
+                    <div
+                      onPointerDown={handleStickDown}
+                      onPointerMove={handleStickMove}
+                      onPointerUp={handleStickEnd}
+                      onPointerCancel={handleStickEnd}
+                      onLostPointerCapture={handleStickEnd}
+                      aria-label="Floating analog thumbstick"
+                      className="relative w-[138px] h-[116px] sm:w-[162px] sm:h-[132px] rounded-xl border border-stone-400/30 bg-stone-950/35 touch-none select-none overflow-hidden"
+                    >
+                      {!touchUiState.stickActive ? (
+                        <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[78px] h-[78px] rounded-full border-2 border-stone-400/50 bg-stone-900/50 flex items-center justify-center">
+                          <div className="w-8 h-8 rounded-full border-2 border-stone-300/70 bg-stone-700/75 flex items-center justify-center text-[8px] font-mono font-bold text-stone-200">
+                            MOVE
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            left: touchUiState.stickOriginX - 40,
+                            top: touchUiState.stickOriginY - 40,
+                          }}
+                          className={`absolute w-[80px] h-[80px] rounded-full border-2 ${
+                            touchUiState.dash
+                              ? 'border-amber-300 bg-amber-500/20'
+                              : 'border-emerald-400/80 bg-stone-900/65'
+                          }`}
+                        >
+                          <div
+                            style={{
+                              transform: `translate(${touchUiState.stickKnobX}px, ${touchUiState.stickKnobY}px)`,
+                            }}
+                            className={`absolute left-1/2 top-1/2 -ml-4 -mt-4 w-8 h-8 rounded-full border-2 shadow-md ${
+                              touchUiState.dash
+                                ? 'border-amber-200 bg-amber-400'
+                                : 'border-emerald-200 bg-emerald-500'
+                            }`}
+                          />
+                        </div>
+                      )}
+                      {touchUiState.dash && (
+                        <span className="absolute top-1 left-1.5 font-mono text-[9px] font-bold text-amber-300">
+                          DASH
+                        </span>
+                      )}
+                    </div>
+                  ) : touchConfig.padStyle === 'slide' ? (
+                    <div
+                      onPointerDown={handleSlidePadDown}
+                      onPointerMove={handleSlidePadMove}
+                      onPointerUp={handleSlidePadEnd}
+                      onPointerCancel={handleSlidePadEnd}
+                      onLostPointerCapture={handleSlidePadEnd}
+                      aria-label="Continuous directional slide pad"
+                      className="relative grid grid-cols-3 grid-rows-3 gap-0.5 w-[132px] h-[112px] sm:w-[152px] sm:h-[126px] rounded-[4px] border-2 border-stone-400/50 bg-stone-950/55 p-1 touch-none select-none shadow-[2px_2px_0_rgba(0,0,0,0.65)]"
+                    >
+                      <div
+                        className={`flex items-center justify-center rounded-[2px] text-[10px] font-mono font-bold transition-colors ${
+                          touchUiState.up && touchUiState.left
+                            ? 'bg-emerald-500/80 text-stone-950'
+                            : 'text-stone-400/40'
+                        }`}
+                      >
+                        ↖
+                      </div>
+                      <div
+                        className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-xs sm:text-sm transition-colors ${
+                          touchUiState.up
+                            ? 'border-emerald-300 bg-emerald-500/85 text-stone-950'
+                            : 'border-stone-500/40 bg-stone-900/60 text-stone-200'
+                        }`}
+                      >
+                        ▲
+                      </div>
+                      <div
+                        className={`flex items-center justify-center rounded-[2px] text-[10px] font-mono font-bold transition-colors ${
+                          touchUiState.up && touchUiState.right
+                            ? 'bg-emerald-500/80 text-stone-950'
+                            : 'text-stone-400/40'
+                        }`}
+                      >
+                        ↗
+                      </div>
+                      <div
+                        className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-xs sm:text-sm transition-colors ${
+                          touchUiState.left
+                            ? 'border-emerald-300 bg-emerald-500/85 text-stone-950'
+                            : 'border-stone-500/40 bg-stone-900/60 text-stone-200'
+                        }`}
+                      >
+                        ◀
+                      </div>
+                      <div className="flex items-center justify-center rounded-[2px] border border-stone-600/40 bg-stone-950/70 text-[9px] font-mono text-stone-400">
+                        SLIDE
+                      </div>
+                      <div
+                        className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-xs sm:text-sm transition-colors ${
+                          touchUiState.right
+                            ? 'border-emerald-300 bg-emerald-500/85 text-stone-950'
+                            : 'border-stone-500/40 bg-stone-900/60 text-stone-200'
+                        }`}
+                      >
+                        ▶
+                      </div>
+                      <div />
+                      <div
+                        className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-xs sm:text-sm transition-colors ${
+                          touchUiState.down
+                            ? 'border-emerald-300 bg-emerald-500/85 text-stone-950'
+                            : 'border-stone-500/40 bg-stone-900/60 text-stone-200'
+                        }`}
+                      >
+                        ▼
+                      </div>
+                      <div />
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-1 w-[134px] sm:w-[148px] touch-none select-none">
+                      <div />
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTouchHoldStart(e, 'up', 'jumpQueued')}
+                        onPointerUp={handleTouchHoldEnd}
+                        onPointerCancel={handleTouchHoldEnd}
+                        onLostPointerCapture={handleTouchHoldEnd}
+                        className={`h-11 rounded-[2px] border-2 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none ${
+                          touchUiState.up
+                            ? 'border-emerald-300 bg-emerald-600/90 text-white'
+                            : 'border-stone-400/50 bg-stone-950/60 text-white'
+                        }`}
+                        aria-label="Aim Up or Jump"
+                      >
+                        ▲
+                      </button>
+                      <div />
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTouchHoldStart(e, 'left')}
+                        onPointerUp={handleTouchHoldEnd}
+                        onPointerCancel={handleTouchHoldEnd}
+                        onLostPointerCapture={handleTouchHoldEnd}
+                        className={`h-11 rounded-[2px] border-2 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none ${
+                          touchUiState.left
+                            ? 'border-emerald-300 bg-emerald-600/90 text-white'
+                            : 'border-stone-400/50 bg-stone-950/60 text-white'
+                        }`}
+                        aria-label="Move Left"
+                      >
+                        ◀
+                      </button>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTouchHoldStart(e, 'down')}
+                        onPointerUp={handleTouchHoldEnd}
+                        onPointerCancel={handleTouchHoldEnd}
+                        onLostPointerCapture={handleTouchHoldEnd}
+                        className={`h-11 rounded-[2px] border-2 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none ${
+                          touchUiState.down
+                            ? 'border-emerald-300 bg-emerald-600/90 text-white'
+                            : 'border-stone-400/50 bg-stone-950/60 text-white'
+                        }`}
+                        aria-label="Crouch or Drop Platform"
+                      >
+                        ▼
+                      </button>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => handleTouchHoldStart(e, 'right')}
+                        onPointerUp={handleTouchHoldEnd}
+                        onPointerCancel={handleTouchHoldEnd}
+                        onLostPointerCapture={handleTouchHoldEnd}
+                        className={`h-11 rounded-[2px] border-2 font-mono font-bold text-xs sm:text-sm flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none ${
+                          touchUiState.right
+                            ? 'border-emerald-300 bg-emerald-600/90 text-white'
+                            : 'border-stone-400/50 bg-stone-950/60 text-white'
+                        }`}
+                        aria-label="Move Right"
+                      >
+                        ▶
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                {/* Bottom-Right Pixel Combat Buttons (+ ULT Finisher) */}
-                <div className="pointer-events-auto flex flex-col items-end gap-1.5 touch-none select-none">
+                {/* Bottom-Right Thumb-Arc Combat Cluster (+ C-Stick Swipe & Macros) */}
+                <div
+                  style={{
+                    transform: `scale(${touchConfig.buttonScale})`,
+                    transformOrigin: 'bottom right',
+                  }}
+                  className="pointer-events-auto flex flex-col items-end gap-1 font-mono touch-none select-none"
+                >
                   {humanUltReady && (
                     <button
                       type="button"
                       onPointerDown={(e) => triggerTouchAction('ultimateQueued', e)}
-                      className="h-11 px-3 rounded-[2px] border-2 border-fuchsia-300 bg-fuchsia-600/90 active:bg-fuchsia-500 text-xs font-mono font-bold flex items-center justify-center gap-1 shadow-[2px_2px_0_rgba(0,0,0,0.7)] touch-none select-none whitespace-nowrap"
+                      className="h-10 px-3 rounded-[2px] border-2 border-fuchsia-300 bg-fuchsia-600/95 active:bg-fuchsia-500 text-xs font-bold flex items-center justify-center gap-1 shadow-[2px_2px_0_rgba(0,0,0,0.7)] touch-none select-none whitespace-nowrap animate-pulse"
                       aria-label="Activate Ultimate Finisher"
                     >
                       <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1332,24 +2240,30 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                     </button>
                   )}
 
-                  <div className="grid grid-cols-3 gap-1 sm:gap-1.5 font-mono touch-none select-none">
-                    <button
-                      type="button"
-                      onPointerDown={(e) => triggerTouchAction('smashQueued', e)}
-                      className="h-11 min-w-[48px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-amber-400/70 bg-amber-600/70 active:bg-amber-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
-                      aria-label="Smash Attack"
-                    >
-                      <Flame className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>SMH</span>
-                    </button>
-                    <button
-                      type="button"
-                      onPointerDown={(e) => triggerTouchAction('jumpQueued', e)}
-                      className="h-11 min-w-[48px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-stone-400/60 bg-stone-800/70 active:bg-stone-600 text-[10px] sm:text-xs font-bold flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
-                      aria-label="Jump"
-                    >
-                      JMP
-                    </button>
+                  {/* Upper Utility Arc: REC · GRB · SHD · TNT */}
+                  <div className="flex items-center justify-end gap-1 touch-none select-none">
+                    {touchConfig.showRecoveryMacro && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => triggerTouchAction('oneTapRecoveryQueued', e)}
+                        className="h-9 min-w-[44px] px-1.5 rounded-[2px] border-2 border-cyan-300/80 bg-cyan-700/80 active:bg-cyan-500 text-[10px] font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                        aria-label="One-Tap Stage Recovery"
+                      >
+                        <Navigation className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>REC</span>
+                      </button>
+                    )}
+                    {touchConfig.showGrabButton && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => triggerTouchAction('grabQueued', e)}
+                        className="h-9 min-w-[44px] px-1.5 rounded-[2px] border-2 border-orange-300/80 bg-orange-600/80 active:bg-orange-500 text-[10px] font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                        aria-label="Grab and Throw"
+                      >
+                        <Hand className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>GRB</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onPointerDown={(e) =>
@@ -1358,17 +2272,52 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                       onPointerUp={handleTouchHoldEnd}
                       onPointerCancel={handleTouchHoldEnd}
                       onLostPointerCapture={handleTouchHoldEnd}
-                      className="h-11 min-w-[48px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-sky-400/70 bg-sky-700/70 active:bg-sky-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                      className={`h-9 min-w-[46px] px-1.5 rounded-[2px] border-2 text-[10px] font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none ${
+                        touchUiState.shield
+                          ? 'border-sky-200 bg-sky-500/95 text-white'
+                          : 'border-sky-400/75 bg-sky-700/80 text-white'
+                      }`}
                       aria-label="Shield or Air Dodge"
                     >
                       <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
                       <span>SHD</span>
                     </button>
+                    {touchConfig.showTauntButton && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => triggerTouchAction('tauntQueued', e)}
+                        className="h-9 min-w-[40px] px-1.5 rounded-[2px] border-2 border-stone-400/70 bg-stone-800/80 active:bg-stone-600 text-[10px] font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                        aria-label="Taunt"
+                      >
+                        <Smile className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>TNT</span>
+                      </button>
+                    )}
+                  </div>
 
+                  {/* Primary Thumb Arc: SMH (Swipe+Hold) · SPC · JMP · ATTACK (Swipe) */}
+                  <div className="flex items-end gap-1 sm:gap-1.5 touch-none select-none">
+                    <button
+                      type="button"
+                      onPointerDown={handleSwipeSmashDown}
+                      onPointerMove={handleSwipeSmashMove}
+                      onPointerUp={handleSwipeSmashEnd}
+                      onPointerCancel={handleSwipeSmashEnd}
+                      onLostPointerCapture={handleSwipeSmashEnd}
+                      className={`h-11 min-w-[48px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none ${
+                        touchUiState.smashCharging
+                          ? 'border-yellow-200 bg-amber-500 text-stone-950 scale-105'
+                          : 'border-amber-400/80 bg-amber-600/85 active:bg-amber-500 text-white'
+                      }`}
+                      aria-label="Smash Attack (Hold to Charge, Swipe for Direction)"
+                    >
+                      <Flame className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>SMH</span>
+                    </button>
                     <button
                       type="button"
                       onPointerDown={(e) => triggerTouchAction('specialQueued', e)}
-                      className="h-11 min-w-[48px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-violet-400/70 bg-violet-600/75 active:bg-violet-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                      className="h-11 min-w-[48px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-violet-400/80 bg-violet-600/85 active:bg-violet-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-0.5 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
                       aria-label="Special Move"
                     >
                       <Sparkles className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -1376,12 +2325,24 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                     </button>
                     <button
                       type="button"
-                      onPointerDown={(e) => triggerTouchAction('attackQueued', e)}
-                      className="col-span-2 h-11 px-2 rounded-[2px] border-2 border-emerald-400/75 bg-emerald-600/75 active:bg-emerald-500 text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
-                      aria-label="Light Attack"
+                      onPointerDown={(e) => triggerTouchAction('jumpQueued', e)}
+                      className="h-11 min-w-[48px] sm:min-w-[54px] px-1.5 rounded-[2px] border-2 border-stone-300/75 bg-stone-800/85 active:bg-stone-600 text-[10px] sm:text-xs font-bold flex items-center justify-center shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                      aria-label="Jump"
+                    >
+                      JMP
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={handleSwipeAttackDown}
+                      onPointerMove={handleSwipeAttackMove}
+                      onPointerUp={handleSwipeAttackEnd}
+                      onPointerCancel={handleSwipeAttackEnd}
+                      onLostPointerCapture={handleSwipeAttackEnd}
+                      className="h-12 min-w-[68px] sm:min-w-[82px] px-2 rounded-[2px] border-2 border-emerald-300/90 bg-emerald-600/90 active:bg-emerald-500 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 shadow-[2px_2px_0_rgba(0,0,0,0.65)] touch-none select-none"
+                      aria-label="Light Attack (Swipe for Directional Tilt or Aerial)"
                     >
                       <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>ATTACK</span>
+                      <span>ATK</span>
                     </button>
                   </div>
                 </div>
@@ -1423,7 +2384,7 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
               </div>
             )}
 
-            {/* Post-Match Results Overlay (+ Arcade Round Progression & Match Highlights) */}
+            {/* Post-Match Results Overlay (+ Arcade Round Progression, Survival Wave & Match Highlights) */}
             {phase === 'finished' && matchResult && (
               <div className="absolute inset-0 z-30 flex items-center justify-center bg-stone-950/80 backdrop-blur-[3px] p-4 overflow-y-auto">
                 <div className="w-full max-w-lg rounded-2xl border border-stone-700 bg-stone-900 p-5 sm:p-6 text-white space-y-4 shadow-xl my-auto">
@@ -1436,13 +2397,15 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                       )}
                     </div>
                     <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-                      {matchResult.mode === 'arcade' && matchResult.humanWon
-                        ? matchResult.arcadeStageIndex === ARCADE_LADDER_ROUNDS.length
-                          ? 'Arcade Gauntlet Cleared!'
-                          : `Round ${matchResult.arcadeStageIndex} Cleared!`
-                        : matchResult.humanWon
-                          ? 'Victory!'
-                          : 'Defeat'}
+                      {matchResult.mode === 'survival'
+                        ? `Wave ${matchResult.survivalWaveReached ?? 1} Reached!`
+                        : matchResult.mode === 'arcade' && matchResult.humanWon
+                          ? matchResult.arcadeStageIndex === ARCADE_LADDER_ROUNDS.length
+                            ? 'Arcade Gauntlet Cleared!'
+                            : `Round ${matchResult.arcadeStageIndex} Cleared!`
+                          : matchResult.humanWon
+                            ? 'Victory!'
+                            : 'Defeat'}
                     </h2>
                     <p className="text-xs text-stone-300 font-mono tabular-nums">
                       {matchResult.durationSec}s · {BRAWL_DIFFICULTY_LABELS[matchResult.botDifficulty].label} Bots · +{lastXpAwarded} Arcade XP
@@ -1508,6 +2471,9 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                             {row.kothScore !== undefined && (
                               <span className="text-amber-300">{row.kothScore}pt</span>
                             )}
+                            {row.staminaHp !== undefined && (
+                              <span className="text-rose-300">{row.staminaHp} HP</span>
+                            )}
                             <span>{row.kos} KO</span>
                             <span>{row.falls} Falls</span>
                             <span>{row.damageDealt} dmg</span>
@@ -1555,12 +2521,327 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
             )}
           </div>
 
-          {/* Smash-Style Fighter Status Strip with Ultimate Meter & KOTH Score */}
+          {/* Docked Below-Arena Pixel Gamepad (when Deck: Below is toggled) */}
+          {showTouchControls && touchConfig.deckDocked && phase === 'playing' && !paused && (
+            <div
+              style={{ opacity: touchConfig.opacity }}
+              className="rounded-xl border-2 border-stone-800 dark:border-stone-700 bg-stone-950 p-2.5 sm:p-3 text-white select-none touch-none shadow-sm"
+            >
+              <div className="flex items-center justify-between gap-2">
+                {touchConfig.padStyle === 'stick' ? (
+                  <div
+                    onPointerDown={handleStickDown}
+                    onPointerMove={handleStickMove}
+                    onPointerUp={handleStickEnd}
+                    onPointerCancel={handleStickEnd}
+                    onLostPointerCapture={handleStickEnd}
+                    aria-label="Floating analog thumbstick"
+                    className="relative w-[150px] h-[126px] rounded-xl border-2 border-stone-700 bg-stone-900 touch-none select-none overflow-hidden"
+                  >
+                    {!touchUiState.stickActive ? (
+                      <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[82px] h-[82px] rounded-full border-2 border-stone-500/60 bg-stone-950/80 flex items-center justify-center">
+                        <div className="w-8 h-8 rounded-full border-2 border-stone-300 bg-stone-700 flex items-center justify-center text-[8px] font-mono font-bold text-stone-200">
+                          MOVE
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          left: touchUiState.stickOriginX - 40,
+                          top: touchUiState.stickOriginY - 40,
+                        }}
+                        className={`absolute w-[80px] h-[80px] rounded-full border-2 ${
+                          touchUiState.dash
+                            ? 'border-amber-300 bg-amber-500/20'
+                            : 'border-emerald-400 bg-stone-950/75'
+                        }`}
+                      >
+                        <div
+                          style={{
+                            transform: `translate(${touchUiState.stickKnobX}px, ${touchUiState.stickKnobY}px)`,
+                          }}
+                          className={`absolute left-1/2 top-1/2 -ml-4 -mt-4 w-8 h-8 rounded-full border-2 shadow-md ${
+                            touchUiState.dash
+                              ? 'border-amber-200 bg-amber-400'
+                              : 'border-emerald-200 bg-emerald-500'
+                          }`}
+                        />
+                      </div>
+                    )}
+                    {touchUiState.dash && (
+                      <span className="absolute top-1 left-1.5 font-mono text-[9px] font-bold text-amber-300">
+                        DASH
+                      </span>
+                    )}
+                  </div>
+                ) : touchConfig.padStyle === 'slide' ? (
+                  <div
+                    onPointerDown={handleSlidePadDown}
+                    onPointerMove={handleSlidePadMove}
+                    onPointerUp={handleSlidePadEnd}
+                    onPointerCancel={handleSlidePadEnd}
+                    onLostPointerCapture={handleSlidePadEnd}
+                    aria-label="Continuous directional slide pad"
+                    className="relative grid grid-cols-3 grid-rows-3 gap-1 w-[144px] h-[126px] rounded-[4px] border-2 border-stone-600 bg-stone-900 p-1 touch-none select-none"
+                  >
+                    <div
+                      className={`flex items-center justify-center rounded-[2px] text-[10px] font-mono font-bold transition-colors ${
+                        touchUiState.up && touchUiState.left
+                          ? 'bg-emerald-500 text-stone-950'
+                          : 'text-stone-600'
+                      }`}
+                    >
+                      ↖
+                    </div>
+                    <div
+                      className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-sm transition-colors ${
+                        touchUiState.up
+                          ? 'border-emerald-300 bg-emerald-500 text-stone-950'
+                          : 'border-stone-600 bg-stone-800 text-stone-200'
+                      }`}
+                    >
+                      ▲
+                    </div>
+                    <div
+                      className={`flex items-center justify-center rounded-[2px] text-[10px] font-mono font-bold transition-colors ${
+                        touchUiState.up && touchUiState.right
+                          ? 'bg-emerald-500 text-stone-950'
+                          : 'text-stone-600'
+                      }`}
+                    >
+                      ↗
+                    </div>
+                    <div
+                      className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-sm transition-colors ${
+                        touchUiState.left
+                          ? 'border-emerald-300 bg-emerald-500 text-stone-950'
+                          : 'border-stone-600 bg-stone-800 text-stone-200'
+                      }`}
+                    >
+                      ◀
+                    </div>
+                    <div className="flex items-center justify-center rounded-[2px] border border-stone-700 bg-stone-950 text-[9px] font-mono text-stone-400">
+                      SLIDE
+                    </div>
+                    <div
+                      className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-sm transition-colors ${
+                        touchUiState.right
+                          ? 'border-emerald-300 bg-emerald-500 text-stone-950'
+                          : 'border-stone-600 bg-stone-800 text-stone-200'
+                      }`}
+                    >
+                      ▶
+                    </div>
+                    <div />
+                    <div
+                      className={`flex items-center justify-center rounded-[2px] border font-mono font-bold text-sm transition-colors ${
+                        touchUiState.down
+                          ? 'border-emerald-300 bg-emerald-500 text-stone-950'
+                          : 'border-stone-600 bg-stone-800 text-stone-200'
+                      }`}
+                    >
+                      ▼
+                    </div>
+                    <div />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-1 w-[144px] touch-none select-none">
+                    <div />
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleTouchHoldStart(e, 'up', 'jumpQueued')}
+                      onPointerUp={handleTouchHoldEnd}
+                      onPointerCancel={handleTouchHoldEnd}
+                      onLostPointerCapture={handleTouchHoldEnd}
+                      className={`h-12 rounded-[2px] border-2 font-mono font-bold text-sm flex items-center justify-center touch-none select-none ${
+                        touchUiState.up
+                          ? 'border-emerald-300 bg-emerald-600 text-white'
+                          : 'border-stone-500 bg-stone-900 text-white'
+                      }`}
+                      aria-label="Aim Up or Jump"
+                    >
+                      ▲
+                    </button>
+                    <div />
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleTouchHoldStart(e, 'left')}
+                      onPointerUp={handleTouchHoldEnd}
+                      onPointerCancel={handleTouchHoldEnd}
+                      onLostPointerCapture={handleTouchHoldEnd}
+                      className={`h-12 rounded-[2px] border-2 font-mono font-bold text-sm flex items-center justify-center touch-none select-none ${
+                        touchUiState.left
+                          ? 'border-emerald-300 bg-emerald-600 text-white'
+                          : 'border-stone-500 bg-stone-900 text-white'
+                      }`}
+                      aria-label="Move Left"
+                    >
+                      ◀
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleTouchHoldStart(e, 'down')}
+                      onPointerUp={handleTouchHoldEnd}
+                      onPointerCancel={handleTouchHoldEnd}
+                      onLostPointerCapture={handleTouchHoldEnd}
+                      className={`h-12 rounded-[2px] border-2 font-mono font-bold text-sm flex items-center justify-center touch-none select-none ${
+                        touchUiState.down
+                          ? 'border-emerald-300 bg-emerald-600 text-white'
+                          : 'border-stone-500 bg-stone-900 text-white'
+                      }`}
+                      aria-label="Crouch or Drop Platform"
+                    >
+                      ▼
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => handleTouchHoldStart(e, 'right')}
+                      onPointerUp={handleTouchHoldEnd}
+                      onPointerCancel={handleTouchHoldEnd}
+                      onLostPointerCapture={handleTouchHoldEnd}
+                      className={`h-12 rounded-[2px] border-2 font-mono font-bold text-sm flex items-center justify-center touch-none select-none ${
+                        touchUiState.right
+                          ? 'border-emerald-300 bg-emerald-600 text-white'
+                          : 'border-stone-500 bg-stone-900 text-white'
+                      }`}
+                      aria-label="Move Right"
+                    >
+                      ▶
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-col items-end gap-1.5 font-mono touch-none select-none">
+                  {humanUltReady && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => triggerTouchAction('ultimateQueued', e)}
+                      className="h-10 px-3 rounded-[2px] border-2 border-fuchsia-300 bg-fuchsia-600 active:bg-fuchsia-500 text-xs font-bold flex items-center justify-center gap-1 touch-none select-none whitespace-nowrap animate-pulse"
+                      aria-label="Activate Ultimate Finisher"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>ULTIMATE!</span>
+                    </button>
+                  )}
+
+                  <div className="flex items-center justify-end gap-1 touch-none select-none">
+                    {touchConfig.showRecoveryMacro && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => triggerTouchAction('oneTapRecoveryQueued', e)}
+                        className="h-9 min-w-[46px] px-2 rounded-[2px] border-2 border-cyan-300/80 bg-cyan-700 active:bg-cyan-500 text-[10px] font-bold flex items-center justify-center gap-0.5 touch-none select-none"
+                        aria-label="One-Tap Stage Recovery"
+                      >
+                        <Navigation className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>REC</span>
+                      </button>
+                    )}
+                    {touchConfig.showGrabButton && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => triggerTouchAction('grabQueued', e)}
+                        className="h-9 min-w-[46px] px-2 rounded-[2px] border-2 border-orange-300/80 bg-orange-600 active:bg-orange-500 text-[10px] font-bold flex items-center justify-center gap-0.5 touch-none select-none"
+                        aria-label="Grab and Throw"
+                      >
+                        <Hand className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>GRB</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onPointerDown={(e) =>
+                        handleTouchHoldStart(e, 'shieldHeld', 'dodgeQueued')
+                      }
+                      onPointerUp={handleTouchHoldEnd}
+                      onPointerCancel={handleTouchHoldEnd}
+                      onLostPointerCapture={handleTouchHoldEnd}
+                      className={`h-9 min-w-[48px] px-2 rounded-[2px] border-2 text-[10px] font-bold flex items-center justify-center gap-0.5 touch-none select-none ${
+                        touchUiState.shield
+                          ? 'border-sky-200 bg-sky-500 text-white'
+                          : 'border-sky-400/80 bg-sky-700 text-white'
+                      }`}
+                      aria-label="Shield or Air Dodge"
+                    >
+                      <Shield className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      <span>SHD</span>
+                    </button>
+                    {touchConfig.showTauntButton && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => triggerTouchAction('tauntQueued', e)}
+                        className="h-9 min-w-[42px] px-2 rounded-[2px] border-2 border-stone-500 bg-stone-800 active:bg-stone-600 text-[10px] font-bold flex items-center justify-center gap-0.5 touch-none select-none"
+                        aria-label="Taunt"
+                      >
+                        <Smile className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span>TNT</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-end gap-1.5 touch-none select-none">
+                    <button
+                      type="button"
+                      onPointerDown={handleSwipeSmashDown}
+                      onPointerMove={handleSwipeSmashMove}
+                      onPointerUp={handleSwipeSmashEnd}
+                      onPointerCancel={handleSwipeSmashEnd}
+                      onLostPointerCapture={handleSwipeSmashEnd}
+                      className={`h-12 min-w-[50px] px-2 rounded-[2px] border-2 text-xs font-bold flex items-center justify-center gap-0.5 touch-none select-none ${
+                        touchUiState.smashCharging
+                          ? 'border-yellow-200 bg-amber-500 text-stone-950 scale-105'
+                          : 'border-amber-400/80 bg-amber-600/90 active:bg-amber-500 text-white'
+                      }`}
+                      aria-label="Smash Attack (Hold to Charge, Swipe for Direction)"
+                    >
+                      <Flame className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>SMH</span>
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => triggerTouchAction('specialQueued', e)}
+                      className="h-12 min-w-[50px] px-2 rounded-[2px] border-2 border-violet-400/80 bg-violet-600/90 active:bg-violet-500 text-xs font-bold flex items-center justify-center gap-0.5 touch-none select-none"
+                      aria-label="Special Move"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>SPC</span>
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => triggerTouchAction('jumpQueued', e)}
+                      className="h-12 min-w-[50px] px-2 rounded-[2px] border-2 border-stone-400/70 bg-stone-800 active:bg-stone-600 text-xs font-bold flex items-center justify-center touch-none select-none"
+                      aria-label="Jump"
+                    >
+                      JMP
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={handleSwipeAttackDown}
+                      onPointerMove={handleSwipeAttackMove}
+                      onPointerUp={handleSwipeAttackEnd}
+                      onPointerCancel={handleSwipeAttackEnd}
+                      onLostPointerCapture={handleSwipeAttackEnd}
+                      className="h-12 min-w-[76px] px-2.5 rounded-[2px] border-2 border-emerald-400/85 bg-emerald-600/90 active:bg-emerald-500 text-xs font-bold flex items-center justify-center gap-1 touch-none select-none"
+                      aria-label="Light Attack (Swipe for Directional Tilt or Aerial)"
+                    >
+                      <Zap className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>ATTACK</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Smash-Style Fighter Status Strip with Stamina HP, Survival Wave & Ultimate Meter */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {liveHud.map((item) => {
               const fDef = BRAWL_FIGHTERS_BY_ID[item.fighterId];
               const fPal = getFighterPaletteColors(item.fighterId, item.paletteId);
               const ultReady = item.ultimateCharge >= 100;
+              const isStamina = item.staminaMaxHp !== undefined && item.staminaMaxHp > 0;
+              const hpPct = isStamina
+                ? Math.max(0, Math.min(100, ((item.staminaHp ?? 0) / (item.staminaMaxHp ?? 1)) * 100))
+                : 0;
               return (
                 <div
                   key={item.slotId}
@@ -1579,11 +2860,23 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                       <span className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
                         {item.label} · {fDef.name}
                       </span>
+                      {item.hasBat && (
+                        <span className="font-mono text-[9px] font-bold px-1 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 shrink-0">
+                          BAT
+                        </span>
+                      )}
+                      {item.hasStar && (
+                        <span className="font-mono text-[9px] font-bold px-1 rounded bg-fuchsia-100 dark:bg-fuchsia-950 text-fuchsia-700 dark:text-fuchsia-300 shrink-0">
+                          STAR
+                        </span>
+                      )}
                     </div>
                     <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums shrink-0">
                       {activeConfig.mode === 'koth'
                         ? `${item.kothScore}/100`
-                        : `${item.kos} KO`}
+                        : item.survivalWave !== undefined
+                          ? `W${item.survivalWave} · ${item.kos} KO`
+                          : `${item.kos} KO`}
                     </span>
                   </div>
 
@@ -1609,14 +2902,30 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                       )}
                     </div>
 
-                    <div
-                      className={`font-mono text-2xl font-extrabold tracking-tight tabular-nums ${getDamageToneClass(
-                        item.damagePercent
-                      )}`}
-                    >
-                      {item.damagePercent}%
-                    </div>
+                    {isStamina ? (
+                      <div className="flex items-center gap-1 font-mono text-xl font-extrabold tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">
+                        <HeartPulse className="w-4 h-4 text-rose-500 shrink-0" aria-hidden="true" />
+                        <span>{item.staminaHp ?? 0}</span>
+                      </div>
+                    ) : (
+                      <div
+                        className={`font-mono text-2xl font-extrabold tracking-tight tabular-nums ${getDamageToneClass(
+                          item.damagePercent
+                        )}`}
+                      >
+                        {item.damagePercent}%
+                      </div>
+                    )}
                   </div>
+
+                  {isStamina && (
+                    <div className="mt-1.5 h-1.5 w-full rounded-sm bg-stone-200 dark:bg-stone-800 overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-150"
+                        style={{ width: `${hpPct}%` }}
+                      />
+                    </div>
+                  )}
 
                   {/* Ultimate / Brawl Meter Progress Bar */}
                   <div className="mt-2 flex items-center gap-2">

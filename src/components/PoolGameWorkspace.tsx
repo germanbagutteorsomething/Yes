@@ -306,8 +306,13 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     spinAppliedOnHit: false,
   });
 
-  const dragAimRef = useRef<boolean>(false);
+  const dragAimRef = useRef<{ active: boolean; prevAngle: number }>({
+    active: false,
+    prevAngle: 0,
+  });
   const spinDragRef = useRef<boolean>(false);
+  const fineAimIntervalRef = useRef<number | null>(null);
+  const [precisionAim, setPrecisionAim] = useState<boolean>(false);
   const powerSliderDragRef = useRef<{
     active: boolean;
     startX: number;
@@ -1602,6 +1607,35 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       (mode === 'vs-ai' && turn === 1) ||
       (mode === 'online' && activeOnlineGame?.status === 'active' && myOnlineSeat === turn));
 
+  const triggerPoolHaptic = useCallback((ms = 8) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignore
+      }
+    }
+  }, []);
+
+  const startFineAimHold = (deltaRad: number) => {
+    if (!canHumanAct || ballInHand) return;
+    if (fineAimIntervalRef.current) window.clearInterval(fineAimIntervalRef.current);
+    aimAngleRef.current += deltaRad;
+    triggerPoolHaptic(5);
+    fineAimIntervalRef.current = window.setInterval(() => {
+      aimAngleRef.current += deltaRad * 0.7;
+    }, 36);
+  };
+
+  const stopFineAimHold = () => {
+    if (fineAimIntervalRef.current) {
+      window.clearInterval(fineAimIntervalRef.current);
+      fineAimIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => stopFineAimHold, []);
+
   const handleTablePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canHumanAct) return;
     e.preventDefault();
@@ -1621,27 +1655,41 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         cue.vx = 0;
         cue.vy = 0;
         setBallInHand(false);
+        triggerPoolHaptic(10);
         setStatusBanner('Cue ball placed · Drag to aim, then Strike');
       }
       return;
     }
 
-    dragAimRef.current = true;
-    e.currentTarget.setPointerCapture(e.pointerId);
     const cue = ballsRef.current[0];
-    aimAngleRef.current = Math.atan2(pos.y - cue.y, pos.x - cue.x);
+    const pointerAngle = Math.atan2(pos.y - cue.y, pos.x - cue.x);
+    dragAimRef.current = { active: true, prevAngle: pointerAngle };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (!precisionAim) {
+      aimAngleRef.current = pointerAngle;
+    }
   };
 
   const handleTablePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragAimRef.current || !canHumanAct) return;
+    if (!dragAimRef.current.active || !canHumanAct) return;
     const pos = canvasToTable(e.clientX, e.clientY);
     const cue = ballsRef.current[0];
-    aimAngleRef.current = Math.atan2(pos.y - cue.y, pos.x - cue.x);
+    const nextAngle = Math.atan2(pos.y - cue.y, pos.x - cue.x);
+    if (precisionAim) {
+      let diff = nextAngle - dragAimRef.current.prevAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      aimAngleRef.current += diff * 0.35;
+      dragAimRef.current.prevAngle = nextAngle;
+    } else {
+      aimAngleRef.current = nextAngle;
+      dragAimRef.current.prevAngle = nextAngle;
+    }
   };
 
   const handleTablePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!dragAimRef.current) return;
-    dragAimRef.current = false;
+    if (!dragAimRef.current.active) return;
+    dragAimRef.current.active = false;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
@@ -1701,6 +1749,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     } catch {
       // ignore
     }
+    triggerPoolHaptic(12);
     strikeCueBall(aimAngleRef.current, finalPower);
   };
 
@@ -2347,35 +2396,58 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* Fine Aim + Direct Strike Button */}
-              <div className="flex items-center gap-1.5">
+              {/* Fine Aim, Precision Toggle & Direct Strike Button */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setPrecisionAim((p) => !p)}
+                  title="Precision Aim slows table drag sensitivity to 0.35x"
+                  className={`h-11 px-2.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap touch-none select-none ${
+                    precisionAim
+                      ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
+                      : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
+                  }`}
+                >
+                  Fine {precisionAim ? 'On' : 'Off'}
+                </button>
                 <button
                   type="button"
                   disabled={!canHumanAct || ballInHand}
-                  onClick={() => {
-                    aimAngleRef.current -= 0.02;
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    startFineAimHold(-0.015);
                   }}
-                  title="Fine aim left"
-                  className="h-11 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs font-mono font-bold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 disabled:opacity-40"
+                  onPointerUp={stopFineAimHold}
+                  onPointerCancel={stopFineAimHold}
+                  onPointerLeave={stopFineAimHold}
+                  title="Hold to fine aim left"
+                  className="h-11 min-w-[44px] px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-sm font-mono font-bold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 active:bg-stone-200 dark:active:bg-stone-600 disabled:opacity-40 touch-none select-none"
                 >
                   ↺
                 </button>
                 <button
                   type="button"
                   disabled={!canHumanAct || ballInHand}
-                  onClick={() => {
-                    aimAngleRef.current += 0.02;
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    startFineAimHold(0.015);
                   }}
-                  title="Fine aim right"
-                  className="h-11 px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-xs font-mono font-bold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 disabled:opacity-40"
+                  onPointerUp={stopFineAimHold}
+                  onPointerCancel={stopFineAimHold}
+                  onPointerLeave={stopFineAimHold}
+                  title="Hold to fine aim right"
+                  className="h-11 min-w-[44px] px-3 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-sm font-mono font-bold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 active:bg-stone-200 dark:active:bg-stone-600 disabled:opacity-40 touch-none select-none"
                 >
                   ↻
                 </button>
                 <button
                   type="button"
                   disabled={!canHumanAct || ballInHand}
-                  onClick={() => strikeCueBall(aimAngleRef.current, powerRef.current)}
-                  className="h-11 px-5 rounded-lg bg-emerald-700 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-40 transition-colors whitespace-nowrap"
+                  onClick={() => {
+                    triggerPoolHaptic(12);
+                    strikeCueBall(aimAngleRef.current, powerRef.current);
+                  }}
+                  className="h-11 flex-1 sm:flex-none px-5 rounded-lg bg-emerald-700 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-40 transition-colors whitespace-nowrap touch-none select-none"
                 >
                   Strike ({powerPct}%)
                 </button>

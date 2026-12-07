@@ -30,7 +30,9 @@ import type {
   BrawlBotDifficulty,
   BrawlFighterId,
   BrawlMatchMode,
+  BrawlMutators,
   BrawlStageId,
+  BrawlTouchConfig,
   StoredBrawlProgress,
 } from '../types/brawl';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
@@ -599,8 +601,32 @@ export function recordDriftRunResult(params: {
 
 const BRAWL_PROGRESS_KEY = 'squareeight_brawl_progress_v1';
 
+export const DEFAULT_BRAWL_MUTATORS: BrawlMutators = {
+  lowGravity: false,
+  turboSpeed: false,
+  giantMode: false,
+  suddenDeathStart: false,
+};
+
+export const DEFAULT_BRAWL_TOUCH_CONFIG: BrawlTouchConfig = {
+  padStyle: 'stick',
+  deckDocked: false,
+  tapJump: false,
+  buttonScale: 1,
+  opacity: 0.85,
+  showRecoveryMacro: true,
+  showGrabButton: true,
+  showTauntButton: true,
+};
+
 export function loadBrawlProgress(): StoredBrawlProgress {
   const raw = safeReadJson<Partial<StoredBrawlProgress>>(BRAWL_PROGRESS_KEY, {});
+  const rawMut = raw.mutators;
+  const rawTouch = raw.touchConfig;
+  const padStyle =
+    rawTouch?.padStyle === 'slide' || rawTouch?.padStyle === 'dpad'
+      ? rawTouch.padStyle
+      : 'stick';
   return {
     selectedFighterId: raw.selectedFighterId ?? 'vanguard',
     selectedStageId: raw.selectedStageId ?? 'sanctum',
@@ -609,6 +635,31 @@ export function loadBrawlProgress(): StoredBrawlProgress {
     selectedStocks: typeof raw.selectedStocks === 'number' ? raw.selectedStocks : 3,
     itemsEnabled: typeof raw.itemsEnabled === 'boolean' ? raw.itemsEnabled : true,
     hazardsEnabled: typeof raw.hazardsEnabled === 'boolean' ? raw.hazardsEnabled : true,
+    mutators: {
+      lowGravity: Boolean(rawMut?.lowGravity),
+      turboSpeed: Boolean(rawMut?.turboSpeed),
+      giantMode: Boolean(rawMut?.giantMode),
+      suddenDeathStart: Boolean(rawMut?.suddenDeathStart),
+    },
+    touchConfig: {
+      padStyle,
+      deckDocked: Boolean(rawTouch?.deckDocked),
+      tapJump: Boolean(rawTouch?.tapJump),
+      buttonScale:
+        typeof rawTouch?.buttonScale === 'number' && Number.isFinite(rawTouch.buttonScale)
+          ? Math.max(0.8, Math.min(1.25, rawTouch.buttonScale))
+          : DEFAULT_BRAWL_TOUCH_CONFIG.buttonScale,
+      opacity:
+        typeof rawTouch?.opacity === 'number' && Number.isFinite(rawTouch.opacity)
+          ? Math.max(0.45, Math.min(1, rawTouch.opacity))
+          : DEFAULT_BRAWL_TOUCH_CONFIG.opacity,
+      showRecoveryMacro:
+        typeof rawTouch?.showRecoveryMacro === 'boolean' ? rawTouch.showRecoveryMacro : true,
+      showGrabButton:
+        typeof rawTouch?.showGrabButton === 'boolean' ? rawTouch.showGrabButton : true,
+      showTauntButton:
+        typeof rawTouch?.showTauntButton === 'boolean' ? rawTouch.showTauntButton : true,
+    },
     matchesPlayed: typeof raw.matchesPlayed === 'number' ? raw.matchesPlayed : 0,
     wins: typeof raw.wins === 'number' ? raw.wins : 0,
     totalKos: typeof raw.totalKos === 'number' ? raw.totalKos : 0,
@@ -619,6 +670,8 @@ export function loadBrawlProgress(): StoredBrawlProgress {
     arcadeClears: typeof raw.arcadeClears === 'number' ? raw.arcadeClears : 0,
     arcadeBestTimeSec:
       typeof raw.arcadeBestTimeSec === 'number' ? raw.arcadeBestTimeSec : null,
+    bestSurvivalWave:
+      typeof raw.bestSurvivalWave === 'number' ? raw.bestSurvivalWave : 0,
     selectedPalettes:
       raw.selectedPalettes && typeof raw.selectedPalettes === 'object'
         ? raw.selectedPalettes
@@ -636,6 +689,8 @@ export function saveBrawlSelection(updates: {
   selectedStocks?: number;
   itemsEnabled?: boolean;
   hazardsEnabled?: boolean;
+  mutators?: BrawlMutators;
+  touchConfig?: BrawlTouchConfig;
   selectedPalettes?: Partial<Record<BrawlFighterId, string>>;
 }): StoredBrawlProgress {
   const cur = loadBrawlProgress();
@@ -648,6 +703,8 @@ export function saveBrawlSelection(updates: {
     selectedStocks: updates.selectedStocks ?? cur.selectedStocks,
     itemsEnabled: updates.itemsEnabled ?? cur.itemsEnabled,
     hazardsEnabled: updates.hazardsEnabled ?? cur.hazardsEnabled,
+    mutators: updates.mutators ?? cur.mutators,
+    touchConfig: updates.touchConfig ?? cur.touchConfig,
     selectedPalettes: updates.selectedPalettes ?? cur.selectedPalettes,
   };
   safeWriteJson(BRAWL_PROGRESS_KEY, next);
@@ -662,6 +719,7 @@ export function recordBrawlMatchResult(params: {
   difficulty: BrawlBotDifficulty;
   arcadeCleared?: boolean;
   arcadeTotalSec?: number;
+  survivalWaveReached?: number;
 }): StoredBrawlProgress {
   const cur = loadBrawlProgress();
   const nextAceStreak =
@@ -696,6 +754,7 @@ export function recordBrawlMatchResult(params: {
     bestAceStreak: Math.max(cur.bestAceStreak, nextAceStreak),
     arcadeClears: cur.arcadeClears + (params.arcadeCleared ? 1 : 0),
     arcadeBestTimeSec: nextArcadeBest,
+    bestSurvivalWave: Math.max(cur.bestSurvivalWave, params.survivalWaveReached ?? 0),
     fighterMastery: {
       ...cur.fighterMastery,
       [params.fighterId]: {

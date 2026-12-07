@@ -204,9 +204,22 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   });
 
   const [joyKnob, setJoyKnob] = useState({ x: 0, y: 0 });
+  const [touchSprintUi, setTouchSprintUi] = useState(false);
+  const [touchDriftUi, setTouchDriftUi] = useState(false);
   const joyOriginRef = useRef<{ x: number; y: number } | null>(null);
   const joyPointerIdRef = useRef<number | null>(null);
   const fireDragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  const lookDragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+
+  const triggerHeistHaptic = useCallback((ms = 8) => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(ms);
+      } catch {
+        // Ignore on unsupported browsers
+      }
+    }
+  }, []);
 
   useEffect(() => {
     if (!hud.calloutText) return;
@@ -328,16 +341,29 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
 
   const selectWeapon = (wid: HeistWeaponId) => {
     if (!hud.weapons[wid]?.unlocked) return;
+    triggerHeistHaptic(6);
     inputRef.current.weaponQueued = wid;
   };
 
+  const cycleUnlockedWeapon = () => {
+    const unlocked = HEIST_WEAPON_ORDER.filter((wid) => hud.weapons[wid]?.unlocked);
+    if (unlocked.length <= 1) return;
+    const idx = unlocked.indexOf(hud.activeWeaponId);
+    const nextWid = unlocked[(idx + 1) % unlocked.length];
+    triggerHeistHaptic(8);
+    inputRef.current.weaponQueued = nextWid;
+  };
+
   const handleTouchFireStart = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
       // ignore
     }
     fireDragRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    triggerHeistHaptic(10);
 
     if (cameraMode !== 'first-person' && hud.minimapCops.length > 0) {
       let nearest = hud.minimapCops[0];
@@ -372,6 +398,37 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     if (fireDragRef.current?.pointerId === e.pointerId) fireDragRef.current = null;
     inputRef.current.firing = false;
     inputRef.current.aimActive = false;
+  };
+
+  const handleTouchLookStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookDragRef.current !== null) return;
+    lookDragRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleTouchLookMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!lookDragRef.current || lookDragRef.current.pointerId !== e.pointerId) return;
+    const dx = e.clientX - lookDragRef.current.x;
+    const dy = e.clientY - lookDragRef.current.y;
+    lookDragRef.current.x = e.clientX;
+    lookDragRef.current.y = e.clientY;
+    inputRef.current.lookDeltaX += dx * 1.15;
+    inputRef.current.lookDeltaY += dy * 1.15;
+  };
+
+  const handleTouchLookEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (lookDragRef.current?.pointerId === e.pointerId) {
+      lookDragRef.current = null;
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const mapRadius = 105;
@@ -1159,24 +1216,30 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
               )}
             </div>
 
-            {/* Bottom HUD Row */}
-            <div className="flex flex-wrap items-end justify-between gap-3">
+            {/* Bottom HUD Row (pushed neatly above thumb controls when Touch Mode is active) */}
+            <div
+              className={`flex flex-wrap items-end justify-between gap-2 sm:gap-3 ${
+                touchMode ? 'mb-[126px] sm:mb-[124px]' : ''
+              }`}
+            >
               {/* Bottom-Left: HP, Armor, Dash/Nitro, Vehicle */}
-              <div className="space-y-2">
+              <div className="space-y-1.5 sm:space-y-2">
                 {hud.nearVehiclePrompt && (
                   <button
                     type="button"
-                    onClick={() => {
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      triggerHeistHaptic(10);
                       inputRef.current.interactQueued = true;
                     }}
-                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-lg border border-amber-400/70 bg-stone-950/95 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-stone-900"
+                    className="pointer-events-auto inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 rounded-lg border border-amber-400/70 bg-stone-950/95 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-stone-900 touch-none"
                   >
                     <Car className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>{hud.nearVehiclePrompt}</span>
                   </button>
                 )}
 
-                <div className="rounded-lg border border-stone-700/90 bg-stone-950/90 px-3 py-2 text-white w-[185px] sm:w-[225px] space-y-1.5">
+                <div className="rounded-lg border border-stone-700/90 bg-stone-950/90 px-2.5 py-1.5 sm:px-3 sm:py-2 text-white w-[166px] sm:w-[225px] space-y-1 sm:space-y-1.5">
                   <div className="flex items-center gap-2">
                     <Heart className="w-3.5 h-3.5 text-rose-500 shrink-0" aria-hidden="true" />
                     <div className="h-2 flex-1 rounded-xs bg-stone-800 overflow-hidden">
@@ -1253,8 +1316,8 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 </div>
               </div>
 
-              {/* Bottom-Right: Crew Gadgets + 6-Slot Arsenal Bar */}
-              <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+              {/* Bottom-Right: Crew Gadgets + 6-Slot Arsenal Bar (Desktop / Tablet, compact hidden on <sm Touch Mode) */}
+              <div className={`pointer-events-auto flex-col items-end gap-1.5 ${touchMode ? 'hidden sm:flex' : 'flex'}`}>
                 <div className="flex flex-wrap items-center gap-1">
                   {HEIST_GADGET_ORDER.map((gid) => {
                     const gSpec = HEIST_GADGETS[gid];
@@ -1340,11 +1403,25 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Touch Controls Overlay */}
+        {/* Right-Half Touch Camera Look / Aim Swipe Zone (behind touch buttons) */}
         {phase === 'playing' && touchMode && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-36 sm:bottom-24 z-10 flex items-end justify-between px-4">
+          <div
+            onPointerDown={handleTouchLookStart}
+            onPointerMove={handleTouchLookMove}
+            onPointerUp={handleTouchLookEnd}
+            onPointerCancel={handleTouchLookEnd}
+            onLostPointerCapture={handleTouchLookEnd}
+            aria-label="Drag to turn camera and aim"
+            className="absolute inset-y-0 right-0 left-[38%] z-[6] touch-none select-none"
+          />
+        )}
+
+        {/* Touch Controls Overlay (Anchored in natural bottom thumb zone) */}
+        {phase === 'playing' && touchMode && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex items-end justify-between px-3 sm:px-4 touch-none select-none">
+            {/* Bottom-Left Analog Joystick */}
             <div
-              className="pointer-events-auto relative h-28 w-28 rounded-full border-2 border-stone-500/70 bg-stone-900/75 touch-none select-none"
+              className="pointer-events-auto relative h-28 w-28 rounded-full border-2 border-stone-500/75 bg-stone-900/75 touch-none select-none shadow-lg"
               onPointerDown={(e) => {
                 if (joyPointerIdRef.current !== null) return;
                 joyPointerIdRef.current = e.pointerId;
@@ -1353,6 +1430,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 } catch {
                   // ignore
                 }
+                triggerHeistHaptic(6);
                 const rect = e.currentTarget.getBoundingClientRect();
                 joyOriginRef.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
                 updateJoystickFromPointer(e.clientX, e.clientY);
@@ -1371,19 +1449,22 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
               />
             </div>
 
-            <div className="pointer-events-auto flex flex-col items-end gap-2">
+            {/* Bottom-Right Ergonomic Action Cluster (>=44px instant pointer triggers) */}
+            <div className="pointer-events-auto flex flex-col items-end gap-1.5 touch-none select-none">
               <div className="flex items-center gap-1.5">
                 {!hud.inVehicle && (
                   <button
                     type="button"
-                    onClick={() => {
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      triggerHeistHaptic(8);
                       setTouchAimActive((prev) => {
                         const next = !prev;
                         inputRef.current.aiming = next;
                         return next;
                       });
                     }}
-                    className={`h-10 px-2.5 rounded-lg border text-[11px] font-bold select-none ${
+                    className={`h-11 min-w-[48px] px-2.5 rounded-lg border text-[11px] font-bold touch-none select-none ${
                       touchAimActive
                         ? 'border-emerald-400 bg-emerald-600/90 text-white'
                         : 'border-stone-600 bg-stone-900/90 text-stone-200'
@@ -1395,60 +1476,93 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                 <button
                   type="button"
                   onPointerDown={(e) => {
+                    e.preventDefault();
+                    cycleUnlockedWeapon();
+                  }}
+                  className="h-11 px-2.5 rounded-lg border border-amber-500/60 bg-stone-900/90 text-[11px] font-mono font-bold text-amber-300 touch-none select-none whitespace-nowrap"
+                  aria-label="Cycle Weapon"
+                >
+                  {HEIST_WEAPONS[hud.activeWeaponId]?.shortName || 'GUN'} ({activeWeaponState?.reloading ? 'RLD' : activeWeaponState?.mag ?? 0}) ▸
+                </button>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
                     try {
                       e.currentTarget.setPointerCapture(e.pointerId);
                     } catch {
                       // ignore
                     }
+                    triggerHeistHaptic(8);
+                    setTouchSprintUi(true);
                     inputRef.current.sprint = true;
                   }}
                   onPointerUp={() => {
+                    setTouchSprintUi(false);
                     inputRef.current.sprint = false;
                   }}
                   onPointerCancel={() => {
+                    setTouchSprintUi(false);
                     inputRef.current.sprint = false;
                   }}
                   onLostPointerCapture={() => {
+                    setTouchSprintUi(false);
                     inputRef.current.sprint = false;
                   }}
-                  className="h-10 px-2.5 rounded-lg border border-cyan-500/70 bg-stone-900/90 text-[11px] font-bold text-cyan-300 touch-none select-none"
+                  className={`h-11 min-w-[54px] px-2.5 rounded-lg border text-[11px] font-bold touch-none select-none ${
+                    touchSprintUi
+                      ? 'border-cyan-300 bg-cyan-600 text-white'
+                      : 'border-cyan-500/70 bg-stone-900/90 text-cyan-300'
+                  }`}
                 >
                   {hud.inVehicle ? 'NITRO' : 'SPRINT'}
                 </button>
                 <button
                   type="button"
                   onPointerDown={(e) => {
+                    e.preventDefault();
                     try {
                       e.currentTarget.setPointerCapture(e.pointerId);
                     } catch {
                       // ignore
                     }
+                    triggerHeistHaptic(8);
+                    setTouchDriftUi(true);
                     inputRef.current.handbrake = true;
                   }}
                   onPointerUp={() => {
+                    setTouchDriftUi(false);
                     inputRef.current.handbrake = false;
                   }}
                   onPointerCancel={() => {
+                    setTouchDriftUi(false);
                     inputRef.current.handbrake = false;
                   }}
                   onLostPointerCapture={() => {
+                    setTouchDriftUi(false);
                     inputRef.current.handbrake = false;
                   }}
-                  className="h-10 px-2.5 rounded-lg border border-sky-500/70 bg-stone-900/90 text-[11px] font-bold text-sky-300 touch-none select-none"
+                  className={`h-11 min-w-[50px] px-2.5 rounded-lg border text-[11px] font-bold touch-none select-none ${
+                    touchDriftUi
+                      ? 'border-sky-300 bg-sky-600 text-white'
+                      : 'border-sky-500/70 bg-stone-900/90 text-sky-300'
+                  }`}
                 >
                   {hud.inVehicle ? 'DRIFT' : 'JUMP'}
                 </button>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-end gap-1.5">
                 {hud.activeHeist?.stage === 'breach' &&
                   (hud.activeHeist.contractKind === 'bank-heist' ||
                     hud.activeHeist.contractKind === 'casino-vault') && (
                     <button
                       type="button"
-                      onClick={() => {
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        triggerHeistHaptic(12);
                         inputRef.current.surgeQueued = true;
                       }}
-                      className={`h-11 px-2.5 rounded-lg border text-[11px] font-bold select-none ${
+                      className={`h-11 px-2.5 rounded-lg border text-[11px] font-bold touch-none select-none ${
                         hud.drillSurgeWindow
                           ? 'border-emerald-300 bg-emerald-600 text-white'
                           : 'border-amber-500/60 bg-stone-900/90 text-amber-300'
@@ -1459,28 +1573,38 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                   )}
                 <button
                   type="button"
-                  onClick={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    triggerHeistHaptic(10);
                     inputRef.current.gadgetDeployQueued = true;
                   }}
-                  className="h-11 px-2.5 rounded-lg border border-cyan-500/70 bg-stone-900/90 text-[11px] font-bold text-cyan-300 select-none"
+                  className={`h-11 min-w-[46px] px-2.5 rounded-lg border text-[11px] font-bold touch-none select-none ${
+                    hud.c4Planted && hud.activeGadgetId === 'c4'
+                      ? 'border-rose-400 bg-rose-600 text-white'
+                      : 'border-cyan-500/70 bg-stone-900/90 text-cyan-300'
+                  }`}
                 >
                   {hud.c4Planted && hud.activeGadgetId === 'c4' ? 'DET' : 'GADG'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    triggerHeistHaptic(8);
                     inputRef.current.reloadQueued = true;
                   }}
-                  className="h-11 w-11 rounded-lg border border-stone-600 bg-stone-900/90 text-[11px] font-bold text-stone-200 select-none"
+                  className="h-11 w-11 rounded-lg border border-stone-600 bg-stone-900/90 active:bg-stone-700 text-[11px] font-bold text-stone-200 touch-none select-none"
                 >
                   RLD
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    triggerHeistHaptic(10);
                     inputRef.current.interactQueued = true;
                   }}
-                  className="h-11 w-11 rounded-lg border border-amber-500/70 bg-stone-900/90 text-[11px] font-bold text-amber-300 select-none"
+                  className="h-11 w-11 rounded-lg border border-amber-500/70 bg-stone-900/90 active:bg-amber-600 text-[11px] font-bold text-amber-300 touch-none select-none"
                 >
                   CAR
                 </button>
@@ -1491,7 +1615,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                   onPointerUp={handleTouchFireEnd}
                   onPointerCancel={handleTouchFireEnd}
                   onLostPointerCapture={handleTouchFireEnd}
-                  className="h-16 w-16 rounded-full border-2 border-rose-400 bg-rose-600/90 text-xs font-bold text-white shadow-lg touch-none select-none"
+                  className="h-16 w-16 rounded-full border-2 border-rose-400 bg-rose-600/92 active:bg-rose-500 text-xs font-bold text-white shadow-lg touch-none select-none"
                 >
                   FIRE
                 </button>

@@ -4829,7 +4829,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setBoardToolMode('move')}
-                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
                           boardToolMode === 'move'
                             ? 'border-stone-900 bg-stone-900 text-white dark:border-stone-100 dark:bg-stone-100 dark:text-stone-950'
                             : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
@@ -4844,7 +4844,7 @@ export default function App() {
                         onClick={() =>
                           setBoardToolMode((m) => (m === 'arrow' ? 'move' : 'arrow'))
                         }
-                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
                           boardToolMode === 'arrow'
                             ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-600'
                             : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
@@ -4855,7 +4855,7 @@ export default function App() {
                       </button>
 
                       {boardToolMode === 'arrow' && (
-                        <div className="flex items-center gap-1 pl-1">
+                        <div className="flex items-center gap-1.5 pl-1">
                           {(
                             [
                               ['emerald', '#10B981'],
@@ -4869,7 +4869,7 @@ export default function App() {
                               type="button"
                               onClick={() => setAnnotationColor(colKey)}
                               aria-label={`Select ${colKey} arrow color`}
-                              className={`h-8 w-8 rounded-lg border-2 flex items-center justify-center transition-transform touch-none ${
+                              className={`h-11 w-11 sm:h-9 sm:w-9 rounded-lg border-2 flex items-center justify-center transition-transform touch-none ${
                                 annotationColor === colKey
                                   ? 'border-stone-900 dark:border-white scale-105'
                                   : 'border-transparent opacity-70 hover:opacity-100'
@@ -4883,9 +4883,9 @@ export default function App() {
                               onClick={handleClearAnnotations}
                               title="Clear all arrows and highlights"
                               aria-label="Clear arrows"
-                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 touch-none"
+                              className="inline-flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 touch-none"
                             >
-                              <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
+                              <Eraser className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                             </button>
                           )}
                         </div>
@@ -4897,7 +4897,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => setShowEvalBar((v) => !v)}
-                          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
                             showEvalBar
                               ? 'border-emerald-600/50 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
                               : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
@@ -4918,7 +4918,7 @@ export default function App() {
                         onClick={() =>
                           isPlanningMode ? exitPlanningMode() : enterPlanningMode()
                         }
-                        className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
                           isPlanningMode
                             ? 'border-amber-600 bg-amber-600 text-white hover:bg-amber-500'
                             : 'border-amber-500/45 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50'
@@ -4948,7 +4948,7 @@ export default function App() {
                             onClick={() => setPlanningIndex((idx) => Math.max(-1, idx - 1))}
                             disabled={planningIndex < 0}
                             aria-label="Step back in planned line"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 disabled:opacity-40 touch-none"
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 disabled:opacity-40 touch-none"
                           >
                             <ChevronLeft className="w-4 h-4" />
                           </button>
@@ -4961,7 +4961,7 @@ export default function App() {
                             }
                             disabled={planningIndex >= planningMoves.length - 1}
                             aria-label="Step forward in planned line"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 disabled:opacity-40 touch-none"
+                            className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 disabled:opacity-40 touch-none"
                           >
                             <ChevronRight className="w-4 h-4" />
                           </button>
@@ -4969,15 +4969,15 @@ export default function App() {
                             type="button"
                             onClick={resetPlanningLine}
                             disabled={planningMoves.length === 0}
-                            className="inline-flex h-9 items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 px-2.5 text-[11px] font-semibold text-stone-700 dark:text-stone-200 disabled:opacity-40 whitespace-nowrap touch-none"
+                            className="inline-flex h-11 items-center gap-1 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-stone-900 px-3 text-[11px] font-semibold text-stone-700 dark:text-stone-200 disabled:opacity-40 whitespace-nowrap touch-none"
                           >
-                            <RotateCcw className="w-3 h-3" />
+                            <RotateCcw className="w-3.5 h-3.5" />
                             <span>Reset</span>
                           </button>
                           <button
                             type="button"
                             onClick={exitPlanningMode}
-                            className="inline-flex h-9 items-center gap-1 rounded-lg bg-stone-900 dark:bg-stone-100 px-2.5 text-[11px] font-semibold text-white dark:text-stone-950 whitespace-nowrap touch-none"
+                            className="inline-flex h-11 items-center gap-1 rounded-lg bg-stone-900 dark:bg-stone-100 px-3 text-[11px] font-semibold text-white dark:text-stone-950 whitespace-nowrap touch-none"
                           >
                             <X className="w-3 h-3" />
                             <span>Back</span>
