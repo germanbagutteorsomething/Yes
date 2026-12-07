@@ -157,6 +157,9 @@ interface FighterRuntime {
   aiPrevDown: boolean;
   prevHumanDown: boolean;
   prevHumanUp: boolean;
+  comboCount: number;
+  comboTimer: number;
+  afterimageTimer: number;
 }
 
 interface ProjectileRuntime {
@@ -250,6 +253,37 @@ interface BlastBeamRuntime {
   color: string;
   life: number;
   maxLife: number;
+}
+
+interface AfterimageRuntime {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  scale: number;
+  width: number;
+  height: number;
+  color: string;
+  accentColor: string;
+  life: number;
+  maxLife: number;
+}
+
+interface KillSparkState {
+  timer: number;
+  maxTimer: number;
+  x: number;
+  y: number;
+  color: string;
+}
+
+interface UltimateCutInState {
+  timer: number;
+  maxTimer: number;
+  fighterName: string;
+  ultimateName: string;
+  primaryColor: string;
+  accentColor: string;
+  userSlotId: string;
 }
 
 interface DamagePopupRuntime {
@@ -458,6 +492,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         aiPrevDown: false,
         prevHumanDown: false,
         prevHumanUp: false,
+        comboCount: 0,
+        comboTimer: 0,
+        afterimageTimer: 0,
       };
     });
 
@@ -467,6 +504,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     const tempIcePlats: TempIcePlatRuntime[] = [];
     const particles: ParticleRuntime[] = [];
     const blastBeams: BlastBeamRuntime[] = [];
+    const afterimages: AfterimageRuntime[] = [];
     const popups: DamagePopupRuntime[] = [];
 
     const basePlatBounds: PlatBounds[] = stage.platforms.map((p) => ({
@@ -509,13 +547,24 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     let finished = false;
     let suddenDeathTriggered = false;
     let bannerText = '';
+    let bannerColor = '#EF4444';
     let bannerTimer = 0;
     let cameraX = 0;
     let cameraY = -45;
     let cameraZoom = 1.0;
+    let cameraZoomPunch = 0;
     let screenShake = 0;
     let hudEmitTimer = 0;
     let itemSpawnTimer = 5.0;
+    let crowdHypeTimer = 0;
+    let parryFlashTimer = 0;
+    let finalStockAnnounced = false;
+    let lastKoEventTime = -99;
+    let koStreakCount = 0;
+    let killSpark: KillSparkState | null = null;
+    let ultimateCutIn: UltimateCutInState | null = null;
+    let gameFinishTimer = 0;
+    let pendingFinishSorted: FighterRuntime[] | null = null;
 
     let maxLaunchSpeed = 0;
     let fastestKoSec: number | null = null;
@@ -528,6 +577,15 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       r: 1.5 + (i % 3) * 1.1,
       speed: 8 + (i % 5) * 6,
       alpha: 0.14 + (i % 4) * 0.08,
+    }));
+
+    const stageAtmos = Array.from({ length: 24 }, (_, i) => ({
+      x: ((i * 251) % 1400) - 700,
+      y: ((i * 179) % 720),
+      vx: stage.id === 'skyship' ? 42 + (i % 4) * 18 : stage.id === 'dojo' ? -24 - (i % 3) * 12 : (i % 2 === 0 ? 1 : -1) * (10 + (i % 3) * 6),
+      vy: stage.id === 'volcano' || stage.id === 'foundry' ? -(38 + (i % 5) * 14) : stage.id === 'dojo' ? 28 + (i % 4) * 10 : 0,
+      size: stage.id === 'skyship' ? 28 + (i % 4) * 14 : 4 + (i % 3) * 2,
+      phase: i * 0.85,
     }));
 
     function spawnParticles(
@@ -928,20 +986,63 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
       if (kind === 'ultimate') {
         f.ultimateCharge = config.mode === 'training' ? 100 : 0;
-        f.invincibleTimer = Math.max(f.invincibleTimer, 0.72);
-        f.hitStopTimer = 0.12;
-        screenShake = 14;
+        f.invincibleTimer = Math.max(f.invincibleTimer, 0.85);
+        f.hitStopTimer = 0.14;
+        screenShake = 16;
+        cameraZoomPunch = 0.1;
+        crowdHypeTimer = 2.0;
+        ultimateCutIn = {
+          timer: 0.52,
+          maxTimer: 0.52,
+          fighterName: f.def.name.toUpperCase(),
+          ultimateName: f.def.specials.ultimateName.toUpperCase(),
+          primaryColor: f.primaryColor,
+          accentColor: f.accentColor,
+          userSlotId: f.slotId,
+        };
+        brawlAudio.playUltimateCutIn();
         brawlAudio.playUltimate();
+        brawlAudio.playCrowdCheer();
         ultimatesLanded += 1;
-        spawnParticles(f.x, f.y - 34, 24, f.accentColor, 340, 'spark', 6);
+        spawnParticles(f.x, f.y - 34, 30, f.accentColor, 380, 'spark', 6.5);
+        particles.push({
+          x: f.x,
+          y: f.y - 34,
+          vx: 0,
+          vy: 0,
+          size: 20,
+          color: f.primaryColor,
+          life: 0.34,
+          maxLife: 0.34,
+          kind: 'ring',
+        });
+        if (f.def.id === 'volt' || f.def.id === 'titan' || f.def.id === 'cryo' || f.def.id === 'bramble') {
+          particles.push({
+            x: f.x,
+            y: f.y - 34,
+            vx: 0,
+            vy: 0,
+            size: 56,
+            color: f.accentColor,
+            life: 0.38,
+            maxLife: 0.38,
+            kind: 'ring',
+          });
+          if (f.def.id === 'volt') {
+            blastBeams.push(
+              { x: f.x - 75, y: f.y - 30, angle: -Math.PI / 2, color: f.accentColor, life: 0.42, maxLife: 0.42 },
+              { x: f.x + 75, y: f.y - 30, angle: -Math.PI / 2, color: f.primaryColor, life: 0.42, maxLife: 0.42 }
+            );
+          }
+        }
         popups.push({
           x: f.x,
           y: f.y - 84 * f.scale,
           vy: -36,
           text: `${f.def.specials.ultimateName.toUpperCase()}!`,
           color: f.accentColor,
-          life: 1.2,
-          scale: 1.2,
+          life: 1.25,
+          scale: 1.25,
         });
         return;
       }
@@ -1058,22 +1159,37 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       if (victim.shieldActive && victim.shieldParryTimer > 0) {
         victim.shieldParryTimer = 0;
         victim.shieldActive = false;
-        victim.invincibleTimer = Math.max(victim.invincibleTimer, 0.25);
-        victim.ultimateCharge = Math.min(100, victim.ultimateCharge + 14);
+        victim.invincibleTimer = Math.max(victim.invincibleTimer, 0.28);
+        victim.ultimateCharge = Math.min(100, victim.ultimateCharge + 16);
         if (attacker) {
-          attacker.hitStopTimer = 0.28;
-          attacker.vx = (attacker.x >= victim.x ? 1 : -1) * 180;
+          attacker.hitStopTimer = 0.32;
+          attacker.vx = (attacker.x >= victim.x ? 1 : -1) * 195;
         }
+        parryFlashTimer = 0.14;
+        cameraZoomPunch = 0.055;
+        crowdHypeTimer = 1.5;
         brawlAudio.playParry();
-        spawnParticles(victim.x, victim.y - 32, 16, '#FDE047', 260, 'spark', 4.5);
+        brawlAudio.playCrowdCheer();
+        spawnParticles(victim.x, victim.y - 32, 22, '#FDE047', 310, 'spark', 5);
+        particles.push({
+          x: victim.x,
+          y: victim.y - 32,
+          vx: 0,
+          vy: 0,
+          size: 14,
+          color: '#FDE047',
+          life: 0.25,
+          maxLife: 0.25,
+          kind: 'ring',
+        });
         popups.push({
           x: victim.x,
-          y: victim.y - 78 * victim.scale,
-          vy: -55,
-          text: 'PARRY!',
+          y: victim.y - 82 * victim.scale,
+          vy: -58,
+          text: 'CLUTCH PARRY!',
           color: '#FDE047',
-          life: 0.9,
-          scale: 1.18,
+          life: 0.95,
+          scale: 1.22,
         });
         return;
       }
@@ -1118,6 +1234,30 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         attacker.damageDealt += damage;
         attacker.hitStopTimer = hitStop * 0.72;
         attacker.ultimateCharge = Math.min(100, attacker.ultimateCharge + damage * 1.15);
+        if (attacker.comboTimer > 0) {
+          attacker.comboCount += 1;
+        } else {
+          attacker.comboCount = 1;
+        }
+        attacker.comboTimer = 1.6;
+        if (attacker.comboCount >= 2) {
+          brawlAudio.playComboHit(attacker.comboCount);
+          const comboLabel =
+            attacker.comboCount >= 6
+              ? `${attacker.comboCount} HIT UNSTOPPABLE!`
+              : attacker.comboCount >= 4
+                ? `${attacker.comboCount} HIT FURY!`
+                : `${attacker.comboCount} HIT COMBO!`;
+          popups.push({
+            x: attacker.x,
+            y: attacker.y - 92 * attacker.scale,
+            vy: -42,
+            text: comboLabel,
+            color: attacker.comboCount >= 4 ? '#F472B6' : '#38BDF8',
+            life: 0.78,
+            scale: attacker.comboCount >= 4 ? 1.12 : 0.98,
+          });
+        }
       }
 
       // Check destructible dojo walls when victim slams quickly
@@ -1135,6 +1275,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         (baseKb + kbGrowth * (victim.damagePercent * 0.27)) *
         (100 / victim.def.weight);
 
+      let triggeredKillSpark = false;
       if (!hasArmor) {
         victim.move = null;
         victim.ledgeGrabbed = null;
@@ -1161,15 +1302,51 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             victim.vy = -Math.abs(victim.vy) * 0.68;
           }
           victim.hitStunTimer = Math.min(1.15, 0.14 + kbScalar / 1380);
-          maxLaunchSpeed = Math.max(maxLaunchSpeed, Math.round(Math.hypot(victim.vx, victim.vy)));
+          const launchMag = Math.round(Math.hypot(victim.vx, victim.vy));
+          maxLaunchSpeed = Math.max(maxLaunchSpeed, launchMag);
+
+          if ((heavy || damage >= 11) && launchMag >= 540 && victim.damagePercent >= 95) {
+            triggeredKillSpark = true;
+          }
         }
-        victim.hitStopTimer = hitStop;
+        victim.hitStopTimer = triggeredKillSpark ? Math.max(hitStop, 0.24) : hitStop;
         victim.squashX = 1.32;
         victim.squashY = 0.74;
       }
 
-      screenShake = Math.max(screenShake, heavy ? 11 : 4.5);
-      brawlAudio.playHit(damage, heavy || victim.damagePercent > 110);
+      if (triggeredKillSpark) {
+        if (attacker) attacker.hitStopTimer = Math.max(attacker.hitStopTimer, 0.2);
+        killSpark = {
+          timer: 0.26,
+          maxTimer: 0.26,
+          x: victim.x,
+          y: victim.y - 30,
+          color: attacker ? attacker.primaryColor : '#EF4444',
+        };
+        screenShake = 18;
+        cameraZoomPunch = 0.11;
+        crowdHypeTimer = 2.0;
+        brawlAudio.playKillSpark();
+        brawlAudio.playCrowdCheer();
+        spawnParticles(victim.x, victim.y - 30, 26, '#EF4444', 420, 'spark', 6.5);
+        spawnParticles(victim.x, victim.y - 30, 16, '#FDE047', 340, 'spark', 5);
+        particles.push({
+          x: victim.x,
+          y: victim.y - 30,
+          vx: 0,
+          vy: 0,
+          size: 28,
+          color: '#EF4444',
+          life: 0.3,
+          maxLife: 0.3,
+          kind: 'ring',
+        });
+      } else {
+        screenShake = Math.max(screenShake, heavy ? 11 : 4.5);
+        if (heavy) cameraZoomPunch = Math.max(cameraZoomPunch, 0.045);
+        brawlAudio.playHit(damage, heavy || victim.damagePercent > 110);
+      }
+
       spawnParticles(
         victim.x,
         victim.y - 30,
@@ -1197,9 +1374,9 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         y: victim.y - 65 * victim.scale,
         vy: -55,
         text: `+${Math.round(damage)}%`,
-        color: chillDuration > 0 ? '#67E8F9' : heavy ? '#FBBF24' : '#F8FAFC',
+        color: triggeredKillSpark ? '#FB7185' : chillDuration > 0 ? '#67E8F9' : heavy ? '#FBBF24' : '#F8FAFC',
         life: 0.65,
-        scale: heavy ? 1.15 : 0.95,
+        scale: triggeredKillSpark ? 1.35 : heavy ? 1.15 : 0.95,
       });
     }
 
@@ -1484,6 +1661,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
     function triggerSuddenDeath(tiedFighters: FighterRuntime[]) {
       suddenDeathTriggered = true;
       bannerText = 'SUDDEN DEATH · 300%';
+      bannerColor = '#EF4444';
       bannerTimer = 2.6;
       brawlAudio.playHazardWarning();
       screenShake = 14;
@@ -1578,8 +1756,22 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       });
     }
 
+    function beginGameFinish(sorted: FighterRuntime[]) {
+      if (finished || pendingFinishSorted) return;
+      pendingFinishSorted = sorted;
+      gameFinishTimer = 0.92;
+      bannerText = 'GAME!';
+      bannerColor = '#34D399';
+      bannerTimer = 1.25;
+      screenShake = Math.max(screenShake, 16);
+      cameraZoomPunch = 0.09;
+      crowdHypeTimer = 2.4;
+      brawlAudio.playGameFinishHorn();
+      brawlAudio.playCrowdCheer();
+    }
+
     function checkMatchEnd() {
-      if (finished || config.mode === 'training') return;
+      if (finished || pendingFinishSorted || config.mode === 'training') return;
 
       // King of the Hill win check
       if (config.mode === 'koth') {
@@ -1592,7 +1784,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             }
             return b.kos - a.kos;
           });
-          finishMatch(sorted);
+          beginGameFinish(sorted);
         }
         return;
       }
@@ -1632,7 +1824,7 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         if (b.kos !== a.kos) return b.kos - a.kos;
         return a.damagePercent - b.damagePercent;
       });
-      finishMatch(sorted);
+      beginGameFinish(sorted);
     }
 
     function stepSimulation(dt: number) {
@@ -1682,6 +1874,52 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       }
 
       if (bannerTimer > 0) bannerTimer = Math.max(0, bannerTimer - dt);
+      if (crowdHypeTimer > 0) crowdHypeTimer = Math.max(0, crowdHypeTimer - dt);
+      if (parryFlashTimer > 0) parryFlashTimer = Math.max(0, parryFlashTimer - dt);
+      if (cameraZoomPunch > 0) cameraZoomPunch = Math.max(0, cameraZoomPunch - dt * 0.35);
+      if (killSpark) {
+        killSpark.timer -= dt;
+        if (killSpark.timer <= 0) killSpark = null;
+      }
+
+      // Dramatic "GAME!" Slow-Motion Finisher State
+      if (pendingFinishSorted) {
+        gameFinishTimer -= dt;
+        const slowDt = dt * 0.22;
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 22);
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.life -= slowDt;
+          pt.x += pt.vx * slowDt;
+          pt.y += pt.vy * slowDt;
+          if (pt.kind === 'spark') pt.vy += 320 * slowDt;
+          if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = blastBeams.length - 1; i >= 0; i--) {
+          blastBeams[i].life -= slowDt;
+          if (blastBeams[i].life <= 0) blastBeams.splice(i, 1);
+        }
+        for (let i = afterimages.length - 1; i >= 0; i--) {
+          afterimages[i].life -= slowDt;
+          if (afterimages[i].life <= 0) afterimages.splice(i, 1);
+        }
+        if (gameFinishTimer <= 0) {
+          const finalSorted = pendingFinishSorted;
+          pendingFinishSorted = null;
+          finishMatch(finalSorted);
+        }
+        return;
+      }
+
+      // Global Cinematic Ultimate Cut-In Freeze!
+      if (ultimateCutIn) {
+        ultimateCutIn.timer -= dt;
+        if (screenShake > 0) screenShake = Math.max(0, screenShake - dt * 18);
+        if (ultimateCutIn.timer <= 0) {
+          ultimateCutIn = null;
+        }
+        return;
+      }
 
       if (countdownTimer > 0) {
         countdownTimer -= dt;
@@ -1699,6 +1937,16 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       matchTimeElapsed += dt;
       if (screenShake > 0) {
         screenShake = Math.max(0, screenShake - dt * 28);
+      }
+
+      // Update Stage Atmospheric Motes (Clouds, Embers, Sakura Petals)
+      for (const am of stageAtmos) {
+        am.x += am.vx * dt;
+        am.y += am.vy * dt;
+        if (am.x > 760) am.x = -760;
+        if (am.x < -760) am.x = 760;
+        if (am.y < -40) am.y = 740;
+        if (am.y > 760) am.y = -20;
       }
 
       // Snow motes on Glacier stage
@@ -2059,6 +2307,33 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         if (f.ledgeLockTimer > 0) f.ledgeLockTimer = Math.max(0, f.ledgeLockTimer - dt);
         if (f.chilledTimer > 0) f.chilledTimer = Math.max(0, f.chilledTimer - dt);
         if (f.speedBuffTimer > 0) f.speedBuffTimer = Math.max(0, f.speedBuffTimer - dt);
+        if (f.comboTimer > 0) {
+          f.comboTimer = Math.max(0, f.comboTimer - dt);
+          if (f.comboTimer <= 0) f.comboCount = 0;
+        }
+        if (f.afterimageTimer > 0) f.afterimageTimer = Math.max(0, f.afterimageTimer - dt);
+
+        // Pixel Ghost Afterimages on fast specials, dodges, ultimates & high-speed knockback
+        const shouldTrail =
+          f.dodgeTimer > 0 ||
+          f.speedBuffTimer > 0 ||
+          (f.move && (f.move.kind === 'sideSpecial' || f.move.kind === 'upSpecial' || f.move.kind === 'ultimate')) ||
+          (f.hitStunTimer > 0 && Math.hypot(f.vx, f.vy) > 420);
+        if (shouldTrail && f.afterimageTimer <= 0) {
+          f.afterimageTimer = 0.045;
+          afterimages.push({
+            x: f.x,
+            y: f.y,
+            facing: f.facing,
+            scale: f.scale,
+            width: f.def.width,
+            height: f.def.height,
+            color: f.primaryColor,
+            accentColor: f.accentColor,
+            life: 0.22,
+            maxLife: 0.22,
+          });
+        }
         if (f.warpDiveTimer > 0) {
           f.warpDiveTimer = Math.max(0, f.warpDiveTimer - dt);
           for (const target of fighters) {
@@ -2670,19 +2945,58 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
             y: by,
             angle,
             color: f.primaryColor,
-            life: 0.55,
-            maxLife: 0.55,
+            life: 0.65,
+            maxLife: 0.65,
           });
-          // Colored KO blast-zone pixel fireworks
-          spawnParticles(bx, by, 26, f.primaryColor, 380, 'spark', 5.5);
-          spawnParticles(bx, by, 14, f.accentColor, 260, 'spark', 4);
-          screenShake = 16;
+          // Colored KO blast-zone pixel fireworks + concentric shockwaves
+          spawnParticles(bx, by, 32, f.primaryColor, 420, 'spark', 6);
+          spawnParticles(bx, by, 18, f.accentColor, 300, 'spark', 4.5);
+          [18, 36].forEach((ringSize, ri) => {
+            particles.push({
+              x: bx,
+              y: by,
+              vx: 0,
+              vy: 0,
+              size: ringSize,
+              color: ri === 0 ? '#FFFFFF' : f.primaryColor,
+              life: 0.28 + ri * 0.08,
+              maxLife: 0.36,
+              kind: 'ring',
+            });
+          });
+          screenShake = 18;
+          cameraZoomPunch = 0.07;
+          crowdHypeTimer = 2.0;
           brawlAudio.playKOExplosion();
+          brawlAudio.playCrowdCheer();
+
+          if (matchTimeElapsed - lastKoEventTime <= 3.2) {
+            koStreakCount += 1;
+            if (!pendingFinishSorted && koStreakCount >= 2) {
+              bannerText = koStreakCount >= 3 ? 'TRIPLE KO!' : 'DOUBLE KO!';
+              bannerColor = '#FACC15';
+              bannerTimer = 1.65;
+            }
+          } else {
+            koStreakCount = 1;
+          }
+          lastKoEventTime = matchTimeElapsed;
 
           if (config.mode !== 'training' && f.stocks <= 0) {
             f.eliminated = true;
           } else {
             f.respawnTimer = 0.95;
+          }
+
+          // Announce FINAL STOCK tension when down to last stock 1v1
+          if (!finalStockAnnounced && config.mode !== 'training' && config.mode !== 'team2v2') {
+            const aliveNow = fighters.filter((al) => !al.eliminated);
+            if (aliveNow.length === 2 && aliveNow.every((al) => al.stocks === 1)) {
+              finalStockAnnounced = true;
+              bannerText = 'FINAL STOCK!';
+              bannerColor = '#F59E0B';
+              bannerTimer = 1.8;
+            }
           }
           checkMatchEnd();
         }
@@ -2794,6 +3108,10 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
       for (let i = blastBeams.length - 1; i >= 0; i--) {
         blastBeams[i].life -= dt;
         if (blastBeams[i].life <= 0) blastBeams.splice(i, 1);
+      }
+      for (let i = afterimages.length - 1; i >= 0; i--) {
+        afterimages[i].life -= dt;
+        if (afterimages[i].life <= 0) afterimages.splice(i, 1);
       }
       for (let i = popups.length - 1; i >= 0; i--) {
         popups[i].life -= dt;
@@ -3151,15 +3469,47 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         }
       }
 
-      // Stepped Pixel Sun / Celestial Emblem
+      // Stepped Pixel Sun / Celestial Emblem (Stage-Specific Moon / Sun / Aurora)
       const sunX = snap(ARENA_LOGICAL_W * 0.5 - cameraX * 0.06);
       const sunY = snap(ARENA_LOGICAL_H * 0.34 - cameraY * 0.04);
-      ctx.fillStyle = `${stage.accentGlow}22`;
-      ctx.fillRect(sunX - 72, sunY - 72, 144, 144);
-      ctx.fillStyle = `${stage.accentGlow}33`;
-      ctx.fillRect(sunX - 48, sunY - 48, 96, 96);
-      ctx.fillStyle = `${stage.accentGlow}55`;
-      ctx.fillRect(sunX - 24, sunY - 24, 48, 48);
+      if (stage.id === 'dojo') {
+        // Giant Crimson-Silver Pixel Moon
+        ctx.fillStyle = 'rgba(244, 114, 182, 0.16)';
+        ctx.fillRect(sunX - 108, sunY - 108, 216, 216);
+        ctx.fillStyle = '#FDF2F8';
+        ctx.fillRect(sunX - 54, sunY - 54, 108, 108);
+        ctx.fillStyle = '#FBCFE8';
+        ctx.fillRect(sunX - 42, sunY - 42, 30, 24);
+        ctx.fillRect(sunX + 12, sunY + 6, 24, 24);
+      } else if (stage.id === 'glacier') {
+        // Shimmering Pixel Aurora Ribbon
+        for (let ax = 0; ax < ARENA_LOGICAL_W; ax += 24) {
+          const wave = snap(Math.sin(ax * 0.015 + matchTimeElapsed * 1.4) * 28);
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.14)';
+          ctx.fillRect(ax, 70 + wave, 24, 54);
+          ctx.fillStyle = 'rgba(34, 211, 238, 0.18)';
+          ctx.fillRect(ax, 94 + wave, 24, 24);
+        }
+      } else {
+        ctx.fillStyle = `${stage.accentGlow}22`;
+        ctx.fillRect(sunX - 72, sunY - 72, 144, 144);
+        ctx.fillStyle = `${stage.accentGlow}33`;
+        ctx.fillRect(sunX - 48, sunY - 48, 96, 96);
+        ctx.fillStyle = `${stage.accentGlow}55`;
+        ctx.fillRect(sunX - 24, sunY - 24, 48, 48);
+      }
+
+      // Stage-specific distant silhouettes (Temple Pillars / Colosseum Crowd / Clouds)
+      if (stage.id === 'sanctum') {
+        ctx.fillStyle = 'rgba(6, 78, 59, 0.42)';
+        [170, 370, 910, 1110].forEach((px, pi) => {
+          const rx = snap(px - cameraX * 0.08);
+          ctx.fillRect(rx - 18, 220 + (pi % 2) * 36, 36, 500);
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.28)';
+          ctx.fillRect(rx - 6, 260 + (pi % 2) * 36, 12, 48);
+          ctx.fillStyle = 'rgba(6, 78, 59, 0.42)';
+        });
+      }
 
       // Stepped Pixel Mountain Skyline
       const shiftX = snap(-cameraX * 0.1);
@@ -3170,6 +3520,38 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
           Math.sin((mx - shiftX) * 0.011) * 58 + Math.cos((mx - shiftX) * 0.025) * 30;
         const mTop = snap(420 + wave);
         ctx.fillRect(mx, mTop, colW, ARENA_LOGICAL_H - mTop);
+      }
+
+      // Cheering Pixel Stadium Crowd on Skyline Colosseum
+      if (stage.id === 'colosseum') {
+        const hypeRate = crowdHypeTimer > 0 ? 18 : 5;
+        const jumpAmp = crowdHypeTimer > 0 ? 9 : 3;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+        ctx.fillRect(0, ARENA_LOGICAL_H - 96, ARENA_LOGICAL_W, 96);
+        for (let cx = 24; cx < ARENA_LOGICAL_W - 24; cx += 24) {
+          const hop = snap(Math.abs(Math.sin(matchTimeElapsed * hypeRate + cx * 0.13)) * jumpAmp);
+          ctx.fillStyle = cx % 48 === 0 ? 'rgba(245, 158, 11, 0.36)' : 'rgba(148, 163, 184, 0.3)';
+          ctx.fillRect(cx, ARENA_LOGICAL_H - 108 - hop, 15, 18);
+          ctx.fillRect(cx + 3, ARENA_LOGICAL_H - 117 - hop, 9, 9);
+        }
+      }
+
+      // Stage Atmospheric Motes (Drifting Clouds, Sakura Petals, Volcanic Embers)
+      for (const am of stageAtmos) {
+        const ax = snap((am.x + 700) * (ARENA_LOGICAL_W / 1400));
+        const ay = snap(am.y);
+        if (stage.id === 'skyship') {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+          ctx.fillRect(ax, ay, am.size * 2, 12);
+          ctx.fillRect(ax + 12, ay - 9, am.size, 9);
+        } else if (stage.id === 'dojo') {
+          const flutter = snap(Math.sin(matchTimeElapsed * 4 + am.phase) * 6);
+          ctx.fillStyle = 'rgba(244, 114, 182, 0.55)';
+          ctx.fillRect(ax + flutter, ay, 6, 6);
+        } else if (stage.id === 'volcano' || stage.id === 'foundry') {
+          ctx.fillStyle = Math.floor(matchTimeElapsed * 8 + am.phase) % 2 === 0 ? 'rgba(251, 146, 60, 0.55)' : 'rgba(253, 224, 71, 0.55)';
+          ctx.fillRect(ax, ay, 6, 6);
+        }
       }
 
       // Square Pixel Stars
@@ -3183,10 +3565,11 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
 
       const shakeX = screenShake > 0 ? snap((Math.random() - 0.5) * screenShake) : 0;
       const shakeY = screenShake > 0 ? snap((Math.random() - 0.5) * screenShake) : 0;
+      const activeZoom = cameraZoom + cameraZoomPunch;
 
       ctx.save();
       ctx.translate(ARENA_LOGICAL_W * 0.5 + shakeX, ARENA_LOGICAL_H * 0.54 + shakeY);
-      ctx.scale(cameraZoom, cameraZoom);
+      ctx.scale(activeZoom, activeZoom);
       ctx.translate(-cameraX, -cameraY);
 
       const bz = stage.blastZone;
@@ -3388,6 +3771,21 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ctx.restore();
       }
 
+      // Draw Pixel Afterimage Silhouettes
+      for (const ai of afterimages) {
+        const alpha = Math.max(0, (ai.life / ai.maxLife) * 0.48);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.translate(snap(ai.x), snap(ai.y));
+        ctx.scale(ai.facing * ai.scale, ai.scale);
+        pRect(-5, -21, 10, 8, ai.accentColor);
+        pRect(-5, -14, 10, 9, ai.color);
+        pRect(-4, -6, 3, 6, ai.color);
+        pRect(1, -6, 3, 6, ai.color);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+
       // Draw Fighters
       for (const f of fighters) {
         drawFighter(f);
@@ -3481,13 +3879,41 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         ctx.restore();
       }
 
+      // Lethal Kill Spark Crimson/Gold Lightning Flash (World Space)
+      if (killSpark) {
+        const kp = killSpark.timer / killSpark.maxTimer;
+        ctx.save();
+        ctx.fillStyle = kp > 0.68 ? 'rgba(9, 9, 11, 0.55)' : 'rgba(220, 38, 38, 0.24)';
+        ctx.fillRect(cameraX - 900, cameraY - 600, 1800, 1200);
+        ctx.translate(snap(killSpark.x), snap(killSpark.y));
+        for (let b = 0; b < 8; b++) {
+          ctx.save();
+          ctx.rotate((b * Math.PI) / 4 + kp * 0.8);
+          ctx.fillStyle = b % 2 === 0 ? '#09090B' : '#EF4444';
+          ctx.fillRect(0, -6, 220 * kp + 40, 12);
+          ctx.fillStyle = '#FDE047';
+          ctx.fillRect(0, -2, 160 * kp + 24, 4);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
       ctx.restore();
+
+      // Parry Golden Screen Rim Flash
+      if (parryFlashTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.85)';
+        ctx.lineWidth = 14;
+        ctx.strokeRect(7, 7, ARENA_LOGICAL_W - 14, ARENA_LOGICAL_H - 14);
+        ctx.restore();
+      }
 
       // Offscreen Fighter Pixel Badges
       for (const f of fighters) {
         if (f.eliminated || f.respawnTimer > 0) continue;
-        const sx = (f.x - cameraX) * cameraZoom + ARENA_LOGICAL_W * 0.5;
-        const sy = (f.y - 30 - cameraY) * cameraZoom + ARENA_LOGICAL_H * 0.54;
+        const sx = (f.x - cameraX) * activeZoom + ARENA_LOGICAL_W * 0.5;
+        const sy = (f.y - 30 - cameraY) * activeZoom + ARENA_LOGICAL_H * 0.54;
         if (sx < 16 || sx > ARENA_LOGICAL_W - 16 || sy < 16 || sy > ARENA_LOGICAL_H - 16) {
           const bx = snap(Math.max(36, Math.min(ARENA_LOGICAL_W - 36, sx)));
           const by = snap(Math.max(36, Math.min(ARENA_LOGICAL_H - 36, sy)));
@@ -3506,16 +3932,64 @@ export const BrawlCanvasArena: React.FC<BrawlCanvasArenaProps> = ({
         }
       }
 
-      // Dynamic Sudden Death Banner
-      if (bannerTimer > 0 && bannerText) {
+      // Global Cinematic Ultimate Cut-In Overlay
+      if (ultimateCutIn) {
+        const prog = 1 - ultimateCutIn.timer / ultimateCutIn.maxTimer;
+        const slideIn = Math.min(1, prog * 4);
         ctx.save();
-        ctx.fillStyle = 'rgba(9, 9, 11, 0.72)';
-        ctx.fillRect(0, ARENA_LOGICAL_H * 0.2, ARENA_LOGICAL_W, 74);
-        ctx.font = '900 40px ui-monospace, monospace';
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.66)';
+        ctx.fillRect(0, 0, ARENA_LOGICAL_W, ARENA_LOGICAL_H);
+
+        // Diagonal arcade speed streaks
+        ctx.fillStyle = `${ultimateCutIn.accentColor}44`;
+        for (let s = 0; s < 10; s++) {
+          const sy = snap(((s * 78 + prog * 260) % ARENA_LOGICAL_H));
+          ctx.fillRect(0, sy, ARENA_LOGICAL_W, 6);
+        }
+
+        const bandY = ARENA_LOGICAL_H * 0.34;
+        const bandH = 132;
+        ctx.fillStyle = '#09090B';
+        ctx.fillRect(0, bandY - 8, ARENA_LOGICAL_W, bandH + 16);
+        ctx.fillStyle = ultimateCutIn.primaryColor;
+        ctx.fillRect(0, bandY, ARENA_LOGICAL_W, 18);
+        ctx.fillRect(0, bandY + bandH - 18, ARENA_LOGICAL_W, 18);
+        ctx.fillStyle = ultimateCutIn.accentColor;
+        ctx.fillRect(0, bandY + 18, ARENA_LOGICAL_W, 4);
+        ctx.fillRect(0, bandY + bandH - 22, ARENA_LOGICAL_W, 4);
+
+        const textX = ARENA_LOGICAL_W * (0.5 + (1 - slideIn) * 0.25);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#EF4444';
-        ctx.fillText(bannerText, ARENA_LOGICAL_W * 0.5, ARENA_LOGICAL_H * 0.2 + 37);
+        ctx.font = '900 17px ui-monospace, monospace';
+        ctx.fillStyle = ultimateCutIn.accentColor;
+        ctx.fillText(`${ultimateCutIn.fighterName} · ULTIMATE BURST`, textX, bandY + 42);
+        ctx.font = '900 44px ui-monospace, monospace';
+        ctx.fillStyle = ultimateCutIn.primaryColor;
+        ctx.fillText(ultimateCutIn.ultimateName, textX + 3, bandY + 86 + 3);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText(ultimateCutIn.ultimateName, textX, bandY + 86);
+        ctx.restore();
+      }
+
+      // Dynamic Arena Callout Banner (GAME! / FINAL STOCK! / DOUBLE KO! / SUDDEN DEATH!)
+      if (bannerTimer > 0 && bannerText) {
+        const isGame = bannerText === 'GAME!';
+        const yPos = isGame ? ARENA_LOGICAL_H * 0.38 : ARENA_LOGICAL_H * 0.16;
+        const boxH = isGame ? 116 : 74;
+        ctx.save();
+        ctx.fillStyle = 'rgba(9, 9, 11, 0.82)';
+        ctx.fillRect(0, yPos, ARENA_LOGICAL_W, boxH);
+        ctx.fillStyle = bannerColor;
+        ctx.fillRect(0, yPos, ARENA_LOGICAL_W, 5);
+        ctx.fillRect(0, yPos + boxH - 5, ARENA_LOGICAL_W, 5);
+        ctx.font = isGame ? '900 72px ui-monospace, monospace' : '900 40px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#09090B';
+        ctx.fillText(bannerText, ARENA_LOGICAL_W * 0.5 + 4, yPos + boxH * 0.5 + 4);
+        ctx.fillStyle = bannerColor;
+        ctx.fillText(bannerText, ARENA_LOGICAL_W * 0.5, yPos + boxH * 0.5);
         ctx.restore();
       }
 

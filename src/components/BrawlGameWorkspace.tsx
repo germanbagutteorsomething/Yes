@@ -52,6 +52,7 @@ import {
   type BrawlInputBridge,
   createEmptyBrawlInput,
 } from './BrawlCanvasArena';
+import { BrawlFighterSpriteBadge } from './BrawlFighterSpriteBadge';
 
 interface BrawlGameWorkspaceProps {
   soundEnabled: boolean;
@@ -610,22 +611,25 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
               {/* Selected Fighter Details + Palette Picker + Special & Ultimate Kit */}
               <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/60 p-4 sm:p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1 max-w-md">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="inline-block h-3 w-3 rounded-sm"
-                        style={{ backgroundColor: activePaletteColors.primaryColor }}
-                      />
-                      <span className="font-display text-base font-bold text-stone-900 dark:text-stone-100">
-                        {currentFighterDef.name} — {currentFighterDef.archetype}
-                      </span>
+                  <div className="flex items-start gap-3.5 max-w-md">
+                    <BrawlFighterSpriteBadge
+                      fighterId={selectedFighter}
+                      paletteId={activePaletteId}
+                      size={68}
+                    />
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-display text-base font-bold text-stone-900 dark:text-stone-100">
+                          {currentFighterDef.name} — {currentFighterDef.archetype}
+                        </span>
+                      </div>
+                      <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
+                        {currentFighterDef.tagline}
+                      </p>
+                      <p className="font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                        Mastery: {currentMastery.wins} Wins · {currentMastery.kos} KOs · {currentMastery.matches} Matches
+                      </p>
                     </div>
-                    <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
-                      {currentFighterDef.tagline}
-                    </p>
-                    <p className="font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-                      Mastery: {currentMastery.wins} Wins · {currentMastery.kos} KOs · {currentMastery.matches} Matches
-                    </p>
                   </div>
 
                   {/* Stat Bars */}
