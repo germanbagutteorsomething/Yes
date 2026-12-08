@@ -107,7 +107,11 @@ import {
   type OnlineVisibility,
   type SnapshotMeta,
 } from './engine/onlineChessService';
-import { stockfishService } from './engine/stockfishService';
+import {
+  checkMoveIsBrilliant,
+  isRookSacrifice,
+  stockfishService,
+} from './engine/stockfishService';
 
 import { getVariantEngineMove, getVariantHintMove } from './engine/variantAi';
 import {
@@ -464,6 +468,12 @@ export default function App() {
   const [showEvalBar, setShowEvalBar] = useState<boolean>(true);
   const [liveEval, setLiveEval] = useState<PositionEval | null>(null);
   const liveEvalCacheRef = useRef<Map<string, PositionEval>>(new Map());
+  const [pendingRookSacCheck, setPendingRookSacCheck] = useState<{
+    fenBefore: string;
+    fenAfter: string;
+    lan: string;
+    color: PlayerColor;
+  } | null>(null);
 
   // Mobile Board Tools & Interactive Planning Mode
   const [boardToolMode, setBoardToolMode] = useState<'move' | 'arrow'>('move');
@@ -1782,6 +1792,7 @@ export default function App() {
       setPlanningIndex(-1);
       setBoardToolMode('move');
       setLiveEval(null);
+      setPendingRookSacCheck(null);
       setHintArrow(null);
       setHintDrop(null);
       setIsFetchingHint(false);
@@ -1899,6 +1910,24 @@ export default function App() {
           playChessSound('capture', soundEnabled);
         } else {
           playChessSound('move', soundEnabled);
+        }
+
+        if (
+          gameMode !== 'online' &&
+          variant !== 'crazyhouse' &&
+          variant !== 'bomb' &&
+          variant !== 'fog-of-war'
+        ) {
+          const fenBefore =
+            nextMoves.length >= 2 ? nextMoves[nextMoves.length - 2].fen : startFen;
+          if (isRookSacrifice(fenBefore, newMoveRecord.lan)) {
+            setPendingRookSacCheck({
+              fenBefore,
+              fenAfter: nextFen,
+              lan: newMoveRecord.lan,
+              color: newMoveRecord.color,
+            });
+          }
         }
       }
 
@@ -2336,6 +2365,20 @@ export default function App() {
       else if (nextRec.isCastle) playChessSound('castle', soundEnabled);
       else if (nextRec.isCapture) playChessSound('capture', soundEnabled);
       else playChessSound('move', soundEnabled);
+
+      if (
+        variant !== 'crazyhouse' &&
+        variant !== 'bomb' &&
+        variant !== 'fog-of-war' &&
+        isRookSacrifice(planningCurrentFen, nextRec.lan)
+      ) {
+        setPendingRookSacCheck({
+          fenBefore: planningCurrentFen,
+          fenAfter: nextRec.fen,
+          lan: nextRec.lan,
+          color: nextRec.color,
+        });
+      }
     },
     [planningCurrentFen, planningIndex, planningMoves, soundEnabled, variant]
   );
@@ -2846,6 +2889,15 @@ export default function App() {
       const targetIdx = plyIndex === null ? moves.length - 1 : plyIndex;
       const move = targetIdx >= 0 ? moves[targetIdx] : undefined;
       if (move) {
+        const fenBefore =
+          targetIdx === 0 ? startFen : moves[targetIdx - 1]?.fen ?? startFen;
+        const analyzedMove = analysisResult?.moves[targetIdx];
+        if (
+          analyzedMove?.classification === 'brilliant' &&
+          isRookSacrifice(fenBefore, move.lan)
+        ) {
+          playChessSound('rookSacrifice', soundEnabled);
+        }
         if (variant === 'bomb' && move.isCapture) playChessSound('explosion', soundEnabled);
         else if (move.isCheck) playChessSound('check', soundEnabled);
         else if (move.isCastle) playChessSound('castle', soundEnabled);
@@ -2855,7 +2907,7 @@ export default function App() {
         playChessSound('select', soundEnabled);
       }
     },
-    [moves, soundEnabled, variant]
+    [analysisResult, moves, soundEnabled, startFen, variant]
   );
 
   const handleSelectCoachLine = useCallback(
@@ -3463,11 +3515,78 @@ export default function App() {
     return analysisResult.moves[idx]?.evalAfter ?? analysisResult.startEval;
   }, [analysisResult, moves.length, viewIndex]);
 
+  // Real-time check for brilliant rook sacrifices during play or planning
+  useEffect(() => {
+    if (!pendingRookSacCheck) return;
+    if (isAnalyzing || isEngineThinking || isFetchingHint) return;
+
+    let cancelled = false;
+    const controller = new AbortController();
+    const target = pendingRookSacCheck;
+
+    const runCheck = async () => {
+      try {
+        const cachedBefore = liveEvalCacheRef.current.get(target.fenBefore);
+        const evalBefore =
+          cachedBefore ??
+          (await stockfishService.evaluatePosition(
+            [],
+            target.color,
+            110,
+            controller.signal,
+            target.fenBefore,
+            12
+          ));
+        if (cancelled || controller.signal.aborted) return;
+        liveEvalCacheRef.current.set(target.fenBefore, evalBefore);
+
+        const afterTurn: PlayerColor = target.color === 'w' ? 'b' : 'w';
+        const cachedAfter = liveEvalCacheRef.current.get(target.fenAfter);
+        const evalAfter =
+          cachedAfter ??
+          (await stockfishService.evaluatePosition(
+            [],
+            afterTurn,
+            110,
+            controller.signal,
+            target.fenAfter,
+            12
+          ));
+        if (cancelled || controller.signal.aborted) return;
+        liveEvalCacheRef.current.set(target.fenAfter, evalAfter);
+
+        if (
+          checkMoveIsBrilliant({
+            fenBefore: target.fenBefore,
+            playedLan: target.lan,
+            evalBefore,
+            evalAfter,
+            color: target.color,
+          })
+        ) {
+          playChessSound('rookSacrifice', soundEnabled);
+        }
+      } catch {
+        // Ignore cancelled evaluation searches
+      } finally {
+        if (!cancelled) {
+          setPendingRookSacCheck((cur) => (cur === target ? null : cur));
+        }
+      }
+    };
+
+    void runCheck();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isAnalyzing, isEngineThinking, isFetchingHint, pendingRookSacCheck, soundEnabled]);
+
   // Live background Stockfish evaluation for the Advantage Bar (solo, planning, and review)
   useEffect(() => {
     if (!canShowEvalBar || !showEvalBar) return;
     if (!isPlanningMode && analysisDisplayedEval) return;
-    if (isAnalyzing || isEngineThinking || isFetchingHint) return;
+    if (isAnalyzing || isEngineThinking || isFetchingHint || pendingRookSacCheck) return;
 
     const cached = liveEvalCacheRef.current.get(effectiveDisplayFen);
     if (cached) {
@@ -3525,6 +3644,7 @@ export default function App() {
     isEngineThinking,
     isFetchingHint,
     isPlanningMode,
+    pendingRookSacCheck,
     showEvalBar,
   ]);
 

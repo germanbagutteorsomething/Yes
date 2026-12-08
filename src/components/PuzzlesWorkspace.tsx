@@ -15,6 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { PUZZLES } from '../data/puzzles';
+import { isRookSacrifice } from '../engine/stockfishService';
 import type {
   BoardTheme,
   PendingPromotion,
@@ -299,6 +300,9 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
       setLastMove({ from: played.from, to: played.to, isCapture: played.isCapture() });
       setHintTier(0);
 
+      if (isRookSacrifice(fen, played.lan)) {
+        playChessSound('rookSacrifice', soundEnabled);
+      }
       if (temp.isCheck()) playChessSound('check', soundEnabled);
       else if (played.isCapture()) playChessSound('capture', soundEnabled);
       else playChessSound('move', soundEnabled);

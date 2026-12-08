@@ -161,7 +161,10 @@ function isTacticalSacrifice(fenBefore: string, playedLan: string): boolean {
         }
       }
 
-      if (minOppRecaptureLoss <= -2) {
+      if (
+        minOppRecaptureLoss <= -2 ||
+        (movedVal === 5 && capturedVal < 5 && minOppRecaptureLoss <= -1)
+      ) {
         return true;
       }
     }
@@ -273,6 +276,101 @@ function classifyMove(
   if (winProbLoss <= 10.5) return 'inaccuracy';
   if (winProbLoss <= 21.0) return 'mistake';
   return 'blunder';
+}
+
+/**
+ * Returns true if `playedLan` from `fenBefore` offers a rook sacrifice
+ * (either moving a rook onto a square where it loses material, or leaving a friendly rook hanging).
+ */
+export function isRookSacrifice(fenBefore: string, playedLan: string): boolean {
+  if (!fenBefore || !playedLan || playedLan.length < 4) return false;
+  try {
+    const from = playedLan.slice(0, 2) as Square;
+    const to = playedLan.slice(2, 4) as Square;
+    const promo = playedLan.slice(4, 5) as PromotionPiece | '';
+
+    const after = new Chess(fenBefore);
+    const moveObj = after.move({
+      from,
+      to,
+      promotion:
+        promo === 'q' || promo === 'r' || promo === 'b' || promo === 'n' ? promo : undefined,
+    });
+
+    if (after.isCheckmate()) return false;
+
+    const capturedVal = moveObj.captured ? PIECE_VAL[moveObj.captured] : 0;
+    const movedVal = PIECE_VAL[moveObj.piece];
+    const oppReplies = after.moves({ verbose: true });
+
+    // 1. Moved rook can be captured on destination for net material loss (including exchange sac)
+    if (moveObj.piece === 'r' && capturedVal < 5) {
+      const capturesOnDest = oppReplies.filter((r) => r.to === moveObj.to);
+      for (const cap of capturesOnDest) {
+        const sim = new Chess(after.fen());
+        sim.move(cap);
+        const moverRecaptures = sim
+          .moves({ verbose: true })
+          .filter((r) => r.to === moveObj.to);
+        const canDefend = moverRecaptures.length > 0;
+        const netMoverDelta = canDefend
+          ? capturedVal - movedVal + PIECE_VAL[cap.piece]
+          : capturedVal - movedVal;
+        if (netMoverDelta <= -1) {
+          return true;
+        }
+      }
+    }
+
+    // 2. Non-king move leaves a friendly rook hanging for net material gain >= 2
+    if (moveObj.piece !== 'k') {
+      for (const r of oppReplies) {
+        if (r.to === moveObj.to || r.captured !== 'r') continue;
+        const sim = new Chess(after.fen());
+        sim.move(r);
+        const defended = sim.moves({ verbose: true }).some((rec) => rec.to === r.to);
+        const netLoss = defended ? 5 - PIECE_VAL[r.piece] : 5;
+        if (netLoss - capturedVal >= 2) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function checkMoveIsBrilliant(params: {
+  fenBefore: string;
+  playedLan: string;
+  evalBefore: PositionEval;
+  evalAfter: PositionEval;
+  color: 'w' | 'b';
+}): boolean {
+  const { fenBefore, playedLan, evalBefore, evalAfter, color } = params;
+  const moverSign = color === 'w' ? 1 : -1;
+  const beforeMover = scoreToCpEquivalent(evalBefore) * moverSign;
+  const afterMover = scoreToCpEquivalent(evalAfter) * moverSign;
+  const cpLoss = Math.max(0, Math.round(beforeMover - afterMover));
+  const wpBefore = evalToWinPercent(evalBefore, color);
+  const wpAfter = evalToWinPercent(evalAfter, color);
+  const winProbLoss = Math.max(0, wpBefore - wpAfter);
+
+  return (
+    classifyMove(
+      fenBefore,
+      playedLan,
+      evalBefore.bestMove,
+      cpLoss,
+      winProbLoss,
+      evalBefore,
+      evalAfter,
+      color,
+      false
+    ) === 'brilliant'
+  );
 }
 
 function computeSideSummary(analyses: MoveAnalysis[]): SideAccuracySummary {

@@ -10,10 +10,26 @@ export type ChessSoundKind =
   | 'gameover'
   | 'draw'
   | 'illegal'
-  | 'explosion';
+  | 'explosion'
+  | 'rookSacrifice';
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
+let rookSacrificeAudio: HTMLAudioElement | null = null;
+
+const ROOK_SACRIFICE_SOUND_URL = '/assets/aistudio/he-sacrifices-the-rook_92b6d0b2.mp3';
+
+function playRookSacrificeClip() {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return;
+  if (!rookSacrificeAudio) {
+    rookSacrificeAudio = new Audio(ROOK_SACRIFICE_SOUND_URL);
+    rookSacrificeAudio.preload = 'auto';
+  }
+  rookSacrificeAudio.pause();
+  rookSacrificeAudio.currentTime = 0;
+  rookSacrificeAudio.volume = 0.85;
+  void rookSacrificeAudio.play().catch(() => {});
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -266,6 +282,10 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         burst.stop(now + 0.33);
         break;
       }
+
+      case 'rookSacrifice':
+        playRookSacrificeClip();
+        break;
     }
   } catch {
     // Ignore audio errors when browser blocks autoplay before gesture
