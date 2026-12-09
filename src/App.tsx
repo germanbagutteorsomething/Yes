@@ -17,6 +17,7 @@ import {
   Gamepad2,
   Gauge,
   GitBranch,
+  GraduationCap,
   Handshake,
   Lightbulb,
   Loader2,
@@ -53,6 +54,8 @@ import { EndgamesWorkspace } from './components/EndgamesWorkspace';
 import { EvalBar, formatEvalLabel } from './components/EvalBar';
 import { GamesHub } from './components/GamesHub';
 import { HeistGameWorkspace } from './components/HeistGameWorkspace';
+import { LearnWorkspace } from './components/LearnWorkspace';
+import { LiveCoachPanel } from './components/LiveCoachPanel';
 import { MatchAnalysisPanel } from './components/MatchAnalysisPanel';
 import { MoveHistoryPanel } from './components/MoveHistoryPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -116,6 +119,7 @@ import {
 import { getVariantEngineMove, getVariantHintMove } from './engine/variantAi';
 import {
   BOT_PROFILES,
+  COACH_PROFILES,
   GAME_VARIANTS,
   STOCKFISH_LEVELS,
   TIME_CONTROLS,
@@ -125,11 +129,13 @@ import {
   type BoardHighlight,
   type BoardTheme,
   type BotId,
+  type CoachId,
   type CrazyhouseSetupMode,
   type DroppablePiece,
   type GameMode,
   type GameResult,
   type GameVariant,
+  type LiveCoachComment,
   type MatchAnalysisResult,
   type MoveRecord,
   type OpponentKind,
@@ -141,6 +147,7 @@ import {
   type PromotionPiece,
   type SavedMatch,
   type SideChoice,
+  type StockfishLevelConfig,
   type StockfishLevelNumber,
   type StoredChessElo,
   type TimeControlId,
@@ -175,6 +182,11 @@ import {
   replayCrazyhouseChess,
 } from './utils/crazyhouse';
 import { getChessRankTitle } from './utils/elo';
+import {
+  buildCoachPositionPlanTip,
+  buildCoachReplyComment,
+  buildHumanMoveCoachComment,
+} from './utils/liveCoachEngine';
 import { playChessSound } from './utils/sound';
 import {
   clearSavedMatches,
@@ -412,6 +424,15 @@ export default function App() {
   const [opponentKind, setOpponentKind] = useState<OpponentKind>('stockfish');
   const [stockfishLevel, setStockfishLevel] = useState<StockfishLevelNumber>(4);
   const [selectedBotId, setSelectedBotId] = useState<BotId>('tara');
+  const [selectedCoachId, setSelectedCoachId] = useState<CoachId>('leo');
+  const [coachWarnOnBlunder, setCoachWarnOnBlunder] = useState<boolean>(true);
+  const [coachFeed, setCoachFeed] = useState<LiveCoachComment[]>([]);
+  const [isCoachEvaluating, setIsCoachEvaluating] = useState<boolean>(false);
+  const [isCoachFetchingPlan, setIsCoachFetchingPlan] = useState<boolean>(false);
+  const [coachPlanArrow, setCoachPlanArrow] = useState<{ from: string; to: string } | null>(null);
+  const [coachPausedForBlunderPly, setCoachPausedForBlunderPly] = useState<number | null>(null);
+  const [blunderBypassPly, setBlunderBypassPly] = useState<number | null>(null);
+  const lastReviewedCoachPlyRef = useRef<number>(-1);
   const [sideChoice, setSideChoice] = useState<SideChoice>('w');
   const {
     containerRef: chessFullscreenRef,
@@ -1433,6 +1454,24 @@ export default function App() {
     [selectedBotId]
   );
 
+  const currentCoach = useMemo(
+    () => COACH_PROFILES.find((c) => c.id === selectedCoachId) ?? COACH_PROFILES[1],
+    [selectedCoachId]
+  );
+
+  const currentCoachLevelConfig = useMemo<StockfishLevelConfig>(
+    () => ({
+      level: 1,
+      name: currentCoach.name,
+      eloLabel: currentCoach.eloLabel,
+      numericElo: currentCoach.numericElo,
+      skillLevel: currentCoach.skillLevel,
+      depth: currentCoach.depth,
+      movetime: currentCoach.movetime,
+    }),
+    [currentCoach]
+  );
+
   const currentTimeControl = useMemo(
     () => TIME_CONTROLS.find((t) => t.id === timeControlId) ?? TIME_CONTROLS[4],
     [timeControlId]
@@ -1502,13 +1541,15 @@ export default function App() {
         ? '2-Player Local'
         : gameMode === 'online'
           ? onlineOpponentName
-          : opponentKind === 'bot'
-            ? `${currentBot.name} (${currentBot.eloLabel})`
-            : `Stockfish Lv ${currentLevelConfig.level} · ${currentLevelConfig.name}`;
+          : opponentKind === 'coach'
+            ? `${currentCoach.name} (Coach ${currentCoach.eloLabel})`
+            : opponentKind === 'bot'
+              ? `${currentBot.name} (${currentBot.eloLabel})`
+              : `Stockfish Lv ${currentLevelConfig.level} · ${currentLevelConfig.name}`;
 
     let eloDelta: number | undefined;
     let eloAfter: number | undefined;
-    if (gameMode === 'stockfish' || gameMode === 'online') {
+    if ((gameMode === 'stockfish' && opponentKind !== 'coach') || gameMode === 'online') {
       const opponentRating =
         gameMode === 'online'
           ? 1200
@@ -1592,7 +1633,11 @@ export default function App() {
       });
     }
 
-    if (gameMode === 'stockfish' && gameResult.winner === humanColor) {
+    if (
+      gameMode === 'stockfish' &&
+      opponentKind !== 'coach' &&
+      gameResult.winner === humanColor
+    ) {
       if (opponentKind === 'bot') {
         setDefeatedBots(markBotDefeated(currentBot.id));
       } else {
@@ -1607,6 +1652,8 @@ export default function App() {
     currentBot.id,
     currentBot.name,
     currentBot.numericElo,
+    currentCoach.eloLabel,
+    currentCoach.name,
     currentLevelConfig.level,
     currentLevelConfig.name,
     currentLevelConfig.numericElo,
@@ -1793,6 +1840,13 @@ export default function App() {
       setBoardToolMode('move');
       setLiveEval(null);
       setPendingRookSacCheck(null);
+      setCoachFeed([]);
+      setIsCoachEvaluating(false);
+      setIsCoachFetchingPlan(false);
+      setCoachPlanArrow(null);
+      setCoachPausedForBlunderPly(null);
+      setBlunderBypassPly(null);
+      lastReviewedCoachPlyRef.current = -1;
       setHintArrow(null);
       setHintDrop(null);
       setIsFetchingHint(false);
@@ -1881,6 +1935,7 @@ export default function App() {
       setViewIndex(null);
       setHintArrow(null);
       setHintDrop(null);
+      setCoachPlanArrow(null);
       setArrows([]);
       setHighlights([]);
 
@@ -1914,6 +1969,7 @@ export default function App() {
 
         if (
           gameMode !== 'online' &&
+          !(gameMode === 'stockfish' && opponentKind === 'coach') &&
           variant !== 'crazyhouse' &&
           variant !== 'bomb' &&
           variant !== 'fog-of-war'
@@ -1942,6 +1998,7 @@ export default function App() {
       currentTimeControl.id,
       gameMode,
       moves,
+      opponentKind,
       soundEnabled,
       startFen,
       variant,
@@ -2460,7 +2517,7 @@ export default function App() {
     setPendingPromotion(null);
   }, []);
 
-  // Trigger Stockfish engine or selected Bot automatically when it is the AI's turn
+  // Trigger Stockfish engine, selected Bot, or sequential Live Coach turn when it is the AI's turn
   useEffect(() => {
     if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
     if (isPlanningMode) return;
@@ -2487,7 +2544,7 @@ export default function App() {
         ? activeCoachLine.steps[moves.length]
         : null;
 
-    if (coachStep && coachStep.lan.length >= 4) {
+    if (coachStep && coachStep.lan.length >= 4 && opponentKind !== 'coach') {
       const timer = window.setTimeout(() => {
         if (controller.signal.aborted) return;
         setIsEngineThinking(false);
@@ -2499,6 +2556,177 @@ export default function App() {
       return () => {
         window.clearTimeout(timer);
         controller.abort();
+        setIsEngineThinking(false);
+      };
+    }
+
+    if (opponentKind === 'coach') {
+      let cancelled = false;
+      const runCoachTurn = async () => {
+        try {
+          const lastHumanMove = moves.length > 0 ? moves[moves.length - 1] : null;
+          if (
+            lastHumanMove &&
+            lastHumanMove.color === humanColor &&
+            lastReviewedCoachPlyRef.current < lastHumanMove.ply &&
+            variant !== 'crazyhouse' &&
+            variant !== 'bomb' &&
+            variant !== 'fog-of-war'
+          ) {
+            setIsCoachEvaluating(true);
+            const fenBeforeHuman =
+              moves.length >= 2 ? moves[moves.length - 2].fen : startFen;
+            const fenAfterHuman = lastHumanMove.fen;
+
+            const cachedBefore = liveEvalCacheRef.current.get(fenBeforeHuman);
+            const evalBefore =
+              cachedBefore ??
+              (await stockfishService.evaluatePosition(
+                [],
+                lastHumanMove.color,
+                120,
+                controller.signal,
+                fenBeforeHuman,
+                11
+              ));
+            if (cancelled || controller.signal.aborted) return;
+            liveEvalCacheRef.current.set(fenBeforeHuman, evalBefore);
+
+            const cachedAfter = liveEvalCacheRef.current.get(fenAfterHuman);
+            const evalAfter =
+              cachedAfter ??
+              (await stockfishService.evaluatePosition(
+                [],
+                turn,
+                120,
+                controller.signal,
+                fenAfterHuman,
+                11
+              ));
+            if (cancelled || controller.signal.aborted) return;
+            liveEvalCacheRef.current.set(fenAfterHuman, evalAfter);
+
+            if (
+              checkMoveIsBrilliant({
+                fenBefore: fenBeforeHuman,
+                playedLan: lastHumanMove.lan,
+                evalBefore,
+                evalAfter,
+                color: lastHumanMove.color,
+              }) &&
+              isRookSacrifice(fenBeforeHuman, lastHumanMove.lan)
+            ) {
+              playChessSound('rookSacrifice', soundEnabled);
+            }
+
+            const isOpeningBook = Boolean(openingInfo && lastHumanMove.ply <= 12);
+            const reviewComment = buildHumanMoveCoachComment({
+              coach: currentCoach,
+              fenBefore: fenBeforeHuman,
+              fenAfter: fenAfterHuman,
+              moveRecord: lastHumanMove,
+              movesHistory: moves,
+              evalBefore,
+              evalAfter,
+              openingName: openingInfo?.name,
+              isOpeningBookMove: isOpeningBook,
+            });
+            lastReviewedCoachPlyRef.current = lastHumanMove.ply;
+            setCoachFeed((prev) => [
+              ...prev.filter((c) => !(c.speaker === 'coach-review' && c.ply === lastHumanMove.ply)),
+              reviewComment,
+            ]);
+            setIsCoachEvaluating(false);
+
+            if (
+              coachWarnOnBlunder &&
+              reviewComment.classification === 'blunder' &&
+              blunderBypassPly !== lastHumanMove.ply
+            ) {
+              setCoachPausedForBlunderPly(lastHumanMove.ply);
+              setIsEngineThinking(false);
+              return;
+            }
+          }
+
+          setCoachPausedForBlunderPly(null);
+
+          const best = await getVariantEngineMove(
+            variant,
+            fen,
+            lanHistory,
+            currentCoachLevelConfig,
+            moves,
+            controller.signal,
+            startFen,
+            crazyhouseSetup
+          );
+          const elapsed = performance.now() - startTime;
+          if (elapsed < 340) {
+            await new Promise((r) => setTimeout(r, 340 - elapsed));
+          }
+          if (cancelled || controller.signal.aborted) return;
+
+          setIsEngineThinking(false);
+          const fenBeforeReply = fen;
+          const plyBeforeReply = moves.length;
+
+          if (best.dropPiece) {
+            executeCrazyhouseDropRef.current(best.dropPiece, best.to as Square);
+          } else {
+            const moved = executeMoveRef.current(
+              best.from as Square,
+              best.to as Square,
+              best.promotion
+            );
+            if (moved && variant !== 'crazyhouse' && variant !== 'bomb') {
+              const afterChess = chessRef.current;
+              const lastPlayed = afterChess.history({ verbose: true }).at(-1);
+              if (lastPlayed) {
+                const replyRec: MoveRecord = {
+                  ply: plyBeforeReply + 1,
+                  san: lastPlayed.san,
+                  lan: lastPlayed.lan,
+                  from: lastPlayed.from,
+                  to: lastPlayed.to,
+                  fen: afterChess.fen(),
+                  color: lastPlayed.color,
+                  isCheck: safeIsCheck(afterChess),
+                  isCheckmate: afterChess.isCheckmate(),
+                  isCapture: lastPlayed.isCapture(),
+                  isCastle:
+                    lastPlayed.isKingsideCastle() || lastPlayed.isQueensideCastle(),
+                  isPromotion: lastPlayed.isPromotion(),
+                };
+                const replyComment = buildCoachReplyComment({
+                  coach: currentCoach,
+                  fenBefore: fenBeforeReply,
+                  fenAfter: afterChess.fen(),
+                  moveRecord: replyRec,
+                  humanColor,
+                });
+                if (replyComment) {
+                  setCoachFeed((prev) => [...prev, replyComment]);
+                }
+              }
+            }
+          }
+        } catch (err) {
+          if (cancelled || controller.signal.aborted) return;
+          setIsCoachEvaluating(false);
+          setIsEngineThinking(false);
+          setEngineError(
+            err instanceof Error ? err.message : 'Coach failed to respond.'
+          );
+        }
+      };
+
+      void runCoachTurn();
+      return () => {
+        cancelled = true;
+        controller.abort();
+        stockfishService.cancelPending();
+        setIsCoachEvaluating(false);
         setIsEngineThinking(false);
       };
     }
@@ -2559,23 +2787,29 @@ export default function App() {
     activeCoachLine,
     activeGame,
     activeView,
+    blunderBypassPly,
     chessPlayPhase,
     coachAutoReply,
+    coachWarnOnBlunder,
     crazyhouseSetup,
+    currentBot,
+    currentCoach,
+    currentCoachLevelConfig,
+    currentLevelConfig,
+    fen,
     gameMode,
-    opponentKind,
     gameResult,
+    humanColor,
     isAnalyzing,
     isCoachDeviated,
     isPlanningMode,
-    turn,
-    humanColor,
     moves,
-    fen,
+    openingInfo,
+    opponentKind,
+    soundEnabled,
     startFen,
+    turn,
     variant,
-    currentBot,
-    currentLevelConfig,
   ]);
 
   const canInteractWithBoard =
@@ -2798,10 +3032,94 @@ export default function App() {
     if (popCount > 0) {
       const nextMoves = moves.slice(0, moves.length - popCount);
       setMoves(nextMoves);
+      if (opponentKind === 'coach') {
+        setCoachFeed((prev) => prev.filter((c) => c.ply <= nextMoves.length));
+        setCoachPausedForBlunderPly(null);
+        setBlunderBypassPly(null);
+        setCoachPlanArrow(null);
+        lastReviewedCoachPlyRef.current = nextMoves.length;
+      }
       syncFromChess(undefined, nextMoves);
       playChessSound('move', soundEnabled);
     }
-  }, [gameMode, gameResult, humanColor, moves, soundEnabled, startFen, syncFromChess, turn, variant]);
+  }, [gameMode, gameResult, humanColor, moves, opponentKind, soundEnabled, startFen, syncFromChess, turn, variant]);
+
+  const handleAskCoachPlan = useCallback(async () => {
+    if (gameMode !== 'stockfish' || opponentKind !== 'coach' || gameResult || isCoachFetchingPlan) {
+      return;
+    }
+    setIsCoachFetchingPlan(true);
+    try {
+      const controller = new AbortController();
+      const cached = liveEvalCacheRef.current.get(fen);
+      const evalResult =
+        cached ??
+        (await stockfishService.evaluatePosition(
+          [],
+          turn,
+          140,
+          controller.signal,
+          fen,
+          12
+        ));
+      liveEvalCacheRef.current.set(fen, evalResult);
+      const tip = buildCoachPositionPlanTip({
+        coach: currentCoach,
+        fen,
+        humanColor,
+        evalResult,
+        movesCount: moves.length,
+      });
+      setCoachFeed((prev) => [...prev, tip]);
+      if (tip.bestLan && tip.bestLan.length >= 4) {
+        setCoachPlanArrow({
+          from: tip.bestLan.slice(0, 2),
+          to: tip.bestLan.slice(2, 4),
+        });
+      }
+    } catch {
+      // Ignore canceled plan lookups
+    } finally {
+      setIsCoachFetchingPlan(false);
+    }
+  }, [currentCoach, fen, gameMode, gameResult, humanColor, isCoachFetchingPlan, moves.length, opponentKind, turn]);
+
+  const handleRetryCoachMove = useCallback(
+    (plyBeforeZeroBased: number) => {
+      if (variant === 'crazyhouse' || variant === 'bomb') return;
+      engineAbortRef.current?.abort();
+      stockfishService.cancelPending();
+
+      const safeCount = Math.max(0, Math.min(plyBeforeZeroBased, moves.length));
+      const truncatedMoves = moves.slice(0, safeCount);
+      const replay = new Chess(startFen || INITIAL_FEN);
+      for (const m of truncatedMoves) {
+        try {
+          replay.move(m.lan);
+        } catch {
+          try {
+            replay.move(m.san);
+          } catch {
+            break;
+          }
+        }
+      }
+
+      chessRef.current = replay;
+      setMoves(truncatedMoves);
+      setGameResult(null);
+      setIsEngineThinking(false);
+      setIsCoachEvaluating(false);
+      setCoachPausedForBlunderPly(null);
+      setBlunderBypassPly(null);
+      setCoachPlanArrow(null);
+      setCoachFeed((prev) => prev.filter((c) => c.ply <= safeCount));
+      lastReviewedCoachPlyRef.current = safeCount;
+      syncFromChess(undefined, truncatedMoves);
+      playChessSound('select', soundEnabled);
+    },
+    [moves, soundEnabled, startFen, syncFromChess, variant]
+  );
 
   const handleResign = useCallback(() => {
     if (gameResult) return;
@@ -3655,14 +3973,16 @@ export default function App() {
   }, [analysisDisplayedEval, canShowEvalBar, isPlanningMode, liveEval, showEvalBar]);
 
   const bestMoveArrow = useMemo(() => {
-    if (isPlanningMode || !analysisDisplayedEval?.bestMove || analysisDisplayedEval.bestMove.length < 4) {
+    if (isPlanningMode) return null;
+    if (coachPlanArrow) return coachPlanArrow;
+    if (!analysisDisplayedEval?.bestMove || analysisDisplayedEval.bestMove.length < 4) {
       return null;
     }
     return {
       from: analysisDisplayedEval.bestMove.slice(0, 2),
       to: analysisDisplayedEval.bestMove.slice(2, 4),
     };
-  }, [analysisDisplayedEval, isPlanningMode]);
+  }, [analysisDisplayedEval, coachPlanArrow, isPlanningMode]);
 
   const coachHintArrow = useMemo(() => {
     if (
@@ -3767,6 +4087,7 @@ export default function App() {
   const getPlayerLabel = (color: PlayerColor) => {
     if (gameMode === 'stockfish') {
       if (color === humanColor) return 'You';
+      if (opponentKind === 'coach') return currentCoach.name;
       if (opponentKind === 'bot') return currentBot.name;
       return `Stockfish · ${currentLevelConfig.name}`;
     }
@@ -3780,6 +4101,7 @@ export default function App() {
   const getPlayerSubtitle = (color: PlayerColor) => {
     if (gameMode === 'stockfish') {
       if (color === humanColor) return getChessRankTitle(chessElo.rating);
+      if (opponentKind === 'coach') return `${currentCoach.title} · Coach`;
       if (opponentKind === 'bot') return currentBot.tagline;
       return `Lv ${currentLevelConfig.level}`;
     }
@@ -3790,6 +4112,7 @@ export default function App() {
     if (gameMode === 'two-player') return null;
     if (color === humanColor) return chessElo.rating;
     if (gameMode === 'stockfish') {
+      if (opponentKind === 'coach') return currentCoach.numericElo;
       return opponentKind === 'bot' ? currentBot.numericElo : currentLevelConfig.numericElo;
     }
     return 1200;
@@ -3879,6 +4202,7 @@ export default function App() {
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
+    { id: 'learn', label: 'Learn', icon: <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'endgames', label: 'Endgames', icon: <Crown className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'archive', label: 'Archive', icon: <Archive className="w-3.5 h-3.5" aria-hidden="true" /> },
   ];
@@ -4612,6 +4936,8 @@ export default function App() {
             opponentKind={opponentKind}
             stockfishLevel={stockfishLevel}
             selectedBotId={selectedBotId}
+            selectedCoachId={selectedCoachId}
+            coachWarnOnBlunder={coachWarnOnBlunder}
             variant={variant}
             crazyhouseSetup={crazyhouseSetup}
             sideChoice={sideChoice}
@@ -4626,6 +4952,9 @@ export default function App() {
                 setGameMode('online');
               } else if (choice === 'two-player') {
                 setGameMode('two-player');
+              } else if (choice === 'coach') {
+                setGameMode('stockfish');
+                setOpponentKind('coach');
               } else if (choice === 'bot') {
                 setGameMode('stockfish');
                 setOpponentKind('bot');
@@ -4644,6 +4973,12 @@ export default function App() {
               setOpponentKind('bot');
               setSelectedBotId(botId);
             }}
+            onSelectCoachId={(coachId) => {
+              setGameMode('stockfish');
+              setOpponentKind('coach');
+              setSelectedCoachId(coachId);
+            }}
+            onToggleCoachWarnOnBlunder={() => setCoachWarnOnBlunder((v) => !v)}
             onSelectVariant={(nextVar) => setVariant(nextVar)}
             onSelectCrazyhouseSetup={(nextSetup) => setCrazyhouseSetup(nextSetup)}
             onSelectSide={(nextSide) => setSideChoice(nextSide)}
@@ -4672,7 +5007,9 @@ export default function App() {
             }}
             onSelectPieceSet={(nextSet) => setPieceSet(nextSet)}
             onStartMatch={() => {
-              setSidebarTab('moves');
+              setSidebarTab(
+                gameMode === 'stockfish' && opponentKind === 'coach' ? 'coach' : 'moves'
+              );
               startNewGame();
             }}
             authReady={authReady}
@@ -5552,7 +5889,12 @@ export default function App() {
                       : []),
                     {
                       id: 'coach',
-                      label: activeCoachLine ? 'Coach •' : 'Coach',
+                      label:
+                        gameMode === 'stockfish' && opponentKind === 'coach'
+                          ? `Coach (${coachFeed.length})`
+                          : activeCoachLine
+                            ? 'Coach •'
+                            : 'Coach',
                     },
                     {
                       id: 'analysis',
@@ -5591,59 +5933,123 @@ export default function App() {
                 />
               )}
 
-              {/* Opening Explorer & Coach */}
-              {sidebarTab === 'coach' && (
-                <OpeningCoachPanel
-                  activeLineId={activeCoachLineId}
-                  moves={moves}
-                  turn={turn}
-                  humanColor={humanColor}
-                  coachAutoReply={coachAutoReply}
-                  coachShowArrow={coachShowArrow}
-                  coachDeviatedAtPly={coachDeviatedAtPly}
-                  onSelectLine={handleSelectCoachLine}
-                  onExitCoach={() => {
-                    setActiveCoachLineId(null);
-                    setCoachDeviatedAtPly(null);
-                  }}
-                  onResetLine={() => {
-                    if (activeCoachLine) handleSelectCoachLine(activeCoachLine);
-                  }}
-                  onUndoDeviation={() => {
-                    if (gameResult) return;
-                    if (coachDeviatedAtPly !== null && moves.length > coachDeviatedAtPly) {
-                      const trimmed = moves.slice(0, coachDeviatedAtPly);
-                      const replay = new Chess(startFen || INITIAL_FEN);
-                      for (const m of trimmed) {
-                        try {
-                          replay.move(m.lan);
-                        } catch {
-                          break;
-                        }
+              {/* Live Sparring Coach OR Opening Explorer Coach */}
+              {sidebarTab === 'coach' &&
+                (gameMode === 'stockfish' && opponentKind === 'coach' ? (
+                  <div className="space-y-3">
+                    {coachPausedForBlunderPly !== null && (
+                      <div className="rounded-xl border border-red-400/70 dark:border-red-700 bg-red-50/90 dark:bg-red-950/50 p-3.5 space-y-2.5">
+                        <div className="text-xs font-bold text-red-900 dark:text-red-200">
+                          Blunder Guard paused {currentCoach.name}’s reply
+                        </div>
+                        <p className="text-[11px] text-red-800 dark:text-red-300 leading-relaxed">
+                          Your last move ran into tactical trouble. Rewind to fix it cleanly, or let Coach respond anyway.
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleRetryCoachMove(Math.max(0, coachPausedForBlunderPly - 1))
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 px-3 py-1.5 text-xs font-semibold hover:opacity-90"
+                          >
+                            <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Retry Move</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setBlunderBypassPly(coachPausedForBlunderPly);
+                              setCoachPausedForBlunderPly(null);
+                            }}
+                            className="rounded-lg border border-red-400/60 dark:border-red-700 px-3 py-1.5 text-xs font-semibold text-red-900 dark:text-red-200 hover:bg-red-100/80 dark:hover:bg-red-900/40"
+                          >
+                            Continue Anyway
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <LiveCoachPanel
+                      coach={currentCoach}
+                      comments={coachFeed}
+                      isEvaluatingMove={isCoachEvaluating}
+                      isFetchingPlan={isCoachFetchingPlan}
+                      warnOnBlunder={coachWarnOnBlunder}
+                      canAskPlan={
+                        !gameResult &&
+                        turn === humanColor &&
+                        variant !== 'crazyhouse' &&
+                        variant !== 'bomb'
                       }
-                      chessRef.current = replay;
-                      setMoves(trimmed);
-                      syncFromChess(undefined, trimmed);
+                      canUndoToPly={variant !== 'crazyhouse' && variant !== 'bomb'}
+                      openingName={openingInfo?.name}
+                      onToggleWarnOnBlunder={() => setCoachWarnOnBlunder((v) => !v)}
+                      onAskPositionPlan={() => void handleAskCoachPlan()}
+                      onShowBestMoveArrow={(bestLan) => {
+                        if (bestLan.length >= 4) {
+                          setCoachPlanArrow({
+                            from: bestLan.slice(0, 2),
+                            to: bestLan.slice(2, 4),
+                          });
+                        }
+                      }}
+                      onRetryFromPly={handleRetryCoachMove}
+                      onChangeCoachSetup={() => setChessPlayPhase('setup')}
+                    />
+                  </div>
+                ) : (
+                  <OpeningCoachPanel
+                    activeLineId={activeCoachLineId}
+                    moves={moves}
+                    turn={turn}
+                    humanColor={humanColor}
+                    coachAutoReply={coachAutoReply}
+                    coachShowArrow={coachShowArrow}
+                    coachDeviatedAtPly={coachDeviatedAtPly}
+                    onSelectLine={handleSelectCoachLine}
+                    onExitCoach={() => {
+                      setActiveCoachLineId(null);
                       setCoachDeviatedAtPly(null);
-                      playChessSound('move', soundEnabled);
-                    } else {
-                      handleUndo();
-                    }
-                  }}
-                  onToggleAutoReply={() => setCoachAutoReply((v) => !v)}
-                  onToggleShowArrow={() => setCoachShowArrow((v) => !v)}
-                  onPlayNextBookMove={() => {
-                    if (!activeCoachLine || isCoachDeviated || turn !== humanColor || gameResult) return;
-                    const step = activeCoachLine.steps[coachMatchedCount];
-                    if (step && step.lan.length >= 4) {
-                      executeMove(
-                        step.lan.slice(0, 2) as Square,
-                        step.lan.slice(2, 4) as Square
-                      );
-                    }
-                  }}
-                />
-              )}
+                    }}
+                    onResetLine={() => {
+                      if (activeCoachLine) handleSelectCoachLine(activeCoachLine);
+                    }}
+                    onUndoDeviation={() => {
+                      if (gameResult) return;
+                      if (coachDeviatedAtPly !== null && moves.length > coachDeviatedAtPly) {
+                        const trimmed = moves.slice(0, coachDeviatedAtPly);
+                        const replay = new Chess(startFen || INITIAL_FEN);
+                        for (const m of trimmed) {
+                          try {
+                            replay.move(m.lan);
+                          } catch {
+                            break;
+                          }
+                        }
+                        chessRef.current = replay;
+                        setMoves(trimmed);
+                        syncFromChess(undefined, trimmed);
+                        setCoachDeviatedAtPly(null);
+                        playChessSound('move', soundEnabled);
+                      } else {
+                        handleUndo();
+                      }
+                    }}
+                    onToggleAutoReply={() => setCoachAutoReply((v) => !v)}
+                    onToggleShowArrow={() => setCoachShowArrow((v) => !v)}
+                    onPlayNextBookMove={() => {
+                      if (!activeCoachLine || isCoachDeviated || turn !== humanColor || gameResult) return;
+                      const step = activeCoachLine.steps[coachMatchedCount];
+                      if (step && step.lan.length >= 4) {
+                        executeMove(
+                          step.lan.slice(0, 2) as Square,
+                          step.lan.slice(2, 4) as Square
+                        );
+                      }
+                    }}
+                  />
+                ))}
 
               {/* Moves & SAN Entry */}
               {sidebarTab === 'moves' && (
@@ -5707,6 +6113,28 @@ export default function App() {
             boardTheme={boardTheme}
             pieceSet={pieceSet}
             soundEnabled={soundEnabled}
+            onStatsChange={refreshArchiveData}
+          />
+        )}
+
+        {activeView === 'learn' && (
+          <LearnWorkspace
+            boardTheme={boardTheme}
+            pieceSet={pieceSet}
+            soundEnabled={soundEnabled}
+            onOpenOpeningCoach={(lineId) => {
+              const target =
+                OPENING_COACH_LINES.find((l) => l.id === lineId) ?? OPENING_COACH_LINES[0];
+              if (target) {
+                handleSelectCoachLine(target);
+              }
+            }}
+            onOpenPlayVsCoach={() => {
+              setGameMode('stockfish');
+              setOpponentKind('coach');
+              setActiveView('play');
+              setChessPlayPhase('setup');
+            }}
             onStatsChange={refreshArchiveData}
           />
         )}

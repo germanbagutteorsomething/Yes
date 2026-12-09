@@ -51,10 +51,16 @@ const THEMES: ('All' | PuzzleTheme)[] = [
   'All',
   'Mate in 1',
   'Mate in 2',
+  'Mate in 3',
   'Fork & Tactics',
   'Pin & Skewer',
+  'Discovered Attack',
+  'Deflection & Decoy',
   'Sacrifice',
+  'Endgame Tactics',
 ];
+
+const DIFFICULTIES: ('All' | 'Easy' | 'Medium' | 'Hard')[] = ['All', 'Easy', 'Medium', 'Hard'];
 
 function shuffleArray<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -87,6 +93,7 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
 }) => {
   const [subMode, setSubMode] = useState<PuzzleSubMode>('classic');
   const [selectedTheme, setSelectedTheme] = useState<'All' | PuzzleTheme>('All');
+  const [selectedDifficulty, setSelectedDifficulty] = useState<'All' | 'Easy' | 'Medium' | 'Hard'>('All');
   const [puzzleIdx, setPuzzleIdx] = useState<number>(0);
   const [stored, setStored] = useState<StoredPuzzleState>(() => loadPuzzleState());
   const [arcadeState, setArcadeState] = useState(() => loadArcadeState());
@@ -108,9 +115,13 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
   const rushTransitionTimerRef = useRef<number | null>(null);
 
   const filteredPuzzles = useMemo(() => {
-    if (selectedTheme === 'All') return PUZZLES;
-    return PUZZLES.filter((p) => p.theme === selectedTheme);
-  }, [selectedTheme]);
+    const matches = PUZZLES.filter((p) => {
+      if (selectedTheme !== 'All' && p.theme !== selectedTheme) return false;
+      if (selectedDifficulty !== 'All' && p.difficulty !== selectedDifficulty) return false;
+      return true;
+    });
+    return matches.length > 0 ? matches : PUZZLES;
+  }, [selectedDifficulty, selectedTheme]);
 
   const classicPuzzle = filteredPuzzles[puzzleIdx % filteredPuzzles.length] ?? PUZZLES[0];
   const rushPuzzle = rushDeck[rushIdx % rushDeck.length] ?? PUZZLES[0];
@@ -781,29 +792,59 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Theme Filter */}
-            <div>
-              <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2">
-                Puzzle Theme
-              </span>
-              <div className="grid grid-cols-3 gap-1">
-                {THEMES.map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => {
-                      setSelectedTheme(t);
-                      setPuzzleIdx(0);
-                    }}
-                    className={`rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors truncate ${
-                      selectedTheme === t
-                        ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
-                        : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
+            {/* Theme & Difficulty Filters */}
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Puzzle Theme
+                </span>
+                <div className="inline-flex items-center gap-1 rounded-md bg-stone-100 dark:bg-stone-800 p-0.5">
+                  {DIFFICULTIES.map((diff) => (
+                    <button
+                      key={diff}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDifficulty(diff);
+                        setPuzzleIdx(0);
+                      }}
+                      className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                        selectedDifficulty === diff
+                          ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                          : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      {diff}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-1 max-h-36 overflow-y-auto pr-0.5">
+                {THEMES.map((t) => {
+                  const themeCount =
+                    t === 'All'
+                      ? PUZZLES.length
+                      : PUZZLES.filter((p) => p.theme === t).length;
+                  return (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => {
+                        setSelectedTheme(t);
+                        setPuzzleIdx(0);
+                      }}
+                      className={`flex items-center justify-between gap-1 rounded-md border px-2 py-1.5 text-[11px] font-medium transition-colors truncate ${
+                        selectedTheme === t
+                          ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-200'
+                          : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/60 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                      }`}
+                    >
+                      <span className="truncate">{t}</span>
+                      <span className="font-mono text-[10px] opacity-65 tabular-nums shrink-0">
+                        {themeCount}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -834,7 +875,12 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
                   {puzzle.difficulty}
                 </span>
               </div>
-              {hintTier >= 1 && (
+              {status === 'solved' && puzzle.takeaway && (
+                <p className="text-[11px] opacity-95 pt-1 leading-relaxed">
+                  {puzzle.takeaway}
+                </p>
+              )}
+              {status !== 'solved' && hintTier >= 1 && (
                 <p className="text-[11px] opacity-90 pt-1">
                   {puzzle.hintText}
                 </p>
@@ -888,11 +934,31 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
             <div className="border-t border-stone-200 dark:border-stone-800 pt-3">
               <div className="mb-2 flex items-center justify-between text-xs font-semibold text-stone-700 dark:text-stone-300">
                 <span>Puzzle Deck ({filteredPuzzles.length})</span>
-                {isAlreadySolved && (
-                  <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                    Completed
-                  </span>
-                )}
+                <div className="flex items-center gap-2">
+                  {filteredPuzzles.some((item) => !stored.solvedIds.includes(item.id)) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextUnsolved = filteredPuzzles.findIndex(
+                          (item, idx) =>
+                            idx !== puzzleIdx % filteredPuzzles.length &&
+                            !stored.solvedIds.includes(item.id)
+                        );
+                        if (nextUnsolved >= 0) {
+                          setPuzzleIdx(nextUnsolved);
+                        }
+                      }}
+                      className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      Skip to Unsolved
+                    </button>
+                  )}
+                  {isAlreadySolved && (
+                    <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      Solved
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="max-h-48 overflow-y-auto space-y-1 pr-0.5">
                 {filteredPuzzles.map((item, idx) => {

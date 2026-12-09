@@ -1,8 +1,82 @@
 import type { Square } from 'chess.js';
 
-export type AppView = 'play' | 'puzzles' | 'endgames' | 'archive';
+export type AppView = 'play' | 'puzzles' | 'endgames' | 'learn' | 'archive';
 export type GameMode = 'stockfish' | 'two-player' | 'online';
-export type OpponentKind = 'stockfish' | 'bot';
+export type OpponentKind = 'stockfish' | 'bot' | 'coach';
+export type CoachId = 'maya' | 'leo' | 'elena';
+
+export interface CoachProfile {
+  id: CoachId;
+  name: string;
+  title: string;
+  eloLabel: string;
+  numericElo: number;
+  tagline: string;
+  description: string;
+  skillLevel: number;
+  depth: number;
+  movetime: number;
+}
+
+export const COACH_PROFILES: CoachProfile[] = [
+  {
+    id: 'maya',
+    name: 'Coach Maya',
+    title: 'Fundamentals Mentor',
+    eloLabel: '~850',
+    numericElo: 850,
+    tagline: 'Gentle pace · Spots hanging pieces & basics',
+    description:
+      'Plays approachable moves while pointing out free pieces, center control, and castling safety after every turn.',
+    skillLevel: 2,
+    depth: 3,
+    movetime: 140,
+  },
+  {
+    id: 'leo',
+    name: 'Coach Leo',
+    title: 'Club Tactician',
+    eloLabel: '~1300',
+    numericElo: 1300,
+    tagline: 'Balanced sparring · Catches forks & pins',
+    description:
+      'Challenges your tactics at club level and breaks down forks, pins, undefended targets, and missed wins live.',
+    skillLevel: 6,
+    depth: 6,
+    movetime: 260,
+  },
+  {
+    id: 'elena',
+    name: 'Coach Elena',
+    title: 'Master Strategist',
+    eloLabel: '~1750',
+    numericElo: 1750,
+    tagline: 'Sharp master test · Deep positional notes',
+    description:
+      'Tests your calculation with accurate responses and coaches you on piece activity, king shelter, and conversions.',
+    skillLevel: 12,
+    depth: 9,
+    movetime: 380,
+  },
+];
+
+export interface LiveCoachComment {
+  id: string;
+  ply: number;
+  speaker: 'coach-review' | 'coach-move' | 'coach-tip';
+  moverColor: PlayerColor;
+  san: string;
+  fenBefore: string;
+  fenAfter: string;
+  classification?: MoveClassification;
+  headline: string;
+  body: string;
+  bestSan?: string;
+  bestLan?: string;
+  whyBetter?: string;
+  tacticalTheme?: string;
+  cpLoss?: number;
+}
 export type PlayerColor = 'w' | 'b';
 export type SideChoice = 'w' | 'b' | 'random';
 export type BoardTheme = 'tournament' | 'walnut' | 'slate' | 'midnight' | 'royal';
@@ -768,9 +842,13 @@ export interface StoredChessElo {
 export type PuzzleTheme =
   | 'Mate in 1'
   | 'Mate in 2'
+  | 'Mate in 3'
   | 'Fork & Tactics'
   | 'Pin & Skewer'
-  | 'Sacrifice';
+  | 'Discovered Attack'
+  | 'Deflection & Decoy'
+  | 'Sacrifice'
+  | 'Endgame Tactics';
 
 export type PuzzleDifficulty = 'Easy' | 'Medium' | 'Hard';
 
@@ -784,12 +862,13 @@ export interface PuzzleDefinition {
   /** Alternating player/opponent UCI moves starting with side to move in `fen`. */
   solution: string[];
   hintText: string;
+  takeaway?: string;
 }
 
 export interface EndgameDrillDefinition {
   id: string;
   title: string;
-  category: 'Checkmate Pattern' | 'Rook Endgame' | 'Pawn Endgame';
+  category: 'Checkmate Pattern' | 'Rook Endgame' | 'Pawn Endgame' | 'Minor Piece Endgame';
   difficulty: 'Beginner' | 'Intermediate' | 'Master';
   objective: 'win' | 'draw';
   goalDescription: string;

@@ -42,7 +42,14 @@ const DEFEATED_BOTS_KEY = 'squareeight_defeated_bots_v1';
 const DEFEATED_LEVELS_KEY = 'squareeight_defeated_sf_v1';
 const PUZZLE_STATE_KEY = 'squareeight_puzzles_v1';
 const ENDGAMES_KEY = 'squareeight_endgames_v1';
+const LEARN_KEY = 'squareeight_learn_v1';
 const PREFS_KEY = 'squareeight_prefs_v1';
+
+export interface StoredLearnProgress {
+  completedIds: string[];
+  visionStreak: number;
+  bestVisionStreak: number;
+}
 
 export interface StoredPuzzleState {
   solvedIds: string[];
@@ -159,6 +166,38 @@ export function markEndgameCompleted(drillId: string): string[] {
   if (cur.includes(drillId)) return cur;
   const next = [...cur, drillId];
   safeWriteJson(ENDGAMES_KEY, next);
+  return next;
+}
+
+export function loadLearnProgress(): StoredLearnProgress {
+  const raw = safeReadJson<Partial<StoredLearnProgress>>(LEARN_KEY, {});
+  return {
+    completedIds: Array.isArray(raw.completedIds) ? raw.completedIds : [],
+    visionStreak: typeof raw.visionStreak === 'number' ? raw.visionStreak : 0,
+    bestVisionStreak: typeof raw.bestVisionStreak === 'number' ? raw.bestVisionStreak : 0,
+  };
+}
+
+export function markLearnItemCompleted(itemId: string): StoredLearnProgress {
+  const cur = loadLearnProgress();
+  if (cur.completedIds.includes(itemId)) return cur;
+  const next: StoredLearnProgress = {
+    ...cur,
+    completedIds: [...cur.completedIds, itemId],
+  };
+  safeWriteJson(LEARN_KEY, next);
+  return next;
+}
+
+export function recordLearnVisionResult(correct: boolean): StoredLearnProgress {
+  const cur = loadLearnProgress();
+  const nextStreak = correct ? cur.visionStreak + 1 : 0;
+  const next: StoredLearnProgress = {
+    ...cur,
+    visionStreak: nextStreak,
+    bestVisionStreak: Math.max(cur.bestVisionStreak, nextStreak),
+  };
+  safeWriteJson(LEARN_KEY, next);
   return next;
 }
 

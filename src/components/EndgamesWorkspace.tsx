@@ -329,34 +329,36 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
 
         <div className="border-t border-stone-200 dark:border-stone-800 pt-3 space-y-1.5">
           <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
-            Select Endgame Drill
+            Select Endgame Drill ({ENDGAME_DRILLS.length})
           </span>
-          {ENDGAME_DRILLS.map((item) => {
-            const active = item.id === drill.id;
-            const done = completedIds.includes(item.id);
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSelectedId(item.id)}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
-                  active
-                    ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100'
-                    : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-800/40 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="text-xs font-semibold truncate">{item.title}</div>
-                  <div className="text-[11px] opacity-75">
-                    {item.category} · {item.difficulty}
+          <div className="max-h-64 overflow-y-auto space-y-1.5 pr-0.5">
+            {ENDGAME_DRILLS.map((item) => {
+              const active = item.id === drill.id;
+              const done = completedIds.includes(item.id);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedId(item.id)}
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                    active
+                      ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100'
+                      : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-800/40 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold truncate">{item.title}</div>
+                    <div className="text-[11px] opacity-75">
+                      {item.category} · {item.difficulty}
+                    </div>
                   </div>
-                </div>
-                {done && (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                )}
-              </button>
-            );
-          })}
+                  {done && (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </aside>
     </div>

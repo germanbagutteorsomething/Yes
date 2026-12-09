@@ -373,6 +373,60 @@ export function checkMoveIsBrilliant(params: {
   );
 }
 
+export function evaluatePlayedMoveQuality(params: {
+  fenBefore: string;
+  playedLan: string;
+  evalBefore: PositionEval;
+  evalAfter: PositionEval;
+  color: 'w' | 'b';
+  isOpeningBookMove?: boolean;
+}): {
+  classification: MoveClassification;
+  cpLoss: number;
+  winProbLoss: number;
+  bestLan: string;
+  bestSan: string;
+  pvSan: string[];
+} {
+  const {
+    fenBefore,
+    playedLan,
+    evalBefore,
+    evalAfter,
+    color,
+    isOpeningBookMove = false,
+  } = params;
+  const moverSign = color === 'w' ? 1 : -1;
+  const beforeMover = scoreToCpEquivalent(evalBefore) * moverSign;
+  const afterMover = scoreToCpEquivalent(evalAfter) * moverSign;
+  const cpLoss = Math.max(0, Math.round(beforeMover - afterMover));
+  const wpBefore = evalToWinPercent(evalBefore, color);
+  const wpAfter = evalToWinPercent(evalAfter, color);
+  const winProbLoss = Math.max(0, wpBefore - wpAfter);
+  const bestLan = evalBefore.bestMove || playedLan;
+  const bestSan = uciToSan(fenBefore, bestLan);
+  const pvSan = pvToSanLine(fenBefore, evalBefore.pvUci, 5);
+  const classification = classifyMove(
+    fenBefore,
+    playedLan,
+    bestLan,
+    cpLoss,
+    winProbLoss,
+    evalBefore,
+    evalAfter,
+    color,
+    isOpeningBookMove
+  );
+  return {
+    classification,
+    cpLoss,
+    winProbLoss,
+    bestLan,
+    bestSan,
+    pvSan,
+  };
+}
+
 function computeSideSummary(analyses: MoveAnalysis[]): SideAccuracySummary {
   const counts = {
     book: 0,

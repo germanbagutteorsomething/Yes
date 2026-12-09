@@ -10,6 +10,7 @@ import {
   Cpu,
   Flame,
   Globe,
+  GraduationCap,
   Lock,
   Palette,
   Play,
@@ -21,12 +22,14 @@ import type { BannedUserRecord } from '../types/admin';
 import { ARCADE_UNLOCKABLES, type StoredArcadeState } from '../types/arcade';
 import {
   BOT_PROFILES,
+  COACH_PROFILES,
   GAME_VARIANTS,
   STOCKFISH_LEVELS,
   TIME_CONTROLS,
   type BoardTheme,
   type BotId,
   type BotTier,
+  type CoachId,
   type CrazyhouseSetupMode,
   type GameMode,
   type GameVariant,
@@ -42,7 +45,7 @@ import { isItemUnlocked } from '../utils/arcadeProgress';
 import { getChessRankTitle } from '../utils/elo';
 import { OnlineChessPanel } from './OnlineChessPanel';
 
-export type SetupOpponentChoice = 'stockfish' | 'bot' | 'two-player' | 'online';
+export type SetupOpponentChoice = 'coach' | 'stockfish' | 'bot' | 'two-player' | 'online';
 
 const BOARD_SWATCHES: { id: BoardTheme; label: string; light: string; dark: string }[] = [
   { id: 'tournament', label: 'Green', light: '#EEEED2', dark: '#769656' },
@@ -69,6 +72,8 @@ interface ChessStartScreenProps {
   opponentKind: OpponentKind;
   stockfishLevel: StockfishLevelNumber;
   selectedBotId: BotId;
+  selectedCoachId: CoachId;
+  coachWarnOnBlunder: boolean;
   variant: GameVariant;
   crazyhouseSetup: CrazyhouseSetupMode;
   sideChoice: SideChoice;
@@ -83,6 +88,8 @@ interface ChessStartScreenProps {
   onSelectOpponentMode: (choice: SetupOpponentChoice) => void;
   onSelectStockfishLevel: (lvl: StockfishLevelNumber) => void;
   onSelectBotId: (botId: BotId) => void;
+  onSelectCoachId: (coachId: CoachId) => void;
+  onToggleCoachWarnOnBlunder: () => void;
   onSelectVariant: (variant: GameVariant) => void;
   onSelectCrazyhouseSetup: (setup: CrazyhouseSetupMode) => void;
   onSelectSide: (side: SideChoice) => void;
@@ -136,6 +143,8 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
   opponentKind,
   stockfishLevel,
   selectedBotId,
+  selectedCoachId,
+  coachWarnOnBlunder,
   variant,
   crazyhouseSetup,
   sideChoice,
@@ -148,6 +157,8 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
   onSelectOpponentMode,
   onSelectStockfishLevel,
   onSelectBotId,
+  onSelectCoachId,
+  onToggleCoachWarnOnBlunder,
   onSelectVariant,
   onSelectCrazyhouseSetup,
   onSelectSide,
@@ -196,14 +207,18 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
       ? 'online'
       : gameMode === 'two-player'
         ? 'two-player'
-        : opponentKind === 'bot'
-          ? 'bot'
-          : 'stockfish';
+        : opponentKind === 'coach'
+          ? 'coach'
+          : opponentKind === 'bot'
+            ? 'bot'
+            : 'stockfish';
 
   const selectedLevel =
     STOCKFISH_LEVELS.find((l) => l.level === stockfishLevel) ?? STOCKFISH_LEVELS[3];
   const selectedBot =
     BOT_PROFILES.find((b) => b.id === selectedBotId) ?? BOT_PROFILES[2];
+  const selectedCoach =
+    COACH_PROFILES.find((c) => c.id === selectedCoachId) ?? COACH_PROFILES[1];
   const selectedTc =
     TIME_CONTROLS.find((t) => t.id === timeControlId) ?? TIME_CONTROLS[4];
 
@@ -218,13 +233,15 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
   };
 
   const opponentSummary =
-    activeChoice === 'stockfish'
-      ? `Stockfish · ${selectedLevel.name} (${selectedLevel.eloLabel})`
-      : activeChoice === 'bot'
-        ? `${selectedBot.name} (${selectedBot.eloLabel})`
-        : activeChoice === 'two-player'
-          ? 'Pass & Play (Local)'
-          : 'Online Match';
+    activeChoice === 'coach'
+      ? `${selectedCoach.name} · ${selectedCoach.eloLabel}`
+      : activeChoice === 'stockfish'
+        ? `Stockfish · ${selectedLevel.name} (${selectedLevel.eloLabel})`
+        : activeChoice === 'bot'
+          ? `${selectedBot.name} (${selectedBot.eloLabel})`
+          : activeChoice === 'two-player'
+            ? 'Pass & Play (Local)'
+            : 'Online Match';
 
   return (
     <div className="mx-auto max-w-[1080px] space-y-6">
@@ -277,10 +294,16 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
             </span>
           </div>
 
-          {/* 4-Way Opponent Mode Selector */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {/* 5-Way Opponent Mode Selector */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {(
               [
+                {
+                  id: 'coach',
+                  label: 'Live Coach',
+                  sub: 'Moves & Tips',
+                  icon: <GraduationCap className="w-4 h-4" aria-hidden="true" />,
+                },
                 {
                   id: 'stockfish',
                   label: 'Stockfish AI',
@@ -345,6 +368,75 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
           </div>
 
           {/* Contextual Opponent Details */}
+          {activeChoice === 'coach' && (
+            <div className="space-y-3 pt-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-stone-700 dark:text-stone-300">
+                  Pick Your Sparring Coach
+                </span>
+                <span className="font-mono text-emerald-700 dark:text-emerald-400">
+                  Unrated · Live Commentary
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {COACH_PROFILES.map((c) => {
+                  const active = selectedCoachId === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => onSelectCoachId(c.id)}
+                      className={`flex flex-col items-start rounded-xl border px-3.5 py-3 text-left transition-colors ${
+                        active
+                          ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/80 dark:bg-emerald-950/50 text-emerald-950 dark:text-emerald-100'
+                          : 'border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/40 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                      }`}
+                    >
+                      <div className="flex w-full items-center justify-between gap-2">
+                        <span className="text-xs font-bold">{c.name}</span>
+                        <span className="font-mono text-[11px] opacity-80 tabular-nums">
+                          {c.eloLabel}
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                        {c.title}
+                      </span>
+                      <span className="text-[11px] opacity-75 mt-1 leading-snug">
+                        {c.tagline}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/40 px-4 py-3">
+                <div>
+                  <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                    Blunder Guard (Interactive Pause)
+                  </div>
+                  <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                    Coach pauses before replying when you blunder so you can rewind and retry
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={coachWarnOnBlunder}
+                  onClick={onToggleCoachWarnOnBlunder}
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                    coachWarnOnBlunder ? 'bg-emerald-700' : 'bg-stone-300 dark:bg-stone-600'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                      coachWarnOnBlunder ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            </div>
+          )}
           {activeChoice === 'stockfish' && (
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between text-xs">
