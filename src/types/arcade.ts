@@ -1,6 +1,6 @@
 import type { BoardTheme } from './chess';
 
-export type ArcadeGameId = 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl';
+export type ArcadeGameId = 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker';
 
 export type DailyChallengeMetric =
   | 'puzzlesSolved'
@@ -14,7 +14,9 @@ export type DailyChallengeMetric =
   | 'driftRaces'
   | 'driftBestScore'
   | 'brawlWins'
-  | 'brawlKos';
+  | 'brawlKos'
+  | 'strikerGoals'
+  | 'strikerWins';
 
 export interface DailyChallengeDefinition {
   id: string;
@@ -58,6 +60,8 @@ export interface DailyProgressCounters {
   driftBestScore: number;
   brawlWins: number;
   brawlKos: number;
+  strikerGoals: number;
+  strikerWins: number;
 }
 
 export interface StoredArcadeState {

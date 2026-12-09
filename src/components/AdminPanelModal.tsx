@@ -144,6 +144,7 @@ const AREA_LABELS: Record<AdminActiveArea, string> = {
   pool: 'Pool 2.0',
   heist: 'Metro Heist',
   brawl: 'Skybound Brawl',
+  striker: 'Striker 3D',
 };
 
 const QUEST_METRICS_BY_GAME: Record<
@@ -173,6 +174,10 @@ const QUEST_METRICS_BY_GAME: Record<
   brawl: [
     { id: 'brawlWins', label: 'Skybound Brawl Wins' },
     { id: 'brawlKos', label: 'Skybound Brawl KOs' },
+  ],
+  striker: [
+    { id: 'strikerGoals', label: 'Striker 3D Goals Scored' },
+    { id: 'strikerWins', label: 'Striker 3D Penalty Duel Wins' },
   ],
 };
 
@@ -1678,7 +1683,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-3 sm:grid-cols-7 gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
+                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
                     {(
                       [
                         { id: 'default', label: 'Default' },
@@ -1688,6 +1693,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         { id: 'pool', label: 'Pool 2.0' },
                         { id: 'heist', label: 'Heist' },
                         { id: 'brawl', label: 'Brawl' },
+                        { id: 'striker', label: 'Striker' },
                       ] as { id: AdminFeaturedGame; label: string }[]
                     ).map((opt) => (
                       <button
@@ -1991,6 +1997,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <option value="pool">Pool 2.0 Only</option>
                       <option value="heist">Metro Heist Only</option>
                       <option value="brawl">Skybound Brawl Only</option>
+                      <option value="striker">Striker Shootout 3D Only</option>
                     </select>
                     <input
                       type="text"
@@ -2281,6 +2288,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             { id: 'pool', label: 'Pool' },
                             { id: 'heist', label: 'Heist' },
                             { id: 'brawl', label: 'Brawl' },
+                            { id: 'striker', label: 'Striker' },
                           ] as { id: 'all' | AdminActiveArea; label: string }[]
                         ).map((f) => (
                           <button

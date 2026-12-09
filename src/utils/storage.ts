@@ -35,6 +35,13 @@ import type {
   BrawlTouchConfig,
   StoredBrawlProgress,
 } from '../types/brawl';
+import type {
+  StrikerBallId,
+  StrikerDifficulty,
+  StrikerMode,
+  StrikerStadiumTheme,
+  StoredStrikerProgress,
+} from '../types/striker';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -805,6 +812,96 @@ export function recordBrawlMatchResult(params: {
     },
   };
   safeWriteJson(BRAWL_PROGRESS_KEY, next);
+  return next;
+}
+
+const STRIKER_PROGRESS_KEY = 'squareeight_striker_v1';
+
+export function loadStrikerProgress(): StoredStrikerProgress {
+  const raw = safeReadJson<Partial<StoredStrikerProgress>>(STRIKER_PROGRESS_KEY, {});
+  return {
+    selectedMode:
+      raw.selectedMode === 'freekick' ||
+      raw.selectedMode === 'blitz' ||
+      raw.selectedMode === 'pass-and-play'
+        ? raw.selectedMode
+        : 'duel',
+    selectedDifficulty:
+      raw.selectedDifficulty === 'amateur' ||
+      raw.selectedDifficulty === 'pro' ||
+      raw.selectedDifficulty === 'world-class'
+        ? raw.selectedDifficulty
+        : 'club',
+    selectedTheme:
+      raw.selectedTheme === 'golden-hour' || raw.selectedTheme === 'daylight-cup'
+        ? raw.selectedTheme
+        : 'night-floodlights',
+    selectedBallId:
+      raw.selectedBallId === 'hyper-emerald' ||
+      raw.selectedBallId === 'solar-pro' ||
+      raw.selectedBallId === 'obsidian-gold'
+        ? raw.selectedBallId
+        : 'classic-telstar',
+    matchesPlayed: typeof raw.matchesPlayed === 'number' ? raw.matchesPlayed : 0,
+    duelWins: typeof raw.duelWins === 'number' ? raw.duelWins : 0,
+    goalsScored: typeof raw.goalsScored === 'number' ? raw.goalsScored : 0,
+    topBinsScored: typeof raw.topBinsScored === 'number' ? raw.topBinsScored : 0,
+    savesMade: typeof raw.savesMade === 'number' ? raw.savesMade : 0,
+    bestFreeKickScore: typeof raw.bestFreeKickScore === 'number' ? raw.bestFreeKickScore : 0,
+    bestBlitzGoals: typeof raw.bestBlitzGoals === 'number' ? raw.bestBlitzGoals : 0,
+    bestShotSpeedKmh: typeof raw.bestShotSpeedKmh === 'number' ? raw.bestShotSpeedKmh : 0,
+    bestStreak: typeof raw.bestStreak === 'number' ? raw.bestStreak : 0,
+  };
+}
+
+export function saveStrikerSelection(updates: {
+  selectedMode?: StrikerMode;
+  selectedDifficulty?: StrikerDifficulty;
+  selectedTheme?: StrikerStadiumTheme;
+  selectedBallId?: StrikerBallId;
+}): StoredStrikerProgress {
+  const cur = loadStrikerProgress();
+  const next: StoredStrikerProgress = {
+    ...cur,
+    selectedMode: updates.selectedMode ?? cur.selectedMode,
+    selectedDifficulty: updates.selectedDifficulty ?? cur.selectedDifficulty,
+    selectedTheme: updates.selectedTheme ?? cur.selectedTheme,
+    selectedBallId: updates.selectedBallId ?? cur.selectedBallId,
+  };
+  safeWriteJson(STRIKER_PROGRESS_KEY, next);
+  return next;
+}
+
+export function recordStrikerMatchResult(params: {
+  mode: StrikerMode;
+  wonDuel: boolean;
+  goalsScored: number;
+  topBinsCount: number;
+  savesMade: number;
+  freeKickPoints: number;
+  bestShotSpeedKmh: number;
+  bestStreak: number;
+}): StoredStrikerProgress {
+  const cur = loadStrikerProgress();
+  const next: StoredStrikerProgress = {
+    ...cur,
+    matchesPlayed: cur.matchesPlayed + 1,
+    duelWins: cur.duelWins + (params.wonDuel ? 1 : 0),
+    goalsScored: cur.goalsScored + params.goalsScored,
+    topBinsScored: cur.topBinsScored + params.topBinsCount,
+    savesMade: cur.savesMade + params.savesMade,
+    bestFreeKickScore:
+      params.mode === 'freekick'
+        ? Math.max(cur.bestFreeKickScore, params.freeKickPoints)
+        : cur.bestFreeKickScore,
+    bestBlitzGoals:
+      params.mode === 'blitz'
+        ? Math.max(cur.bestBlitzGoals, params.goalsScored)
+        : cur.bestBlitzGoals,
+    bestShotSpeedKmh: Math.max(cur.bestShotSpeedKmh, params.bestShotSpeedKmh),
+    bestStreak: Math.max(cur.bestStreak, params.bestStreak),
+  };
+  safeWriteJson(STRIKER_PROGRESS_KEY, next);
   return next;
 }
 

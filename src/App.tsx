@@ -37,6 +37,7 @@ import {
   Sliders,
   Sun,
   Swords,
+  Target,
   Undo2,
   Volume2,
   VolumeX,
@@ -69,6 +70,7 @@ import { PoolGameWorkspace } from './components/PoolGameWorkspace';
 import { PuzzlesWorkspace } from './components/PuzzlesWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { SkiGameWorkspace } from './components/SkiGameWorkspace';
+import { StrikerGameWorkspace } from './components/StrikerGameWorkspace';
 import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
 import { detectOpening } from './data/openings';
 import { useFullscreen } from './hooks/useFullscreen';
@@ -367,7 +369,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
   const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
@@ -4199,6 +4201,15 @@ export default function App() {
     setActiveGame('brawl');
   }, []);
 
+  const handleSelectStriker = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('striker');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -4208,7 +4219,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -4254,6 +4265,12 @@ export default function App() {
       label: 'Brawl',
       icon: <Zap className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectBrawl,
+    },
+    {
+      id: 'striker',
+      label: 'Striker 3D',
+      icon: <Target className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectStriker,
     },
   ];
 
@@ -4552,7 +4569,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -4728,7 +4745,7 @@ export default function App() {
       ) : (
       <main
         className={`mx-auto w-full max-w-[1200px] flex-1 ${
-          activeGame === 'ski' || activeGame === 'heist' || activeGame === 'drift'
+          activeGame === 'ski' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'striker'
             ? 'px-2 py-2 sm:px-6 sm:py-6'
             : 'px-4 py-6 sm:px-6 sm:py-8'
         }`}
@@ -4768,6 +4785,7 @@ export default function App() {
             onSelectHeist={handleSelectHeist}
             onSelectDrift={handleSelectDrift}
             onSelectBrawl={handleSelectBrawl}
+            onSelectStriker={handleSelectStriker}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
@@ -4862,6 +4880,15 @@ export default function App() {
         {activeGame === 'brawl' && (
           <BrawlGameWorkspace
             soundEnabled={soundEnabled}
+            onBackToHub={handleSelectHub}
+            onStatsChange={refreshArchiveData}
+          />
+        )}
+
+        {activeGame === 'striker' && (
+          <StrikerGameWorkspace
+            soundEnabled={soundEnabled}
+            onToggleSound={() => setSoundEnabled((s) => !s)}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
           />

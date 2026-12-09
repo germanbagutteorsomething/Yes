@@ -17,6 +17,7 @@ import {
   Sparkles,
   Sun,
   Swords,
+  Target,
   Unlock,
   Volume2,
   VolumeX,
@@ -59,6 +60,7 @@ import {
   loadPuzzleState,
   loadSavedMatches,
   loadSkiProgress,
+  loadStrikerProgress,
 } from '../utils/storage';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -85,6 +87,7 @@ interface GamesHubProps {
   onSelectHeist: () => void;
   onSelectDrift: () => void;
   onSelectBrawl: () => void;
+  onSelectStriker: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   soundEnabled: boolean;
@@ -103,7 +106,7 @@ interface GamesHubProps {
   onOpenReport?: () => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -112,6 +115,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectHeist,
   onSelectDrift,
   onSelectBrawl,
+  onSelectStriker,
   darkMode,
   onToggleDarkMode,
   soundEnabled,
@@ -130,7 +134,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onOpenReport,
 }) => {
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
-    featuredSpotlight !== 'default' ? featuredSpotlight : 'drift'
+    featuredSpotlight !== 'default' ? featuredSpotlight : 'striker'
   );
   const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
     drift: false,
@@ -139,6 +143,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     pool: false,
     heist: false,
     brawl: false,
+    striker: true,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
@@ -187,6 +192,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const heist = loadHeistProgress();
     const drift = loadDriftProgress();
     const brawl = loadBrawlProgress();
+    const striker = loadStrikerProgress();
     const chessElo = loadChessElo();
 
     let bestDriftScore = 0;
@@ -224,6 +230,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       bestDriftScore,
       totalDriftRuns,
       brawl,
+      striker,
       chessElo,
     };
   }, []);
@@ -329,6 +336,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <Zap className="w-12 h-12 text-amber-300 opacity-75" aria-hidden="true" />,
       onLaunch: onSelectBrawl,
     },
+    striker: {
+      id: 'striker',
+      shortLabel: 'Striker 3D',
+      title: 'Striker Shootout 3D',
+      kicker: '3D Flick-to-Curve Soccer · Penalty Duel · Free-Kick Wall',
+      hook: 'Bend unstoppable curlers past diving keepers, nail top-bins rings around defender walls, or play local 2P Keeper vs Striker.',
+      ctaLabel: 'Play Striker 3D',
+      cover: '',
+      alt: 'Floodlit 3D soccer stadium penalty box with curved shot into top corner',
+      fallbackGradient: 'from-emerald-950 via-teal-950 to-stone-950',
+      icon: <Target className="w-12 h-12 text-emerald-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectStriker,
+    },
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
@@ -390,7 +410,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">v1.0</span></span>
               <span aria-hidden="true">·</span>
-              <span>6 Games</span>
+              <span>7 Games</span>
               <span aria-hidden="true">·</span>
               <span>Offline &amp; Online Ready</span>
             </div>
@@ -466,14 +486,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   Play something memorable tonight.
                 </h1>
                 <p className="text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
-                  Six handcrafted browser games built for quick matches or deep streaks—brawl sky arenas vs smart bots, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
+                  Seven handcrafted browser games built for quick matches or deep streaks—bend 3D free kicks, brawl sky arenas, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
                 </p>
               </div>
 
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -521,7 +541,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     href="#arcade-games"
                     className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Browse all 6 games</span>
+                    <span>Browse all 7 games</span>
                   </a>
                 </div>
               </div>
@@ -655,7 +675,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-              All Six Worlds
+              All Seven Worlds
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
               Jump straight into a match, practice solo lines, or battle calibrated AI bots.
@@ -1117,6 +1137,84 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 7: Striker Shootout 3D */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 md:col-span-2">
+            <div className="grid grid-cols-1 md:grid-cols-12 h-full">
+              <div className="md:col-span-5 relative aspect-video md:aspect-auto w-full bg-gradient-to-br from-emerald-950 via-teal-950 to-stone-950 overflow-hidden flex items-center justify-center">
+                <svg
+                  viewBox="0 0 400 225"
+                  className="w-full h-full object-cover"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="pitchG" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#064e3b" />
+                      <stop offset="100%" stopColor="#022c22" />
+                    </linearGradient>
+                  </defs>
+                  <rect width="400" height="225" fill="url(#pitchG)" />
+                  <path d="M90 115 L90 48 L310 48 L310 115" fill="none" stroke="#f8fafc" strokeWidth="5" strokeLinecap="round" />
+                  <path d="M95 52 L305 52 L292 108 L108 108 Z" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" />
+                  <line x1="20" y1="115" x2="380" y2="115" stroke="rgba(255,255,255,0.45)" strokeWidth="2" />
+                  <path d="M120 115 L100 175 L300 175 L280 115" fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth="2" />
+                  <circle cx="288" cy="64" r="14" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" strokeWidth="2.5" />
+                  <path d="M200 194 Q 290 142 288 64" fill="none" stroke="#34d399" strokeWidth="3.5" strokeDasharray="6 6" />
+                  <circle cx="200" cy="194" r="11" fill="#f8fafc" stroke="#18181b" strokeWidth="2.5" />
+                </svg>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/50 to-transparent"
+                />
+              </div>
+
+              <div className="md:col-span-7 flex flex-col justify-between p-6 space-y-5">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                    <span>3D Flick-to-Curve Soccer</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Penalty Duel &amp; Free Kicks</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Pass &amp; Play 2P</span>
+                  </div>
+                  <h3 className="font-display text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                    Striker Shootout 3D
+                  </h3>
+                  <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                    Swipe to whip real Magnus-effect curlers around defender walls into top-bins target rings, dive in goal during 5-round shootouts, or challenge a friend in Pass &amp; Play.
+                  </p>
+                </div>
+
+                <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                    <span>
+                      Duel Wins{' '}
+                      <strong className="text-stone-900 dark:text-stone-100">
+                        {summary.striker.duelWins}
+                      </strong>
+                    </span>
+                    <span>{summary.striker.goalsScored} career goals · {summary.striker.topBinsScored} top bins</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isGameOffline('striker') && !isAdminUser}
+                    onClick={onSelectStriker}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                  >
+                    <span>
+                      {isGameOffline('striker')
+                        ? isAdminUser
+                          ? 'Play Striker 3D (Admin Preview)'
+                          : 'Temporarily Offline'
+                        : 'Play Striker 3D'}
+                    </span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
           </article>
