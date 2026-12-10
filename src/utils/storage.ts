@@ -48,6 +48,7 @@ import type {
   RefereeMode,
   StoredRefereeProgress,
 } from '../types/referee';
+import type { SketchProgressStats } from '../types/sketch';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -975,4 +976,37 @@ export function recordRefereeMatchResult(summary: RefereeMatchSummary): StoredRe
   return next;
 }
 
+const SKETCH_PROGRESS_KEY = 'squareeight_sketch_v1';
 
+export function loadSketchProgress(): SketchProgressStats {
+  const raw = safeReadJson<Partial<SketchProgressStats>>(SKETCH_PROGRESS_KEY, {});
+  return {
+    gamesPlayed: typeof raw.gamesPlayed === 'number' ? raw.gamesPlayed : 0,
+    wins: typeof raw.wins === 'number' ? raw.wins : 0,
+    wordsGuessed: typeof raw.wordsGuessed === 'number' ? raw.wordsGuessed : 0,
+    wordsDrawn: typeof raw.wordsDrawn === 'number' ? raw.wordsDrawn : 0,
+    bestScore: typeof raw.bestScore === 'number' ? raw.bestScore : 0,
+    soloSketchesSaved: typeof raw.soloSketchesSaved === 'number' ? raw.soloSketchesSaved : 0,
+  };
+}
+
+export function recordSketchProgress(updates: {
+  addGamesPlayed?: number;
+  addWins?: number;
+  addWordsGuessed?: number;
+  addWordsDrawn?: number;
+  score?: number;
+  addSoloSketches?: number;
+}): SketchProgressStats {
+  const cur = loadSketchProgress();
+  const next: SketchProgressStats = {
+    gamesPlayed: cur.gamesPlayed + (updates.addGamesPlayed ?? 0),
+    wins: cur.wins + (updates.addWins ?? 0),
+    wordsGuessed: cur.wordsGuessed + (updates.addWordsGuessed ?? 0),
+    wordsDrawn: cur.wordsDrawn + (updates.addWordsDrawn ?? 0),
+    bestScore: Math.max(cur.bestScore, updates.score ?? 0),
+    soloSketchesSaved: cur.soloSketchesSaved + (updates.addSoloSketches ?? 0),
+  };
+  safeWriteJson(SKETCH_PROGRESS_KEY, next);
+  return next;
+}

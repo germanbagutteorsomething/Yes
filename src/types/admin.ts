@@ -2,7 +2,7 @@ import type { DailyChallengeMetric } from './arcade';
 
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
-export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee';
+export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch';
 
 export type AdminActiveArea = 'hub' | AdminControlledGameId;
 
@@ -205,6 +205,7 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'brawl', label: 'Skybound Brawl', subtitle: '2D Platform Fighter vs Bots' },
   { id: 'striker', label: 'Striker Shootout 3D', subtitle: '3D Flick-to-Curve Penalties & Free Kicks' },
   { id: 'referee', label: 'Pitch Official: Referee Sim', subtitle: 'Live Officiating, VAR Replay & Cards' },
+  { id: 'sketch', label: 'SketchRush Online', subtitle: 'Multiplayer Drawing & Guessing Rooms' },
 ];
 
 export const DEFAULT_UPDATE_MESSAGE =

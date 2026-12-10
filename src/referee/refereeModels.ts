@@ -34,6 +34,8 @@ export interface RefActorRig {
   rightLeg: THREE.Group;
   leftKnee: THREE.Group;
   rightKnee: THREE.Group;
+  leftAnkle: THREE.Group;
+  rightAnkle: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
   leftElbow: THREE.Group;
@@ -427,13 +429,68 @@ function createBackNumberOverlayTexture(num: number): THREE.CanvasTexture {
   c.height = 128;
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, 128, 128);
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.fillStyle = 'rgba(0,0,0,0.32)';
   ctx.font = 'bold 84px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(num), 66, 68);
   ctx.fillStyle = '#ffffff';
   ctx.fillText(String(num), 64, 65);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createHeadFaceTexture(skinHex: number, hairHex: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const base = new THREE.Color(skinHex);
+  const shade = base.clone().multiplyScalar(0.84);
+  const hairCol = new THREE.Color(hairHex);
+
+  ctx.fillStyle = `#${base.getHexString()}`;
+  ctx.fillRect(0, 0, 256, 128);
+
+  // Subtle jaw / cheekbone contour shading on SphereGeometry front (+Z is u = 0.25 => x = 64)
+  const g = ctx.createRadialGradient(64, 70, 8, 64, 70, 44);
+  g.addColorStop(0, `#${base.getHexString()}`);
+  g.addColorStop(1, `#${shade.getHexString()}`);
+  ctx.fillStyle = g;
+  ctx.fillRect(20, 32, 88, 72);
+
+  // Eyebrows
+  ctx.strokeStyle = `#${hairCol.clone().multiplyScalar(0.75).getHexString()}`;
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(46, 54);
+  ctx.quadraticCurveTo(53, 51, 58, 54);
+  ctx.moveTo(70, 54);
+  ctx.quadraticCurveTo(75, 51, 82, 54);
+  ctx.stroke();
+
+  // Eyes (sclera + iris)
+  for (const ex of [53, 75]) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.ellipse(ex, 61, 4.2, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(ex, 61, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Mouth / athletic jaw expression
+  ctx.strokeStyle = 'rgba(92, 42, 34, 0.72)';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(57, 81);
+  ctx.quadraticCurveTo(64, 83.5, 71, 81);
+  ctx.stroke();
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -553,6 +610,12 @@ export function buildSoccerActorRig(params: {
     roughness: 0.78,
     metalness: 0.03,
   });
+  const faceTex = createHeadFaceTexture(params.skinHex, params.hairHex);
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: faceTex,
+    roughness: 0.56,
+    metalness: 0.02,
+  });
   const skinMat = new THREE.MeshStandardMaterial({
     color: params.skinHex,
     roughness: 0.54,
@@ -567,9 +630,19 @@ export function buildSoccerActorRig(params: {
     roughness: 0.34,
     metalness: 0.2,
   });
+  const bootAccentMat = new THREE.MeshStandardMaterial({
+    color: params.isReferee ? 0x52525b : params.jerseyHex,
+    roughness: 0.42,
+    metalness: 0.15,
+  });
   const bootSoleMat = new THREE.MeshStandardMaterial({
     color: 0x09090b,
     roughness: 0.65,
+  });
+  const studMat = new THREE.MeshStandardMaterial({
+    color: 0xd4d4d8,
+    metalness: 0.82,
+    roughness: 0.24,
   });
   const sockMat = new THREE.MeshStandardMaterial({
     color: params.isReferee ? 0x18181b : params.jerseyHex,
@@ -584,16 +657,20 @@ export function buildSoccerActorRig(params: {
     jerseyMat,
     sleeveMat,
     shortsMat,
+    faceTex,
+    faceMat,
     skinMat,
     hairMat,
     bootMat,
+    bootAccentMat,
     bootSoleMat,
+    studMat,
     sockMat,
     tapeMat
   );
 
   // Soft grounded contact shadow disk
-  const shadowGeo = new THREE.PlaneGeometry(1.52, 1.52);
+  const shadowGeo = new THREE.PlaneGeometry(1.56, 1.56);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: params.shadowTex,
     transparent: true,
@@ -610,57 +687,116 @@ export function buildSoccerActorRig(params: {
   bodyPivot.scale.setScalar(s);
   root.add(bodyPivot);
 
-  // Articulated Athletic Legs: Hip -> Thigh -> Spherical Knee Joint -> Calf/Sock -> Ankle Tape -> Contoured Cleat
-  const thighGeo = new THREE.CylinderGeometry(0.115, 0.088, 0.38, 12);
-  const kneeCapGeo = new THREE.SphereGeometry(0.084, 10, 8);
-  const shinGeo = new THREE.CylinderGeometry(0.084, 0.06, 0.4, 12);
-  const sockTopGeo = new THREE.CylinderGeometry(0.088, 0.086, 0.055, 12);
-  const tapeGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.055, 10);
-  const bootBodyGeo = new THREE.CapsuleGeometry(0.068, 0.16, 4, 8);
-  const soleGeo = new THREE.BoxGeometry(0.125, 0.03, 0.31);
-  disposables.push(thighGeo, kneeCapGeo, shinGeo, sockTopGeo, tapeGeo, bootBodyGeo, soleGeo);
+  // Sculpted Anatomical Legs: Shorts Thigh -> Exposed Lower Quad -> Spherical Knee -> Sculpted Calf/Sock -> Ankle Pivot -> Cleat + Studs
+  const shortsLegGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.106, 0.01),
+      new THREE.Vector2(0.118, 0.13),
+      new THREE.Vector2(0.124, 0.27),
+      new THREE.Vector2(0.01, 0.27),
+    ],
+    14
+  );
+  const lowerThighGeo = new THREE.CylinderGeometry(0.088, 0.076, 0.14, 12);
+  const kneeCapGeo = new THREE.SphereGeometry(0.078, 10, 8);
+  const calfGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.05, 0.02),
+      new THREE.Vector2(0.058, 0.12),
+      new THREE.Vector2(0.086, 0.27),
+      new THREE.Vector2(0.078, 0.37),
+      new THREE.Vector2(0.068, 0.41),
+      new THREE.Vector2(0.01, 0.41),
+    ],
+    14
+  );
+  const sockTopGeo = new THREE.CylinderGeometry(0.082, 0.08, 0.05, 12);
+  const tapeGeo = new THREE.CylinderGeometry(0.058, 0.058, 0.048, 10);
+  const bootBodyGeo = new THREE.CapsuleGeometry(0.065, 0.155, 5, 10);
+  const bootCollarGeo = new THREE.CylinderGeometry(0.056, 0.064, 0.045, 10);
+  const soleGeo = new THREE.BoxGeometry(0.122, 0.024, 0.3);
+  const studGeo = new THREE.CylinderGeometry(0.01, 0.008, 0.018, 6);
+  disposables.push(
+    shortsLegGeo,
+    lowerThighGeo,
+    kneeCapGeo,
+    calfGeo,
+    sockTopGeo,
+    tapeGeo,
+    bootBodyGeo,
+    bootCollarGeo,
+    soleGeo,
+    studGeo
+  );
 
   const buildLeg = (offsetX: number) => {
     const hip = new THREE.Group();
     hip.position.set(offsetX, 0.87, 0);
 
-    const thigh = new THREE.Mesh(thighGeo, shortsMat);
-    thigh.position.y = -0.19;
-    thigh.castShadow = true;
-    hip.add(thigh);
+    const shortsSeg = new THREE.Mesh(shortsLegGeo, shortsMat);
+    shortsSeg.position.y = -0.26;
+    shortsSeg.scale.set(1.02, 1.0, 0.96);
+    shortsSeg.castShadow = true;
+    hip.add(shortsSeg);
+
+    const lowerQuad = new THREE.Mesh(lowerThighGeo, skinMat);
+    lowerQuad.position.y = -0.32;
+    lowerQuad.castShadow = true;
+    hip.add(lowerQuad);
 
     const knee = new THREE.Group();
-    knee.position.set(0, -0.38, 0);
+    knee.position.set(0, -0.385, 0);
     hip.add(knee);
 
     const kneeCap = new THREE.Mesh(kneeCapGeo, skinMat);
     knee.add(kneeCap);
 
-    const sockSeg = new THREE.Mesh(shinGeo, sockMat);
-    sockSeg.position.y = -0.22;
+    const sockSeg = new THREE.Mesh(calfGeo, sockMat);
+    sockSeg.position.y = -0.42;
     sockSeg.castShadow = true;
     knee.add(sockSeg);
 
     const sockTop = new THREE.Mesh(sockTopGeo, tapeMat);
-    sockTop.position.y = -0.05;
+    sockTop.position.y = -0.045;
     knee.add(sockTop);
 
     const tape = new THREE.Mesh(tapeGeo, tapeMat);
-    tape.position.y = -0.37;
+    tape.position.y = -0.36;
     knee.add(tape);
+
+    const ankle = new THREE.Group();
+    ankle.position.set(0, -0.415, 0);
+    knee.add(ankle);
+
+    const bootCollar = new THREE.Mesh(bootCollarGeo, bootAccentMat);
+    bootCollar.position.set(0, -0.01, 0.01);
+    ankle.add(bootCollar);
 
     const boot = new THREE.Mesh(bootBodyGeo, bootMat);
     boot.rotation.x = Math.PI / 2;
-    boot.position.set(0, -0.43, 0.07);
-    boot.scale.set(0.95, 1.0, 0.72);
+    boot.position.set(0, -0.032, 0.072);
+    boot.scale.set(0.95, 1.02, 0.72);
     boot.castShadow = true;
-    knee.add(boot);
+    ankle.add(boot);
 
     const sole = new THREE.Mesh(soleGeo, bootSoleMat);
-    sole.position.set(0, -0.475, 0.075);
-    knee.add(sole);
+    sole.position.set(0, -0.068, 0.075);
+    ankle.add(sole);
 
-    return { hip, knee };
+    for (const [sx, sz] of [
+      [-0.036, -0.03],
+      [0.036, -0.03],
+      [-0.038, 0.14],
+      [0.038, 0.14],
+    ]) {
+      const stud = new THREE.Mesh(studGeo, studMat);
+      stud.position.set(sx, -0.084, sz);
+      ankle.add(stud);
+    }
+
+    return { hip, knee, ankle };
   };
 
   const legL = buildLeg(-0.125);
@@ -669,13 +805,15 @@ export function buildSoccerActorRig(params: {
   const rightLeg = legR.hip;
   const leftKnee = legL.knee;
   const rightKnee = legR.knee;
+  const leftAnkle = legL.ankle;
+  const rightAnkle = legR.ankle;
   bodyPivot.add(leftLeg, rightLeg);
 
   // Pelvis / Shorts Waist (flattened front-to-back athletic ratio)
-  const waistGeo = new THREE.CylinderGeometry(0.205, 0.225, 0.21, 14);
+  const waistGeo = new THREE.CylinderGeometry(0.205, 0.228, 0.21, 14);
   const waist = new THREE.Mesh(waistGeo, shortsMat);
   waist.position.y = 0.94;
-  waist.scale.set(1.12, 1.0, 0.84);
+  waist.scale.set(1.14, 1.0, 0.84);
   waist.castShadow = true;
   bodyPivot.add(waist);
   disposables.push(waistGeo);
@@ -688,16 +826,16 @@ export function buildSoccerActorRig(params: {
   const torsoPts = [
     new THREE.Vector2(0.01, 0.0),
     new THREE.Vector2(0.195, 0.02),
-    new THREE.Vector2(0.205, 0.16),
-    new THREE.Vector2(0.235, 0.36),
-    new THREE.Vector2(0.255, 0.51),
+    new THREE.Vector2(0.202, 0.16),
+    new THREE.Vector2(0.238, 0.36),
+    new THREE.Vector2(0.258, 0.51),
     new THREE.Vector2(0.215, 0.61),
     new THREE.Vector2(0.105, 0.65),
     new THREE.Vector2(0.01, 0.65),
   ];
-  const torsoGeo = new THREE.LatheGeometry(torsoPts, 18);
+  const torsoGeo = new THREE.LatheGeometry(torsoPts, 20);
   const torso = new THREE.Mesh(torsoGeo, jerseyMat);
-  torso.scale.set(1.16, 1.0, 0.82);
+  torso.scale.set(1.18, 1.0, 0.82);
   torso.castShadow = true;
   torsoGroup.add(torso);
   disposables.push(torsoGeo);
@@ -706,8 +844,8 @@ export function buildSoccerActorRig(params: {
   if (params.squadNumber !== undefined) {
     const numTex = createBackNumberOverlayTexture(params.squadNumber);
     const numGeo = new THREE.CylinderGeometry(
-      0.262,
-      0.235,
+      0.264,
+      0.237,
       0.28,
       10,
       1,
@@ -724,7 +862,7 @@ export function buildSoccerActorRig(params: {
       polygonOffsetFactor: -1,
     });
     const numMesh = new THREE.Mesh(numGeo, numMat);
-    numMesh.scale.set(1.16, 1.0, 0.835);
+    numMesh.scale.set(1.18, 1.0, 0.835);
     numMesh.position.y = 0.41;
     torsoGroup.add(numMesh);
     disposables.push(numTex, numGeo, numMat);
@@ -742,29 +880,30 @@ export function buildSoccerActorRig(params: {
   torsoGroup.add(collar);
   disposables.push(collarGeo, collarMat);
 
-  // Sculpted Head, Neck, Ears, Nose & 5 Varied Hairstyles
+  // Sculpted Head with Face Features (Eyes/Brows/Mouth), Neck, Ears, Nose & 5 Varied Hairstyles
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.66, 0);
   torsoGroup.add(headGroup);
 
-  const neckGeo = new THREE.CylinderGeometry(0.068, 0.085, 0.12, 10);
+  const neckGeo = new THREE.CylinderGeometry(0.068, 0.086, 0.125, 10);
   const neck = new THREE.Mesh(neckGeo, skinMat);
   neck.position.y = 0.04;
   headGroup.add(neck);
 
-  const headGeo = new THREE.SphereGeometry(0.145, 16, 14);
-  const head = new THREE.Mesh(headGeo, skinMat);
+  const headGeo = new THREE.SphereGeometry(0.145, 18, 14);
+  const head = new THREE.Mesh(headGeo, faceMat);
   head.position.y = 0.19;
   head.scale.set(0.92, 1.12, 0.98);
   head.castShadow = true;
   headGroup.add(head);
 
-  const noseGeo = new THREE.BoxGeometry(0.032, 0.055, 0.04);
+  const noseGeo = new THREE.ConeGeometry(0.022, 0.052, 6);
   const nose = new THREE.Mesh(noseGeo, skinMat);
-  nose.position.set(0, 0.185, 0.14);
+  nose.rotation.x = Math.PI * 0.35;
+  nose.position.set(0, 0.18, 0.145);
   headGroup.add(nose);
 
-  const earGeo = new THREE.SphereGeometry(0.032, 6, 6);
+  const earGeo = new THREE.SphereGeometry(0.03, 6, 6);
   const earL = new THREE.Mesh(earGeo, skinMat);
   earL.position.set(-0.132, 0.185, 0);
   const earR = new THREE.Mesh(earGeo, skinMat);
@@ -774,27 +913,58 @@ export function buildSoccerActorRig(params: {
   const style = (params.hairStyle ?? 0) % 5;
   if (style === 4) {
     // Clean buzz cut / subtle hairline cap
-    const buzzGeo = new THREE.SphereGeometry(0.148, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.46);
+    const buzzGeo = new THREE.SphereGeometry(0.148, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.46);
     const buzz = new THREE.Mesh(buzzGeo, hairMat);
     buzz.position.set(0, 0.21, -0.01);
     buzz.scale.set(0.92, 1.1, 0.98);
     buzz.rotation.x = -0.22;
     headGroup.add(buzz);
     disposables.push(buzzGeo);
+  } else if (style === 2) {
+    // Curly volume crown with sculpted front/back silhouette
+    const crownGeo = new THREE.SphereGeometry(0.168, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56);
+    const puffGeo = new THREE.SphereGeometry(0.075, 10, 8);
+    const crown = new THREE.Mesh(crownGeo, hairMat);
+    crown.position.set(0, 0.225, -0.01);
+    crown.scale.set(0.98, 1.1, 1.04);
+    crown.rotation.x = -0.18;
+    const puffTop = new THREE.Mesh(puffGeo, hairMat);
+    puffTop.position.set(0, 0.34, 0.02);
+    puffTop.scale.set(1.25, 0.82, 1.15);
+    headGroup.add(crown, puffTop);
+    disposables.push(crownGeo, puffGeo);
+  } else if (style === 3) {
+    // Swept-back medium locks + nape flow
+    const sweepGeo = new THREE.SphereGeometry(0.156, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    const napeGeo = new THREE.CapsuleGeometry(0.062, 0.08, 4, 8);
+    const sweep = new THREE.Mesh(sweepGeo, hairMat);
+    sweep.position.set(0, 0.215, -0.015);
+    sweep.scale.set(0.95, 1.08, 1.04);
+    sweep.rotation.x = -0.26;
+    const nape = new THREE.Mesh(napeGeo, hairMat);
+    nape.position.set(0, 0.16, -0.125);
+    nape.rotation.x = 0.28;
+    headGroup.add(sweep, nape);
+    disposables.push(sweepGeo, napeGeo);
   } else {
     const hairGeo =
       style === 1
-        ? new THREE.CapsuleGeometry(0.065, 0.16, 4, 8)
-        : style === 2
-        ? new THREE.SphereGeometry(0.172, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58)
+        ? new THREE.CapsuleGeometry(0.062, 0.14, 4, 8)
         : new THREE.SphereGeometry(0.155, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54);
     const hair = new THREE.Mesh(hairGeo, hairMat);
     if (style === 1) {
-      hair.position.set(0, 0.34, -0.015);
+      hair.position.set(0, 0.335, -0.015);
       hair.rotation.x = Math.PI / 2;
+      const baseGeo = new THREE.SphereGeometry(0.148, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45);
+      const baseCap = new THREE.Mesh(baseGeo, hairMat);
+      baseCap.position.set(0, 0.21, -0.01);
+      baseCap.scale.set(0.92, 1.08, 0.98);
+      baseCap.rotation.x = -0.2;
+      headGroup.add(baseCap);
+      disposables.push(baseGeo);
     } else {
-      hair.position.set(0, 0.215, -0.012);
-      hair.scale.set(0.94, 1.08, 1.0);
+      hair.position.set(0, 0.218, -0.012);
+      hair.scale.set(0.94, 1.09, 1.02);
       hair.rotation.x = -0.22;
     }
     headGroup.add(hair);
@@ -802,19 +972,48 @@ export function buildSoccerActorRig(params: {
   }
   disposables.push(neckGeo, headGeo, noseGeo, earGeo);
 
-  // Articulated Arms with Spherical Shoulder & Elbow Joints (Zero Gaps)
-  const shoulderCapGeo = new THREE.SphereGeometry(0.088, 10, 8);
-  const sleeveGeo = new THREE.CylinderGeometry(0.076, 0.064, 0.24, 10);
-  const elbowCapGeo = new THREE.SphereGeometry(0.058, 8, 8);
-  const foreArmGeo = new THREE.CylinderGeometry(0.056, 0.044, 0.26, 10);
-  const handGeo = new THREE.SphereGeometry(0.055, 10, 8);
+  // Sculpted Arms: Deltoid Cap -> Lathe Bicep Sleeve -> Elbow Sphere -> Tapered Forearm -> Anatomical Palm + Thumb + Fingers
+  const shoulderCapGeo = new THREE.SphereGeometry(0.09, 10, 8);
+  const sleeveGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.062, 0.01),
+      new THREE.Vector2(0.074, 0.14),
+      new THREE.Vector2(0.078, 0.24),
+      new THREE.Vector2(0.01, 0.24),
+    ],
+    12
+  );
+  const elbowCapGeo = new THREE.SphereGeometry(0.056, 8, 8);
+  const foreArmGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.04, 0.01),
+      new THREE.Vector2(0.046, 0.1),
+      new THREE.Vector2(0.058, 0.22),
+      new THREE.Vector2(0.054, 0.26),
+      new THREE.Vector2(0.01, 0.26),
+    ],
+    12
+  );
+  const palmGeo = new THREE.CapsuleGeometry(0.036, 0.05, 4, 8);
+  const fingersGeo = new THREE.CapsuleGeometry(0.028, 0.048, 4, 8);
+  const thumbGeo = new THREE.CapsuleGeometry(0.014, 0.034, 4, 6);
   const handMat = params.isKeeper
     ? new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.42 })
     : skinMat;
   if (params.isKeeper) disposables.push(handMat);
-  disposables.push(shoulderCapGeo, sleeveGeo, elbowCapGeo, foreArmGeo, handGeo);
+  disposables.push(
+    shoulderCapGeo,
+    sleeveGeo,
+    elbowCapGeo,
+    foreArmGeo,
+    palmGeo,
+    fingersGeo,
+    thumbGeo
+  );
 
-  const buildArm = (offsetX: number, addCaptainBand: boolean) => {
+  const buildArm = (offsetX: number, sideSign: -1 | 1, addCaptainBand: boolean) => {
     const sh = new THREE.Group();
     sh.position.set(offsetX, 0.56, 0);
 
@@ -822,12 +1021,12 @@ export function buildSoccerActorRig(params: {
     sh.add(shCap);
 
     const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
-    sleeve.position.y = -0.12;
+    sleeve.position.y = -0.24;
     sleeve.castShadow = true;
     sh.add(sleeve);
 
     if (addCaptainBand) {
-      const bandGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.06, 10);
+      const bandGeo = new THREE.CylinderGeometry(0.074, 0.074, 0.058, 10);
       const bandMat = new THREE.MeshStandardMaterial({
         color: 0xfacc15,
         emissive: 0xf59e0b,
@@ -848,20 +1047,29 @@ export function buildSoccerActorRig(params: {
     elbow.add(eCap);
 
     const fore = new THREE.Mesh(foreArmGeo, skinMat);
-    fore.position.y = -0.13;
+    fore.position.y = -0.26;
     fore.castShadow = true;
     elbow.add(fore);
 
-    const hand = new THREE.Mesh(handGeo, handMat);
-    hand.position.y = -0.28;
-    hand.scale.set(0.85, 1.15, 1.0);
+    const hand = new THREE.Group();
+    hand.position.set(0, -0.285, 0.005);
+    const palm = new THREE.Mesh(palmGeo, handMat);
+    palm.scale.set(0.65, 1.0, 1.15);
+    const fingers = new THREE.Mesh(fingersGeo, handMat);
+    fingers.position.set(0, -0.048, 0.01);
+    fingers.rotation.x = 0.22;
+    fingers.scale.set(0.58, 1.0, 1.12);
+    const thumb = new THREE.Mesh(thumbGeo, handMat);
+    thumb.position.set(-sideSign * 0.02, -0.015, 0.036);
+    thumb.rotation.x = -0.45;
+    hand.add(palm, fingers, thumb);
     elbow.add(hand);
 
     return { sh, elbow };
   };
 
-  const armL = buildArm(-0.29, Boolean(params.isCaptain));
-  const armR = buildArm(0.29, false);
+  const armL = buildArm(-0.295, -1, Boolean(params.isCaptain));
+  const armR = buildArm(0.295, 1, false);
   const leftArm = armL.sh;
   const rightArm = armR.sh;
   const leftElbow = armL.elbow;
@@ -972,6 +1180,8 @@ export function buildSoccerActorRig(params: {
     rightLeg,
     leftKnee,
     rightKnee,
+    leftAnkle,
+    rightAnkle,
     leftArm,
     rightArm,
     leftElbow,

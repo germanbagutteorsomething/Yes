@@ -586,7 +586,7 @@
         },
         "featuredGame": {
           "type": "string",
-          "enum": ["default", "chess", "drift", "ski", "pool", "heist", "brawl"]
+          "enum": ["default", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
         },
         "forceTheme": {
           "type": "string",
@@ -623,7 +623,7 @@
         },
         "bonusQuestGame": {
           "type": "string",
-          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl"]
+          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
         },
         "bonusQuestMetric": {
           "type": "string",
@@ -639,7 +639,13 @@
             "driftRaces",
             "driftBestScore",
             "brawlWins",
-            "brawlKos"
+            "brawlKos",
+            "strikerGoals",
+            "strikerWins",
+            "refereeMatches",
+            "refereeAccurateCalls",
+            "sketchGuesses",
+            "sketchWins"
           ]
         },
         "bonusQuestTarget": {
@@ -726,7 +732,7 @@
         },
         "activeGame": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
         },
         "host": {
           "type": "string",
@@ -801,7 +807,7 @@
         },
         "targetGame": {
           "type": "string",
-          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist", "brawl"]
+          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
         },
         "title": {
           "type": "string",
@@ -871,7 +877,7 @@
         },
         "gameArea": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
         },
         "subject": {
           "type": "string",
@@ -1220,6 +1226,117 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SketchRoom": {
+      "title": "SketchRoom",
+      "description": "Real-time online multiplayer drawing and guessing party room (Skribbl-style).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["open", "active", "finished", "aborted"] },
+        "visibility": { "type": "string", "enum": ["public", "link"] },
+        "hostUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "hostName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "wordPack": { "type": "string", "enum": ["mixed", "classic", "animals", "food", "sports", "objects"] },
+        "maxPlayers": { "type": "integer" },
+        "totalRounds": { "type": "integer" },
+        "drawTimeSec": { "type": "integer" },
+        "playerCount": { "type": "integer" },
+        "playerUids": { "type": "array" },
+        "turnOrder": { "type": "array" },
+        "turnIndex": { "type": "integer" },
+        "turnSeq": { "type": "integer" },
+        "currentRound": { "type": "integer" },
+        "phase": { "type": "string", "enum": ["lobby", "choosing", "drawing", "round-end", "game-over"] },
+        "drawerUid": { "type": "string", "maxLength": 128 },
+        "drawerName": { "type": "string", "maxLength": 40 },
+        "wordHash": { "type": "string", "maxLength": 128 },
+        "wordLength": { "type": "integer" },
+        "wordHint": { "type": "string", "maxLength": 80 },
+        "wordReveal": { "type": "string", "maxLength": 40 },
+        "guessedUids": { "type": "array" },
+        "clearSeq": { "type": "integer" },
+        "turnEndsAtMs": { "type": "integer" },
+        "winnerUid": { "type": "string", "maxLength": 128 },
+        "winnerName": { "type": "string", "maxLength": 40 },
+        "lastStatusText": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "status", "visibility", "hostUid", "hostName", "wordPack", "maxPlayers", "totalRounds",
+        "drawTimeSec", "playerCount", "playerUids", "turnOrder", "turnIndex", "turnSeq", "currentRound",
+        "phase", "drawerUid", "drawerName", "wordHash", "wordLength", "wordHint", "wordReveal",
+        "guessedUids", "clearSeq", "turnEndsAtMs", "winnerUid", "winnerName", "lastStatusText",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SketchPlayer": {
+      "title": "SketchPlayer",
+      "description": "Participant state and live score inside a SketchRush Online room.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nickname": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "avatarColor": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "score": { "type": "integer" },
+        "roundDelta": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "guessedTurnSeq": { "type": "integer" },
+        "joinedAtMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "roomId", "nickname", "avatarColor", "score", "roundDelta", "streak", "guessedTurnSeq", "joinedAtMs", "updatedAt"]
+    },
+    "SketchStroke": {
+      "title": "SketchStroke",
+      "description": "Committed vector brush/shape/fill stroke drawn by the active drawer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 48, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "turnSeq": { "type": "integer" },
+        "seq": { "type": "integer" },
+        "tool": { "type": "string", "enum": ["pen", "eraser", "fill", "line", "rect", "circle"] },
+        "color": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "size": { "type": "integer" },
+        "data": { "type": "string", "minLength": 1, "maxLength": 4096 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "authorUid", "turnSeq", "seq", "tool", "color", "size", "data", "createdAt"]
+    },
+    "SketchMessage": {
+      "title": "SketchMessage",
+      "description": "Live chat and sanitized guess feed message inside a SketchRush Online room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 4, "maxLength": 48, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "kind": { "type": "string", "enum": ["chat", "correct", "system"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "turnSeq": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "senderUid", "senderName", "kind", "text", "turnSeq", "createdAt"]
+    },
+    "SketchDrawerSecret": {
+      "title": "SketchDrawerSecret",
+      "description": "Private drawer-only word choices and selected secret word document.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["current"] },
+        "roomId": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "drawerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "turnSeq": { "type": "integer" },
+        "wordChoices": { "type": "array" },
+        "chosenWord": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "drawerUid", "turnSeq", "wordChoices", "chosenWord", "updatedAt"]
     }
   },
   "firestore": {
@@ -1312,6 +1429,36 @@
         "$ref": "#/entities/DriftRoom"
       },
       "description": "Online multiplayer 1v1 racing rooms with WebRTC P2P signaling and live telemetry synchronization."
+    },
+    "/sketchRooms/{roomId}": {
+      "schema": {
+        "$ref": "#/entities/SketchRoom"
+      },
+      "description": "Online multiplayer Skribbl-style drawing and guessing rooms."
+    },
+    "/sketchRooms/{roomId}/players/{playerId}": {
+      "schema": {
+        "$ref": "#/entities/SketchPlayer"
+      },
+      "description": "Participant scores and guess state per player in a SketchRush room."
+    },
+    "/sketchRooms/{roomId}/strokes/{strokeId}": {
+      "schema": {
+        "$ref": "#/entities/SketchStroke"
+      },
+      "description": "Committed vector strokes and flood fills drawn during a SketchRush turn."
+    },
+    "/sketchRooms/{roomId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/SketchMessage"
+      },
+      "description": "Live chat guesses and sanitized celebration notices in a SketchRush room."
+    },
+    "/sketchRooms/{roomId}/drawerSecret/{secretId}": {
+      "schema": {
+        "$ref": "#/entities/SketchDrawerSecret"
+      },
+      "description": "Drawer-only secret word choices and active word isolated from guessers."
     }
   }
 }

@@ -1323,7 +1323,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         }
 
         if (sim.activeIncident) {
-          if (!sim.whistlePaused || sim.incidentAnimTime < 1.15) {
+          if (!sim.whistlePaused || sim.incidentAnimTime < 1.28) {
             sim.incidentAnimTime = Math.min(2.6, sim.incidentAnimTime + dt);
           }
 

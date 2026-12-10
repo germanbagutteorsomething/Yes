@@ -146,6 +146,7 @@ const AREA_LABELS: Record<AdminActiveArea, string> = {
   brawl: 'Skybound Brawl',
   striker: 'Striker 3D',
   referee: 'Referee Sim',
+  sketch: 'SketchRush Online',
 };
 
 const QUEST_METRICS_BY_GAME: Record<
@@ -183,6 +184,10 @@ const QUEST_METRICS_BY_GAME: Record<
   referee: [
     { id: 'refereeAccurateCalls', label: 'Referee Sim Accurate Calls' },
     { id: 'refereeMatches', label: 'Referee Sim Matches Officiated' },
+  ],
+  sketch: [
+    { id: 'sketchGuesses', label: 'SketchRush Words Guessed' },
+    { id: 'sketchWins', label: 'SketchRush Party Wins' },
   ],
 };
 
@@ -1700,6 +1705,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         { id: 'brawl', label: 'Brawl' },
                         { id: 'striker', label: 'Striker' },
                         { id: 'referee', label: 'Referee' },
+                        { id: 'sketch', label: 'SketchRush' },
                       ] as { id: AdminFeaturedGame; label: string }[]
                     ).map((opt) => (
                       <button
@@ -2005,6 +2011,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <option value="brawl">Skybound Brawl Only</option>
                       <option value="striker">Striker Shootout 3D Only</option>
                       <option value="referee">Pitch Official Referee Sim Only</option>
+                      <option value="sketch">SketchRush Online Only</option>
                     </select>
                     <input
                       type="text"
@@ -2297,6 +2304,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             { id: 'brawl', label: 'Brawl' },
                             { id: 'striker', label: 'Striker' },
                             { id: 'referee', label: 'Referee' },
+                            { id: 'sketch', label: 'Sketch' },
                           ] as { id: 'all' | AdminActiveArea; label: string }[]
                         ).map((f) => (
                           <button

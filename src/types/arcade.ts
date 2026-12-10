@@ -8,7 +8,8 @@ export type ArcadeGameId =
   | 'drift'
   | 'brawl'
   | 'striker'
-  | 'referee';
+  | 'referee'
+  | 'sketch';
 
 export type DailyChallengeMetric =
   | 'puzzlesSolved'
@@ -26,7 +27,9 @@ export type DailyChallengeMetric =
   | 'strikerGoals'
   | 'strikerWins'
   | 'refereeMatches'
-  | 'refereeAccurateCalls';
+  | 'refereeAccurateCalls'
+  | 'sketchGuesses'
+  | 'sketchWins';
 
 export interface DailyChallengeDefinition {
   id: string;
@@ -74,6 +77,8 @@ export interface DailyProgressCounters {
   strikerWins: number;
   refereeMatches: number;
   refereeAccurateCalls: number;
+  sketchGuesses: number;
+  sketchWins: number;
 }
 
 export interface StoredArcadeState {

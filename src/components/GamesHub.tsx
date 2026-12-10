@@ -12,6 +12,7 @@ import {
   Lock,
   Moon,
   Mountain,
+  Palette,
   Play,
   Settings,
   Shield,
@@ -29,6 +30,7 @@ import chessHubCover from '../assets/images/chess_hub_cover_1795596698719.jpg';
 import driftHubCover from '../assets/images/drift_hub_cover_1796031487396.jpg';
 import heistHubCover from '../assets/images/heist_hub_cover_1795769785788.jpg';
 import poolHubCover from '../assets/images/pool_hub_cover_1795612322722.jpg';
+import sketchHubCover from '../assets/images/sketch_hub_cover_1796910966725.jpg';
 import skiHubCover from '../assets/images/ski_hub_cover_1795596698560.jpg';
 import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
@@ -61,6 +63,7 @@ import {
   loadPuzzleState,
   loadRefereeProgress,
   loadSavedMatches,
+  loadSketchProgress,
   loadSkiProgress,
   loadStrikerProgress,
 } from '../utils/storage';
@@ -91,6 +94,7 @@ interface GamesHubProps {
   onSelectBrawl: () => void;
   onSelectStriker: () => void;
   onSelectReferee: () => void;
+  onSelectSketch: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   soundEnabled: boolean;
@@ -109,7 +113,7 @@ interface GamesHubProps {
   onOpenReport?: () => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -120,6 +124,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectBrawl,
   onSelectStriker,
   onSelectReferee,
+  onSelectSketch,
   darkMode,
   onToggleDarkMode,
   soundEnabled,
@@ -138,7 +143,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onOpenReport,
 }) => {
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
-    featuredSpotlight !== 'default' ? featuredSpotlight : 'referee'
+    featuredSpotlight !== 'default' ? featuredSpotlight : 'sketch'
   );
   const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
     drift: false,
@@ -149,6 +154,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     brawl: false,
     striker: true,
     referee: true,
+    sketch: false,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
@@ -199,6 +205,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const brawl = loadBrawlProgress();
     const striker = loadStrikerProgress();
     const referee = loadRefereeProgress();
+    const sketch = loadSketchProgress();
     const chessElo = loadChessElo();
 
     let bestDriftScore = 0;
@@ -238,6 +245,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       brawl,
       striker,
       referee,
+      sketch,
       chessElo,
     };
   }, []);
@@ -368,6 +376,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       fallbackGradient: 'from-stone-900 via-emerald-950 to-stone-950',
       icon: <ClipboardCheck className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
       onLaunch: onSelectReferee,
+    },
+    sketch: {
+      id: 'sketch',
+      shortLabel: 'SketchRush',
+      title: 'SketchRush Online',
+      kicker: 'Online Party Draw & Guess · 2–8 Players · Live Studio Canvas',
+      hook: 'Sketch secret prompts in real time with brushes, flood fill, and shapes while friends race the clock to guess first.',
+      ctaLabel: 'Play SketchRush Online',
+      cover: sketchHubCover,
+      alt: 'Sunlit digital artist studio desk with colorful marker brushstrokes and sketchbook',
+      fallbackGradient: 'from-amber-950 via-stone-900 to-emerald-950',
+      icon: <Palette className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectSketch,
     },
   };
 
@@ -506,14 +527,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   Play something memorable tonight.
                 </h1>
                 <p className="text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
-                  Eight handcrafted browser games built for quick matches or deep streaks—officiate live matches with VAR, bend 3D free kicks, brawl sky arenas, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
+                  Nine handcrafted browser games built for quick parties or deep streaks—draw &amp; guess live online in SketchRush, officiate matches with VAR, bend 3D free kicks, brawl sky arenas, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
                 </p>
               </div>
 
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -561,7 +582,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     href="#arcade-games"
                     className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Browse all 8 games</span>
+                    <span>Browse all 9 games</span>
                   </a>
                 </div>
               </div>
@@ -695,7 +716,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-              All Eight Worlds
+              All Nine Worlds
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
               Jump straight into a match, practice solo lines, or battle calibrated AI bots.
@@ -1320,6 +1341,77 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                         ? 'Play Referee Sim (Admin Preview)'
                         : 'Temporarily Offline'
                       : 'Play Referee Sim'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 9: SketchRush Online */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.sketch ? (
+                <img
+                  src={sketchHubCover}
+                  alt="Sunlit digital artist studio desk with colorful marker brushstrokes and sketchbook"
+                  referrerPolicy="no-referrer"
+                  onError={() => markImgError('sketch')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-amber-950 via-stone-900 to-emerald-950 text-amber-300">
+                  <Palette className="w-12 h-12 opacity-75" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/45 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>Online Draw &amp; Guess</span>
+                  <span aria-hidden="true">·</span>
+                  <span>2–8 Players</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Solo Studio</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  SketchRush Online
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Draw secret prompts with brush, fill bucket, and shape tools while online friends race to guess in live chat, or sketch solo for practice.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Guessed{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.sketch.wordsGuessed}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.sketch.wins} party wins · {summary.sketch.bestScore.toLocaleString()} best pts
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('sketch') && !isAdminUser}
+                  onClick={onSelectSketch}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('sketch')
+                      ? isAdminUser
+                        ? 'Play SketchRush (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play SketchRush'}
                   </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>

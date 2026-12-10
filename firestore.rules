@@ -71,6 +71,10 @@ service cloud.firestore {
       return id is string && id.size() >= 4 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidSketchItemId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 48 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function isValidUid(uid) {
       return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -149,14 +153,14 @@ service cloud.firestore {
         && data.publicLobbiesEnabled is bool
         && (data.xpMultiplier is int || data.xpMultiplier is float)
         && data.xpMultiplier >= 1 && data.xpMultiplier <= 5
-        && data.disabledGames is list && data.disabledGames.size() <= 6
+        && data.disabledGames is list && data.disabledGames.size() <= 12
         && (data.disabledGames.size() == 0 || (data.disabledGames[0] is string && data.disabledGames[0].size() <= 20))
         && data.updateModeActive is bool
         && data.updateCountdownSeconds is int
         && data.updateCountdownSeconds >= 10 && data.updateCountdownSeconds <= 300
         && data.updateMessage is string && data.updateMessage.size() <= 180
         && data.guestPlayEnabled is bool
-        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
+        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
         && data.forceTheme in ['user', 'dark', 'light']
         && data.multiplayerFrozen is bool
         && data.blockedWords is list && data.blockedWords.size() <= 30
@@ -167,11 +171,13 @@ service cloud.firestore {
         && data.bonusQuestEnabled is bool
         && data.bonusQuestTitle is string && data.bonusQuestTitle.size() <= 60
         && data.bonusQuestDescription is string && data.bonusQuestDescription.size() <= 140
-        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
+        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
         && data.bonusQuestMetric in [
           'puzzlesSolved', 'chessWins', 'skiRuns', 'skiBestScore',
           'poolWins', 'poolBallsPotted', 'heistRuns', 'heistBestScore',
-          'driftRaces', 'driftBestScore', 'brawlWins', 'brawlKos'
+          'driftRaces', 'driftBestScore', 'brawlWins', 'brawlKos',
+          'strikerGoals', 'strikerWins', 'refereeMatches', 'refereeAccurateCalls',
+          'sketchGuesses', 'sketchWins'
         ]
         && data.bonusQuestTarget is int && data.bonusQuestTarget >= 1 && data.bonusQuestTarget <= 100000
         && data.bonusQuestRewardXp is int && data.bonusQuestRewardXp >= 10 && data.bonusQuestRewardXp <= 2000
@@ -192,7 +198,7 @@ service cloud.firestore {
         && isValidUid(data.uid)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
         && data.accountType in ['guest', 'google']
-        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
+        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
         && data.userAgentKind in ['desktop', 'mobile']
         && data.lastSeenAt is timestamp
@@ -218,7 +224,7 @@ service cloud.firestore {
         ])
         && isValidId(data.id)
         && (data.targetUid == '' || isValidUid(data.targetUid))
-        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
+        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
         && data.tone in ['info', 'warning']
@@ -240,7 +246,7 @@ service cloud.firestore {
         && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 40
         && data.reportedUid is string && data.reportedUid.size() <= 128
         && data.category in ['bug', 'player', 'suggestion']
-        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl']
+        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
         && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
@@ -1255,6 +1261,528 @@ service cloud.firestore {
         && resource.data.status == 'open'
         && resource.data.hostUid == request.auth.uid)
         || (isAdmin() && isValidId(roomId));
+    }
+
+    function isValidSketchRoom(data) {
+      return data.keys().hasAll([
+          'id', 'status', 'visibility', 'hostUid', 'hostName',
+          'wordPack', 'maxPlayers', 'totalRounds', 'drawTimeSec',
+          'playerCount', 'playerUids', 'turnOrder', 'turnIndex', 'turnSeq', 'currentRound',
+          'phase', 'drawerUid', 'drawerName',
+          'wordHash', 'wordLength', 'wordHint', 'wordReveal',
+          'guessedUids', 'clearSeq', 'turnEndsAtMs',
+          'winnerUid', 'winnerName', 'lastStatusText', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'status', 'visibility', 'hostUid', 'hostName',
+          'wordPack', 'maxPlayers', 'totalRounds', 'drawTimeSec',
+          'playerCount', 'playerUids', 'turnOrder', 'turnIndex', 'turnSeq', 'currentRound',
+          'phase', 'drawerUid', 'drawerName',
+          'wordHash', 'wordLength', 'wordHint', 'wordReveal',
+          'guessedUids', 'clearSeq', 'turnEndsAtMs',
+          'winnerUid', 'winnerName', 'lastStatusText', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.status in ['open', 'active', 'finished', 'aborted']
+        && data.visibility in ['public', 'link']
+        && isValidUid(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 40
+        && data.wordPack in ['mixed', 'classic', 'animals', 'food', 'sports', 'objects']
+        && data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 8
+        && data.totalRounds is int && data.totalRounds >= 1 && data.totalRounds <= 6
+        && data.drawTimeSec is int && data.drawTimeSec >= 30 && data.drawTimeSec <= 120
+        && data.playerCount is int && data.playerCount >= 0 && data.playerCount <= 8
+        && data.playerUids is list && data.playerUids.size() <= 8
+        && (data.playerUids.size() == 0 || (data.playerUids[0] is string && data.playerUids[0].size() <= 128))
+        && data.turnOrder is list && data.turnOrder.size() <= 8
+        && (data.turnOrder.size() == 0 || (data.turnOrder[0] is string && data.turnOrder[0].size() <= 128))
+        && data.turnIndex is int && data.turnIndex >= 0 && data.turnIndex <= 64
+        && data.turnSeq is int && data.turnSeq >= 0 && data.turnSeq <= 200
+        && data.currentRound is int && data.currentRound >= 1 && data.currentRound <= 6
+        && data.phase in ['lobby', 'choosing', 'drawing', 'round-end', 'game-over']
+        && data.drawerUid is string && data.drawerUid.size() <= 128
+        && data.drawerName is string && data.drawerName.size() <= 40
+        && data.wordHash is string && data.wordHash.size() <= 128
+        && data.wordLength is int && data.wordLength >= 0 && data.wordLength <= 40
+        && data.wordHint is string && data.wordHint.size() <= 80
+        && data.wordReveal is string && data.wordReveal.size() <= 40
+        && data.guessedUids is list && data.guessedUids.size() <= 8
+        && (data.guessedUids.size() == 0 || (data.guessedUids[0] is string && data.guessedUids[0].size() <= 128))
+        && data.clearSeq is int && data.clearSeq >= 0 && data.clearSeq <= 500
+        && data.turnEndsAtMs is int && data.turnEndsAtMs >= 0
+        && data.winnerUid is string && data.winnerUid.size() <= 128
+        && data.winnerName is string && data.winnerName.size() <= 40
+        && data.lastStatusText is string && data.lastStatusText.size() <= 140
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasImmutableSketchFields() {
+      return incoming().id == existing().id
+        && incoming().visibility == existing().visibility
+        && incoming().wordPack == existing().wordPack
+        && incoming().maxPlayers == existing().maxPlayers
+        && incoming().totalRounds == existing().totalRounds
+        && incoming().drawTimeSec == existing().drawTimeSec
+        && incoming().createdAt == existing().createdAt;
+    }
+
+    function hasUnchangedSketchHost() {
+      return incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName;
+    }
+
+    function isSketchParticipant() {
+      return request.auth.uid in existing().playerUids;
+    }
+
+    function isSketchJoinAction() {
+      return existing().status in ['open', 'active']
+        && existing().phase != 'game-over'
+        && isMultiplayerAllowed()
+        && hasUnchangedSketchHost()
+        && !(request.auth.uid in existing().playerUids)
+        && existing().playerCount < existing().maxPlayers
+        && incoming().playerCount == existing().playerCount + 1
+        && incoming().playerUids.size() == existing().playerUids.size() + 1
+        && incoming().playerUids.hasAll(existing().playerUids)
+        && (request.auth.uid in incoming().playerUids)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerCount', 'playerUids', 'turnOrder', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isSketchLeaveAction() {
+      return existing().status in ['open', 'active']
+        && isSketchParticipant()
+        && !(request.auth.uid in incoming().playerUids)
+        && incoming().playerCount == existing().playerCount - 1
+        && incoming().playerUids.size() == existing().playerUids.size() - 1
+        && existing().playerUids.hasAll(incoming().playerUids)
+        && (
+          (incoming().playerCount == 0 && incoming().status == 'aborted' && incoming().phase == 'game-over' && hasUnchangedSketchHost())
+          || (
+            incoming().playerCount >= 1
+            && (
+              (request.auth.uid != existing().hostUid && hasUnchangedSketchHost())
+              || (request.auth.uid == existing().hostUid && (incoming().hostUid in incoming().playerUids))
+            )
+          )
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'playerCount', 'playerUids', 'turnOrder', 'hostUid', 'hostName',
+          'status', 'phase', 'turnEndsAtMs', 'winnerUid', 'winnerName', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isSketchStartAction() {
+      return existing().status == 'open'
+        && existing().phase == 'lobby'
+        && hasUnchangedSketchHost()
+        && request.auth.uid == existing().hostUid
+        && existing().playerCount >= 2
+        && incoming().status == 'active'
+        && incoming().phase == 'choosing'
+        && incoming().turnSeq == 1
+        && incoming().currentRound == 1
+        && incoming().turnIndex == 0
+        && (incoming().drawerUid in existing().playerUids)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'phase', 'turnOrder', 'turnIndex', 'turnSeq', 'currentRound',
+          'drawerUid', 'drawerName', 'wordHash', 'wordLength', 'wordHint', 'wordReveal',
+          'guessedUids', 'clearSeq', 'turnEndsAtMs', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isSketchPickWordAction() {
+      return existing().status == 'active'
+        && existing().phase == 'choosing'
+        && hasUnchangedSketchHost()
+        && (request.auth.uid == existing().drawerUid || request.auth.uid == existing().hostUid)
+        && incoming().phase == 'drawing'
+        && incoming().wordHash.size() >= 16
+        && incoming().wordLength >= 1
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'phase', 'wordHash', 'wordLength', 'wordHint', 'wordReveal',
+          'guessedUids', 'clearSeq', 'turnEndsAtMs', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isSketchDrawerCanvasAction() {
+      return existing().status == 'active'
+        && existing().phase == 'drawing'
+        && hasUnchangedSketchHost()
+        && request.auth.uid == existing().drawerUid
+        && incoming().clearSeq >= existing().clearSeq
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'wordHint', 'clearSeq', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isSketchGuessAction() {
+      return existing().status == 'active'
+        && existing().phase == 'drawing'
+        && hasUnchangedSketchHost()
+        && isSketchParticipant()
+        && request.auth.uid != existing().drawerUid
+        && !(request.auth.uid in existing().guessedUids)
+        && incoming().guessedUids.size() == existing().guessedUids.size() + 1
+        && incoming().guessedUids.hasAll(existing().guessedUids)
+        && (request.auth.uid in incoming().guessedUids)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'guessedUids', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isSketchEndTurnAction() {
+      return existing().status == 'active'
+        && existing().phase in ['choosing', 'drawing']
+        && hasUnchangedSketchHost()
+        && (request.auth.uid == existing().drawerUid || request.auth.uid == existing().hostUid)
+        && incoming().phase == 'round-end'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'phase', 'wordReveal', 'turnEndsAtMs', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isSketchAdvanceTurnAction() {
+      return existing().status == 'active'
+        && existing().phase == 'round-end'
+        && hasUnchangedSketchHost()
+        && (request.auth.uid == existing().drawerUid || request.auth.uid == existing().hostUid)
+        && (
+          (incoming().status == 'active' && incoming().phase == 'choosing' && incoming().turnSeq == existing().turnSeq + 1)
+          || (incoming().status == 'finished' && incoming().phase == 'game-over')
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'phase', 'turnOrder', 'turnIndex', 'turnSeq', 'currentRound',
+          'drawerUid', 'drawerName', 'wordHash', 'wordLength', 'wordHint', 'wordReveal',
+          'guessedUids', 'clearSeq', 'turnEndsAtMs', 'winnerUid', 'winnerName', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    function isAdminSketchAbort() {
+      return isAdmin()
+        && hasUnchangedSketchHost()
+        && incoming().status == 'aborted'
+        && incoming().phase == 'game-over'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'phase', 'lastStatusText', 'updatedAt'
+        ]);
+    }
+
+    match /sketchRooms/{roomId} {
+      allow get: if (isAuthorizedPlayer()
+        && isValidId(roomId)
+        && (
+          resource.data.status == 'open'
+          || resource.data.visibility in ['public', 'link']
+          || (request.auth.uid in resource.data.playerUids)
+        )) || (isAdmin() && isValidId(roomId));
+
+      allow list: if isEmailAdmin()
+        || (
+          isAuthorizedPlayer()
+          && (
+            (resource.data.visibility == 'public' && resource.data.status in ['open', 'active'])
+            || (request.auth.uid in resource.data.playerUids)
+          )
+        );
+
+      allow create: if isAuthorizedPlayer()
+        && isMultiplayerAllowed()
+        && isValidId(roomId)
+        && isValidSketchRoom(incoming())
+        && incoming().id == roomId
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().phase == 'lobby'
+        && incoming().playerCount == 1
+        && incoming().playerUids.size() == 1
+        && incoming().playerUids[0] == request.auth.uid
+        && incoming().turnOrder.size() == 0
+        && incoming().turnIndex == 0
+        && incoming().turnSeq == 0
+        && incoming().currentRound == 1
+        && incoming().wordHash == ''
+        && incoming().wordLength == 0
+        && incoming().wordHint == ''
+        && incoming().wordReveal == ''
+        && incoming().guessedUids.size() == 0
+        && incoming().clearSeq == 0
+        && incoming().winnerUid == ''
+        && incoming().winnerName == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && isValidSketchRoom(incoming())
+        && hasImmutableSketchFields()
+        && incoming().updatedAt == request.time
+        && (
+          (
+            !(existing().status in ['finished', 'aborted'])
+            && (
+              isSketchJoinAction()
+              || isSketchLeaveAction()
+              || isSketchStartAction()
+              || isSketchPickWordAction()
+              || isSketchDrawerCanvasAction()
+              || isSketchGuessAction()
+              || isSketchEndTurnAction()
+              || isSketchAdvanceTurnAction()
+            )
+          )
+          || isAdminSketchAbort()
+        );
+
+      allow delete: if (isAuthorizedPlayer()
+        && isValidId(roomId)
+        && resource.data.status == 'open'
+        && resource.data.hostUid == request.auth.uid)
+        || (isAdmin() && isValidId(roomId));
+    }
+
+    function isValidSketchPlayer(data) {
+      return data.keys().hasAll([
+          'uid', 'roomId', 'nickname', 'avatarColor', 'score', 'roundDelta',
+          'streak', 'guessedTurnSeq', 'joinedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'roomId', 'nickname', 'avatarColor', 'score', 'roundDelta',
+          'streak', 'guessedTurnSeq', 'joinedAtMs', 'updatedAt'
+        ])
+        && isValidUid(data.uid)
+        && isValidId(data.roomId)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && data.avatarColor is string && data.avatarColor.size() >= 4 && data.avatarColor.size() <= 16
+        && data.avatarColor.matches('^#[0-9a-fA-F]{6}$')
+        && data.score is int && data.score >= 0 && data.score <= 100000
+        && data.roundDelta is int && data.roundDelta >= 0 && data.roundDelta <= 5000
+        && data.streak is int && data.streak >= 0 && data.streak <= 100
+        && data.guessedTurnSeq is int && data.guessedTurnSeq >= -1 && data.guessedTurnSeq <= 200
+        && data.joinedAtMs is int && data.joinedAtMs >= 0
+        && data.updatedAt is timestamp;
+    }
+
+    match /sketchRooms/{roomId}/players/{playerId} {
+      allow get: if isValidId(roomId)
+        && isValidUid(playerId)
+        && (
+          isAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+            && (
+              (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids)
+              || get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.status == 'open'
+            )
+          )
+        );
+      allow list: if isValidId(roomId)
+        && (
+          isEmailAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+            && (
+              (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids)
+              || get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.status == 'open'
+            )
+          )
+        );
+      allow create: if isAuthorizedPlayer()
+        && isMultiplayerAllowed()
+        && isValidId(roomId)
+        && isValidUid(playerId)
+        && request.auth.uid == playerId
+        && isValidSketchPlayer(incoming())
+        && incoming().uid == playerId
+        && incoming().roomId == roomId
+        && incoming().score == 0
+        && incoming().roundDelta == 0
+        && incoming().streak == 0
+        && incoming().guessedTurnSeq == -1
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/sketchRooms/$(roomId))
+        && (request.auth.uid in getAfter(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids);
+      allow update: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && isValidUid(playerId)
+        && request.auth.uid == playerId
+        && isValidSketchPlayer(incoming())
+        && incoming().uid == existing().uid
+        && incoming().roomId == existing().roomId
+        && incoming().joinedAtMs == existing().joinedAtMs
+        && incoming().score >= existing().score
+        && incoming().score <= existing().score + 2000
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+        && (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname', 'avatarColor', 'score', 'roundDelta', 'streak', 'guessedTurnSeq', 'updatedAt'
+        ]);
+      allow delete: if (isAuthorizedPlayer() && isValidId(roomId) && isValidUid(playerId) && request.auth.uid == playerId)
+        || (isAdmin() && isValidId(roomId) && isValidUid(playerId));
+    }
+
+    function isValidSketchStroke(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'authorUid', 'turnSeq', 'seq', 'tool', 'color', 'size', 'data', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'authorUid', 'turnSeq', 'seq', 'tool', 'color', 'size', 'data', 'createdAt'
+        ])
+        && isValidSketchItemId(data.id)
+        && isValidId(data.roomId)
+        && isValidUid(data.authorUid)
+        && data.turnSeq is int && data.turnSeq >= 0 && data.turnSeq <= 200
+        && data.seq is int && data.seq >= 0 && data.seq <= 2000
+        && data.tool in ['pen', 'eraser', 'fill', 'line', 'rect', 'circle']
+        && data.color is string && data.color.size() >= 4 && data.color.size() <= 16
+        && data.color.matches('^#[0-9a-fA-F]{6}$')
+        && data.size is int && data.size >= 1 && data.size <= 48
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 4096
+        && data.createdAt is timestamp;
+    }
+
+    match /sketchRooms/{roomId}/strokes/{strokeId} {
+      allow get: if isValidId(roomId)
+        && isValidSketchItemId(strokeId)
+        && (
+          isAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+            && (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids)
+          )
+        );
+      allow list: if isValidId(roomId)
+        && (
+          isEmailAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+            && (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids)
+          )
+        );
+      allow create: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && isValidSketchItemId(strokeId)
+        && isValidSketchStroke(incoming())
+        && incoming().id == strokeId
+        && incoming().roomId == roomId
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isNotCurrentlyBanned()
+        && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+        && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.status == 'active'
+        && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.phase == 'drawing'
+        && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid
+        && incoming().turnSeq == get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.turnSeq;
+      allow update: if false;
+      allow delete: if isAdmin()
+        || (
+          isAuthorizedPlayer()
+          && isValidId(roomId)
+          && isValidSketchItemId(strokeId)
+          && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+          && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid
+          && resource.data.authorUid == request.auth.uid
+        );
+    }
+
+    function isValidSketchMessage(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'senderUid', 'senderName', 'kind', 'text', 'turnSeq', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'senderUid', 'senderName', 'kind', 'text', 'turnSeq', 'createdAt'
+        ])
+        && isValidSketchItemId(data.id)
+        && isValidId(data.roomId)
+        && isValidUid(data.senderUid)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40
+        && data.kind in ['chat', 'correct', 'system']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 160
+        && data.turnSeq is int && data.turnSeq >= -1 && data.turnSeq <= 200
+        && data.createdAt is timestamp;
+    }
+
+    match /sketchRooms/{roomId}/messages/{messageId} {
+      allow get: if isValidId(roomId)
+        && isValidSketchItemId(messageId)
+        && (
+          isAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+            && (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids)
+          )
+        );
+      allow list: if isValidId(roomId)
+        && (
+          isEmailAdmin()
+          || (
+            isAuthorizedPlayer()
+            && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+            && (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids)
+          )
+        );
+      allow create: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && isValidSketchItemId(messageId)
+        && isValidSketchMessage(incoming())
+        && incoming().id == messageId
+        && incoming().roomId == roomId
+        && incoming().senderUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isNotCurrentlyBanned()
+        && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+        && (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(roomId) && isValidSketchItemId(messageId);
+    }
+
+    function isValidSketchDrawerSecret(data) {
+      return data.keys().hasAll([
+          'id', 'roomId', 'drawerUid', 'turnSeq', 'wordChoices', 'chosenWord', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'roomId', 'drawerUid', 'turnSeq', 'wordChoices', 'chosenWord', 'updatedAt'
+        ])
+        && data.id == 'current'
+        && isValidId(data.roomId)
+        && isValidUid(data.drawerUid)
+        && data.turnSeq is int && data.turnSeq >= 0 && data.turnSeq <= 200
+        && data.wordChoices is list && data.wordChoices.size() <= 3
+        && (data.wordChoices.size() == 0 || (data.wordChoices[0] is string && data.wordChoices[0].size() <= 40))
+        && data.chosenWord is string && data.chosenWord.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
+    match /sketchRooms/{roomId}/drawerSecret/{secretId} {
+      allow get: if isValidId(roomId)
+        && secretId == 'current'
+        && (
+          isAdmin()
+          || (
+            isAuthorizedPlayer()
+            && resource.data.drawerUid == request.auth.uid
+          )
+        );
+      allow list: if false;
+      allow create, update: if isAuthorizedPlayer()
+        && isValidId(roomId)
+        && secretId == 'current'
+        && isValidSketchDrawerSecret(incoming())
+        && incoming().roomId == roomId
+        && incoming().drawerUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/sketchRooms/$(roomId))
+        && getAfter(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(roomId) && secretId == 'current';
     }
   }
 }

@@ -41,3 +41,6 @@
 21. **Report status tampering**: Reporter updating `status: 'resolved'` on their own `/feedbackReports/REP01` -> `PERMISSION_DENIED`.
 22. **Private alert snooping**: `userA` reading `playerAlerts/ALERT02` targeted at `userB` -> `PERMISSION_DENIED`.
 23. **Audit log tampering**: Admin or player attempting `update` or `delete` on `/adminAuditLogs/LOG01` -> `PERMISSION_DENIED`.
+24. **Sketch secret snooping**: Non-drawer guesser reading or listing `/sketchRooms/{roomId}/drawerSecret/current` -> `PERMISSION_DENIED`.
+25. **Sketch out-of-turn stroke forgery**: Guesser attempting to create a stroke in `/sketchRooms/{roomId}/strokes/{strokeId}` -> `PERMISSION_DENIED`.
+26. **Sketch score spike tampering**: Participant updating their `/sketchRooms/{roomId}/players/{uid}` score by > 2000 in a single write -> `PERMISSION_DENIED`.

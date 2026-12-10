@@ -29,6 +29,7 @@ import {
   Moon,
   Mountain,
   Move,
+  Palette,
   PenTool,
   Puzzle,
   RefreshCw,
@@ -71,6 +72,7 @@ import { PoolGameWorkspace } from './components/PoolGameWorkspace';
 import { PuzzlesWorkspace } from './components/PuzzlesWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { RefereeGameWorkspace } from './components/RefereeGameWorkspace';
+import { SketchGameWorkspace } from './components/SketchGameWorkspace';
 import { SkiGameWorkspace } from './components/SkiGameWorkspace';
 import { StrikerGameWorkspace } from './components/StrikerGameWorkspace';
 import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
@@ -371,7 +373,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
   const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
@@ -379,6 +381,7 @@ export default function App() {
   const [requestedSkiNonce, setRequestedSkiNonce] = useState<number>(0);
   const [requestedPoolRoomCode, setRequestedPoolRoomCode] = useState<string | null>(null);
   const [requestedDriftRoomCode, setRequestedDriftRoomCode] = useState<string | null>(null);
+  const [requestedSketchRoomCode, setRequestedSketchRoomCode] = useState<string | null>(null);
   const [arcadeState, setArcadeState] = useState(() => loadArcadeState());
   const [boardUnlockNotice, setBoardUnlockNotice] = useState<string | null>(null);
 
@@ -590,6 +593,14 @@ export default function App() {
     const roomParam = params.get('room');
     const poolRoomParam = params.get('poolRoom');
     const driftRoomParam = params.get('driftRoom');
+    const sketchRoomParam = params.get('sketchRoom');
+    if (sketchRoomParam) {
+      const cleanSketch = sanitizeRoomCode(sketchRoomParam);
+      if (cleanSketch.length >= 4) {
+        setRequestedSketchRoomCode(cleanSketch);
+        setActiveGame('sketch');
+      }
+    }
     if (driftRoomParam) {
       const cleanDrift = sanitizeRoomCode(driftRoomParam);
       if (cleanDrift.length >= 4) {
@@ -4221,6 +4232,15 @@ export default function App() {
     setActiveGame('referee');
   }, []);
 
+  const handleSelectSketch = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('sketch');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -4230,7 +4250,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -4288,6 +4308,12 @@ export default function App() {
       label: 'Referee Sim',
       icon: <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectReferee,
+    },
+    {
+      id: 'sketch',
+      label: 'SketchRush',
+      icon: <Palette className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectSketch,
     },
   ];
 
@@ -4586,7 +4612,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -4804,6 +4830,7 @@ export default function App() {
             onSelectBrawl={handleSelectBrawl}
             onSelectStriker={handleSelectStriker}
             onSelectReferee={handleSelectReferee}
+            onSelectSketch={handleSelectSketch}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
@@ -4910,6 +4937,21 @@ export default function App() {
             onToggleSound={() => setSoundEnabled((s) => !s)}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+          />
+        )}
+
+        {activeGame === 'sketch' && (
+          <SketchGameWorkspace
+            soundEnabled={soundEnabled}
+            initialOnlineRoomCode={requestedSketchRoomCode}
+            onClearInitialRoomCode={() => setRequestedSketchRoomCode(null)}
+            onBackToHub={handleSelectHub}
+            onStatsChange={refreshArchiveData}
+            publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+            guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+            multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+            activeBan={myBanRecord}
+            adminNicknameOverride={onlineNickname}
           />
         )}
 
