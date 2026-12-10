@@ -66,6 +66,7 @@ const VALID_ACTIVE_AREAS = new Set<AdminActiveArea>([
   'heist',
   'brawl',
   'striker',
+  'referee',
 ]);
 
 const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
@@ -83,6 +84,8 @@ const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
   'brawlKos',
   'strikerGoals',
   'strikerWins',
+  'refereeMatches',
+  'refereeAccurateCalls',
 ]);
 
 function generateRecordId(prefix: string): string {

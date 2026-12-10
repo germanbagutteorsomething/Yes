@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
   CircleDot,
+  ClipboardCheck,
   Crosshair,
   Flag,
   Flame,
@@ -58,6 +59,7 @@ import {
   loadDriftProgress,
   loadHeistProgress,
   loadPuzzleState,
+  loadRefereeProgress,
   loadSavedMatches,
   loadSkiProgress,
   loadStrikerProgress,
@@ -88,6 +90,7 @@ interface GamesHubProps {
   onSelectDrift: () => void;
   onSelectBrawl: () => void;
   onSelectStriker: () => void;
+  onSelectReferee: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   soundEnabled: boolean;
@@ -106,7 +109,7 @@ interface GamesHubProps {
   onOpenReport?: () => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -116,6 +119,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectDrift,
   onSelectBrawl,
   onSelectStriker,
+  onSelectReferee,
   darkMode,
   onToggleDarkMode,
   soundEnabled,
@@ -134,7 +138,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onOpenReport,
 }) => {
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
-    featuredSpotlight !== 'default' ? featuredSpotlight : 'striker'
+    featuredSpotlight !== 'default' ? featuredSpotlight : 'referee'
   );
   const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
     drift: false,
@@ -144,6 +148,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     heist: false,
     brawl: false,
     striker: true,
+    referee: true,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
@@ -193,6 +198,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const drift = loadDriftProgress();
     const brawl = loadBrawlProgress();
     const striker = loadStrikerProgress();
+    const referee = loadRefereeProgress();
     const chessElo = loadChessElo();
 
     let bestDriftScore = 0;
@@ -231,6 +237,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       totalDriftRuns,
       brawl,
       striker,
+      referee,
       chessElo,
     };
   }, []);
@@ -349,6 +356,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <Target className="w-12 h-12 text-emerald-300 opacity-85" aria-hidden="true" />,
       onLaunch: onSelectStriker,
     },
+    referee: {
+      id: 'referee',
+      shortLabel: 'Referee Sim',
+      title: 'Pitch Official: Referee Sim 3D',
+      kicker: '3D Stadium · 22 Articulated Players · 3D VAR Laser Replay',
+      hook: 'Patrol the 3D pitch, blow the whistle, play advantage, raise yellow or red cards, inspect 3D VAR offside lasers, and earn S+ grades.',
+      ctaLabel: 'Play Referee Sim 3D',
+      cover: '',
+      alt: '3D stadium soccer pitch with calibrated VAR offside laser walls and referee cards',
+      fallbackGradient: 'from-stone-900 via-emerald-950 to-stone-950',
+      icon: <ClipboardCheck className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectReferee,
+    },
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
@@ -410,7 +430,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">v1.0</span></span>
               <span aria-hidden="true">·</span>
-              <span>7 Games</span>
+              <span>8 Games</span>
               <span aria-hidden="true">·</span>
               <span>Offline &amp; Online Ready</span>
             </div>
@@ -486,14 +506,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   Play something memorable tonight.
                 </h1>
                 <p className="text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
-                  Seven handcrafted browser games built for quick matches or deep streaks—bend 3D free kicks, brawl sky arenas, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
+                  Eight handcrafted browser games built for quick matches or deep streaks—officiate live matches with VAR, bend 3D free kicks, brawl sky arenas, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
                 </p>
               </div>
 
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -541,7 +561,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     href="#arcade-games"
                     className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Browse all 7 games</span>
+                    <span>Browse all 8 games</span>
                   </a>
                 </div>
               </div>
@@ -675,7 +695,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-              All Seven Worlds
+              All Eight Worlds
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
               Jump straight into a match, practice solo lines, or battle calibrated AI bots.
@@ -1142,79 +1162,167 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 7: Striker Shootout 3D */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 md:col-span-2">
-            <div className="grid grid-cols-1 md:grid-cols-12 h-full">
-              <div className="md:col-span-5 relative aspect-video md:aspect-auto w-full bg-gradient-to-br from-emerald-950 via-teal-950 to-stone-950 overflow-hidden flex items-center justify-center">
-                <svg
-                  viewBox="0 0 400 225"
-                  className="w-full h-full object-cover"
-                  aria-hidden="true"
-                >
-                  <defs>
-                    <linearGradient id="pitchG" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#064e3b" />
-                      <stop offset="100%" stopColor="#022c22" />
-                    </linearGradient>
-                  </defs>
-                  <rect width="400" height="225" fill="url(#pitchG)" />
-                  <path d="M90 115 L90 48 L310 48 L310 115" fill="none" stroke="#f8fafc" strokeWidth="5" strokeLinecap="round" />
-                  <path d="M95 52 L305 52 L292 108 L108 108 Z" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" />
-                  <line x1="20" y1="115" x2="380" y2="115" stroke="rgba(255,255,255,0.45)" strokeWidth="2" />
-                  <path d="M120 115 L100 175 L300 175 L280 115" fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth="2" />
-                  <circle cx="288" cy="64" r="14" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" strokeWidth="2.5" />
-                  <path d="M200 194 Q 290 142 288 64" fill="none" stroke="#34d399" strokeWidth="3.5" strokeDasharray="6 6" />
-                  <circle cx="200" cy="194" r="11" fill="#f8fafc" stroke="#18181b" strokeWidth="2.5" />
-                </svg>
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/50 to-transparent"
-                />
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-gradient-to-br from-emerald-950 via-teal-950 to-stone-950 overflow-hidden flex items-center justify-center">
+              <svg
+                viewBox="0 0 400 225"
+                className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="pitchG" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#064e3b" />
+                    <stop offset="100%" stopColor="#022c22" />
+                  </linearGradient>
+                </defs>
+                <rect width="400" height="225" fill="url(#pitchG)" />
+                <path d="M90 115 L90 48 L310 48 L310 115" fill="none" stroke="#f8fafc" strokeWidth="5" strokeLinecap="round" />
+                <path d="M95 52 L305 52 L292 108 L108 108 Z" fill="rgba(255,255,255,0.06)" stroke="rgba(255,255,255,0.22)" strokeWidth="1.5" />
+                <line x1="20" y1="115" x2="380" y2="115" stroke="rgba(255,255,255,0.45)" strokeWidth="2" />
+                <path d="M120 115 L100 175 L300 175 L280 115" fill="none" stroke="rgba(255,255,255,0.32)" strokeWidth="2" />
+                <circle cx="288" cy="64" r="14" fill="rgba(245,158,11,0.22)" stroke="#f59e0b" strokeWidth="2.5" />
+                <path d="M200 194 Q 290 142 288 64" fill="none" stroke="#34d399" strokeWidth="3.5" strokeDasharray="6 6" />
+                <circle cx="200" cy="194" r="11" fill="#f8fafc" stroke="#18181b" strokeWidth="2.5" />
+              </svg>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/50 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>3D Flick-to-Curve</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Penalty Duel</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Pass &amp; Play 2P</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Striker Shootout 3D
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Swipe to whip Magnus curlers around defender walls into top-bins target rings, dive in goal during 5-round shootouts, or play Pass &amp; Play.
+                </p>
               </div>
 
-              <div className="md:col-span-7 flex flex-col justify-between p-6 space-y-5">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                    <span>3D Flick-to-Curve Soccer</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Penalty Duel &amp; Free Kicks</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Pass &amp; Play 2P</span>
-                  </div>
-                  <h3 className="font-display text-2xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
-                    Striker Shootout 3D
-                  </h3>
-                  <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                    Swipe to whip real Magnus-effect curlers around defender walls into top-bins target rings, dive in goal during 5-round shootouts, or challenge a friend in Pass &amp; Play.
-                  </p>
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Duel Wins{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.striker.duelWins}
+                    </strong>
+                  </span>
+                  <span>{summary.striker.goalsScored} goals · {summary.striker.topBinsScored} top bins</span>
                 </div>
 
-                <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                    <span>
-                      Duel Wins{' '}
-                      <strong className="text-stone-900 dark:text-stone-100">
-                        {summary.striker.duelWins}
-                      </strong>
-                    </span>
-                    <span>{summary.striker.goalsScored} career goals · {summary.striker.topBinsScored} top bins</span>
-                  </div>
+                <button
+                  type="button"
+                  disabled={isGameOffline('striker') && !isAdminUser}
+                  onClick={onSelectStriker}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('striker')
+                      ? isAdminUser
+                        ? 'Play Striker 3D (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Striker 3D'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
 
-                  <button
-                    type="button"
-                    disabled={isGameOffline('striker') && !isAdminUser}
-                    onClick={onSelectStriker}
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-                  >
-                    <span>
-                      {isGameOffline('striker')
-                        ? isAdminUser
-                          ? 'Play Striker 3D (Admin Preview)'
-                          : 'Temporarily Offline'
-                        : 'Play Striker 3D'}
-                    </span>
-                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                  </button>
+          {/* Card 8: Pitch Official: Referee Sim */}
+          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+            <div className="relative aspect-video w-full bg-gradient-to-br from-stone-900 via-emerald-950 to-stone-950 overflow-hidden flex items-center justify-center">
+              <svg
+                viewBox="0 0 400 225"
+                className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="refPitchG" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#14532d" />
+                    <stop offset="100%" stopColor="#052e16" />
+                  </linearGradient>
+                </defs>
+                <rect width="400" height="225" fill="url(#refPitchG)" />
+                <rect x="28" y="22" width="344" height="181" fill="none" stroke="rgba(248,250,252,0.5)" strokeWidth="2" />
+                <line x1="200" y1="22" x2="200" y2="203" stroke="rgba(248,250,252,0.4)" strokeWidth="2" />
+                <circle cx="200" cy="112" r="34" fill="none" stroke="rgba(248,250,252,0.4)" strokeWidth="2" />
+                <rect x="292" y="54" width="80" height="117" fill="none" stroke="rgba(248,250,252,0.45)" strokeWidth="2" />
+                {/* VAR Offside Calibration Lines */}
+                <line x1="274" y1="18" x2="274" y2="207" stroke="#38bdf8" strokeWidth="2.5" strokeDasharray="6 4" />
+                <line x1="286" y1="18" x2="286" y2="207" stroke="#ef4444" strokeWidth="2.5" />
+                {/* Players + Ref */}
+                <circle cx="274" cy="108" r="9" fill="#0284c7" stroke="#f8fafc" strokeWidth="2" />
+                <circle cx="286" cy="96" r="9" fill="#dc2626" stroke="#facc15" strokeWidth="2.5" />
+                <circle cx="212" cy="134" r="10" fill="#facc15" stroke="#09090b" strokeWidth="2.2" />
+                {/* Pocket Cards */}
+                <rect x="44" y="138" width="22" height="32" rx="3" fill="#facc15" stroke="#09090b" strokeWidth="2" transform="rotate(-10 55 154)" />
+                <rect x="64" y="142" width="22" height="32" rx="3" fill="#e11d48" stroke="#09090b" strokeWidth="2" transform="rotate(8 75 158)" />
+                {/* VAR Overlay Tag */}
+                <rect x="42" y="34" width="110" height="24" rx="5" fill="rgba(9,9,11,0.85)" stroke="#f59e0b" strokeWidth="1.5" />
+                <text x="97" y="50" textAnchor="middle" fill="#fde047" fontSize="10" fontWeight="bold" fontFamily="monospace">
+                  VAR CHECK +12cm
+                </text>
+              </svg>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/50 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>3D Match Sim</span>
+                  <span aria-hidden="true">·</span>
+                  <span>3D VAR Lasers</span>
+                  <span aria-hidden="true">·</span>
+                  <span>4 Formats</span>
                 </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Pitch Official: Referee Sim 3D
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Patrol a full 3D stadium, blow for tackles &amp; box dives, signal advantage, raise yellow or red cards, orbit 3D VAR replays, and earn S+ grades.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Best Acc{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.referee.bestAccuracyPct}%
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.referee.matchesOfficiated} matches · {summary.referee.varOverturns} VAR calls
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('referee') && !isAdminUser}
+                  onClick={onSelectReferee}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('referee')
+                      ? isAdminUser
+                        ? 'Play Referee Sim (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Referee Sim'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
               </div>
             </div>
           </article>

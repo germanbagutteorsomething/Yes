@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleDot,
+  ClipboardCheck,
   Compass,
   Crosshair,
   Crown,
@@ -69,6 +70,7 @@ import { PlayerReportModal } from './components/PlayerReportModal';
 import { PoolGameWorkspace } from './components/PoolGameWorkspace';
 import { PuzzlesWorkspace } from './components/PuzzlesWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { RefereeGameWorkspace } from './components/RefereeGameWorkspace';
 import { SkiGameWorkspace } from './components/SkiGameWorkspace';
 import { StrikerGameWorkspace } from './components/StrikerGameWorkspace';
 import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
@@ -369,7 +371,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
   const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
@@ -4210,6 +4212,15 @@ export default function App() {
     setActiveGame('striker');
   }, []);
 
+  const handleSelectReferee = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('referee');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -4219,7 +4230,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -4271,6 +4282,12 @@ export default function App() {
       label: 'Striker 3D',
       icon: <Target className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectStriker,
+    },
+    {
+      id: 'referee',
+      label: 'Referee Sim',
+      icon: <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectReferee,
     },
   ];
 
@@ -4519,8 +4536,8 @@ export default function App() {
             </span>
           </button>
 
-          {/* Zone 2: 5 Concise Single-Line Navigation Links */}
-          <nav aria-label="Games navigation" className="hidden md:flex items-center gap-7 h-full">
+          {/* Zone 2: Concise Single-Line Navigation Links */}
+          <nav aria-label="Games navigation" className="hidden md:flex items-center gap-4 lg:gap-5 h-full">
             {desktopGameNavItems.map((item) => {
               const active = activeGame === item.id;
               return (
@@ -4569,7 +4586,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -4745,7 +4762,7 @@ export default function App() {
       ) : (
       <main
         className={`mx-auto w-full max-w-[1200px] flex-1 ${
-          activeGame === 'ski' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'striker'
+          activeGame === 'ski' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'striker' || activeGame === 'referee'
             ? 'px-2 py-2 sm:px-6 sm:py-6'
             : 'px-4 py-6 sm:px-6 sm:py-8'
         }`}
@@ -4786,6 +4803,7 @@ export default function App() {
             onSelectDrift={handleSelectDrift}
             onSelectBrawl={handleSelectBrawl}
             onSelectStriker={handleSelectStriker}
+            onSelectReferee={handleSelectReferee}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
@@ -4877,16 +4895,17 @@ export default function App() {
           />
         )}
 
-        {activeGame === 'brawl' && (
-          <BrawlGameWorkspace
+        {activeGame === 'striker' && (
+          <StrikerGameWorkspace
             soundEnabled={soundEnabled}
+            onToggleSound={() => setSoundEnabled((s) => !s)}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
           />
         )}
 
-        {activeGame === 'striker' && (
-          <StrikerGameWorkspace
+        {activeGame === 'referee' && (
+          <RefereeGameWorkspace
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled((s) => !s)}
             onBackToHub={handleSelectHub}

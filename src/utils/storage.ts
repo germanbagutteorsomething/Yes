@@ -42,6 +42,12 @@ import type {
   StrikerStadiumTheme,
   StoredStrikerProgress,
 } from '../types/striker';
+import type {
+  RefereeDifficulty,
+  RefereeMatchSummary,
+  RefereeMode,
+  StoredRefereeProgress,
+} from '../types/referee';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -902,6 +908,70 @@ export function recordStrikerMatchResult(params: {
     bestStreak: Math.max(cur.bestStreak, params.bestStreak),
   };
   safeWriteJson(STRIKER_PROGRESS_KEY, next);
+  return next;
+}
+
+const REFEREE_PROGRESS_KEY = 'squareeight_referee_v1';
+
+export function loadRefereeProgress(): StoredRefereeProgress {
+  const raw = safeReadJson<Partial<StoredRefereeProgress>>(REFEREE_PROGRESS_KEY, {});
+  return {
+    selectedMode:
+      raw.selectedMode === 'derby' ||
+      raw.selectedMode === 'cup-final' ||
+      raw.selectedMode === 'var-gauntlet'
+        ? raw.selectedMode
+        : 'standard',
+    selectedDifficulty:
+      raw.selectedDifficulty === 'rookie' ||
+      raw.selectedDifficulty === 'champions' ||
+      raw.selectedDifficulty === 'world-final'
+        ? raw.selectedDifficulty
+        : 'league',
+    matchesOfficiated: typeof raw.matchesOfficiated === 'number' ? raw.matchesOfficiated : 0,
+    perfectGradeMatches: typeof raw.perfectGradeMatches === 'number' ? raw.perfectGradeMatches : 0,
+    totalDecisions: typeof raw.totalDecisions === 'number' ? raw.totalDecisions : 0,
+    correctDecisions: typeof raw.correctDecisions === 'number' ? raw.correctDecisions : 0,
+    varOverturns: typeof raw.varOverturns === 'number' ? raw.varOverturns : 0,
+    yellowsIssued: typeof raw.yellowsIssued === 'number' ? raw.yellowsIssued : 0,
+    redsIssued: typeof raw.redsIssued === 'number' ? raw.redsIssued : 0,
+    penaltiesCalled: typeof raw.penaltiesCalled === 'number' ? raw.penaltiesCalled : 0,
+    bestAccuracyPct: typeof raw.bestAccuracyPct === 'number' ? raw.bestAccuracyPct : 0,
+    xpPoints: typeof raw.xpPoints === 'number' ? raw.xpPoints : 0,
+  };
+}
+
+export function saveRefereeSelection(updates: {
+  selectedMode?: RefereeMode;
+  selectedDifficulty?: RefereeDifficulty;
+}): StoredRefereeProgress {
+  const cur = loadRefereeProgress();
+  const next: StoredRefereeProgress = {
+    ...cur,
+    selectedMode: updates.selectedMode ?? cur.selectedMode,
+    selectedDifficulty: updates.selectedDifficulty ?? cur.selectedDifficulty,
+  };
+  safeWriteJson(REFEREE_PROGRESS_KEY, next);
+  return next;
+}
+
+export function recordRefereeMatchResult(summary: RefereeMatchSummary): StoredRefereeProgress {
+  const cur = loadRefereeProgress();
+  const next: StoredRefereeProgress = {
+    ...cur,
+    matchesOfficiated: cur.matchesOfficiated + 1,
+    perfectGradeMatches:
+      cur.perfectGradeMatches + (summary.grade === 'S+' || summary.grade === 'A' ? 1 : 0),
+    totalDecisions: cur.totalDecisions + summary.decisionsTotal,
+    correctDecisions: cur.correctDecisions + summary.decisionsCorrect,
+    varOverturns: cur.varOverturns + summary.varOverturns,
+    yellowsIssued: cur.yellowsIssued + summary.yellowsIssued,
+    redsIssued: cur.redsIssued + summary.redsIssued,
+    penaltiesCalled: cur.penaltiesCalled + summary.penaltiesAwarded,
+    bestAccuracyPct: Math.max(cur.bestAccuracyPct, summary.accuracyPct),
+    xpPoints: cur.xpPoints + summary.xpEarned,
+  };
+  safeWriteJson(REFEREE_PROGRESS_KEY, next);
   return next;
 }
 

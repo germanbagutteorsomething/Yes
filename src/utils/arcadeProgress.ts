@@ -228,6 +228,33 @@ const STRIKER_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
   },
 ];
 
+const REFEREE_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'referee',
+    title: 'Sharp Whistle',
+    description: 'Make 8 accurate calls in Pitch Official Referee Sim',
+    metric: 'refereeAccurateCalls',
+    target: 8,
+    rewardXp: 75,
+  },
+  {
+    game: 'referee',
+    title: 'Full-Time Official',
+    description: 'Officiate 1 complete match in Referee Sim',
+    metric: 'refereeMatches',
+    target: 1,
+    rewardXp: 90,
+  },
+  {
+    game: 'referee',
+    title: 'FIFA Assessor Tier',
+    description: 'Make 15 accurate calls across Referee Sim matches',
+    metric: 'refereeAccurateCalls',
+    target: 15,
+    rewardXp: 125,
+  },
+];
+
 export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeDefinition[] {
   const seed = hashSeed(`sq8-daily-${dateKey}`);
   const c = CHESS_CHALLENGE_POOL[seed % CHESS_CHALLENGE_POOL.length];
@@ -237,6 +264,7 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
   const d = DRIFT_CHALLENGE_POOL[(seed >>> 16) % DRIFT_CHALLENGE_POOL.length];
   const b = BRAWL_CHALLENGE_POOL[(seed >>> 20) % BRAWL_CHALLENGE_POOL.length];
   const st = STRIKER_CHALLENGE_POOL[(seed >>> 24) % STRIKER_CHALLENGE_POOL.length];
+  const rf = REFEREE_CHALLENGE_POOL[(seed >>> 28) % REFEREE_CHALLENGE_POOL.length];
   return [
     { ...c, id: `${dateKey}-chess` },
     { ...s, id: `${dateKey}-ski` },
@@ -245,6 +273,7 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
     { ...d, id: `${dateKey}-drift` },
     { ...b, id: `${dateKey}-brawl` },
     { ...st, id: `${dateKey}-striker` },
+    { ...rf, id: `${dateKey}-referee` },
   ];
 }
 
@@ -263,6 +292,8 @@ const EMPTY_COUNTERS: DailyProgressCounters = {
   brawlKos: 0,
   strikerGoals: 0,
   strikerWins: 0,
+  refereeMatches: 0,
+  refereeAccurateCalls: 0,
 };
 
 export function loadArcadeState(): StoredArcadeState {
@@ -365,6 +396,8 @@ export function recordDailyProgress(updates: {
   addBrawlKos?: number;
   addStrikerGoals?: number;
   addStrikerWins?: number;
+  addRefereeMatches?: number;
+  addRefereeAccurateCalls?: number;
   bonusXp?: number;
 }): StoredArcadeState {
   const cur = loadArcadeState();
@@ -384,6 +417,9 @@ export function recordDailyProgress(updates: {
     brawlKos: (c.brawlKos ?? 0) + (updates.addBrawlKos ?? 0),
     strikerGoals: (c.strikerGoals ?? 0) + (updates.addStrikerGoals ?? 0),
     strikerWins: (c.strikerWins ?? 0) + (updates.addStrikerWins ?? 0),
+    refereeMatches: (c.refereeMatches ?? 0) + (updates.addRefereeMatches ?? 0),
+    refereeAccurateCalls:
+      (c.refereeAccurateCalls ?? 0) + (updates.addRefereeAccurateCalls ?? 0),
   };
 
   const scaledBonus = Math.round((updates.bonusXp ?? 0) * activeXpMultiplier);
@@ -490,6 +526,7 @@ export function getGameLabel(game: ArcadeGameId): string {
   if (game === 'drift') return 'Apex Drift';
   if (game === 'brawl') return 'Skybound Brawl';
   if (game === 'striker') return 'Striker 3D';
+  if (game === 'referee') return 'Referee Sim';
   return 'Metro Heist';
 }
 

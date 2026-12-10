@@ -2,7 +2,7 @@ import type { DailyChallengeMetric } from './arcade';
 
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
-export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker';
+export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee';
 
 export type AdminActiveArea = 'hub' | AdminControlledGameId;
 
@@ -204,6 +204,7 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'heist', label: 'Metro Heist 3D', subtitle: 'Vault Jobs & Police Chases' },
   { id: 'brawl', label: 'Skybound Brawl', subtitle: '2D Platform Fighter vs Bots' },
   { id: 'striker', label: 'Striker Shootout 3D', subtitle: '3D Flick-to-Curve Penalties & Free Kicks' },
+  { id: 'referee', label: 'Pitch Official: Referee Sim', subtitle: 'Live Officiating, VAR Replay & Cards' },
 ];
 
 export const DEFAULT_UPDATE_MESSAGE =
