@@ -731,7 +731,11 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
       }
     };
 
-    const resolveActiveIncident = (call: FoulDecision, card: CardSanction) => {
+    const resolveActiveIncident = (
+      call: FoulDecision,
+      card: CardSanction,
+      timedOut = false
+    ) => {
       const inc = sim.activeIncident;
       if (!inc) return;
 
@@ -876,13 +880,26 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
       });
 
       if (!sim.keeperEncroachedPending) {
+        const prefix = timedOut ? 'TIME EXPIRED (Auto Play-On) · ' : '';
         sim.liveBanner =
           evalRes.verdict === 'spot-on'
-            ? `SPOT-ON CALL! (${formatCallLabel(call, effectiveCard)})`
+            ? `${prefix}SPOT-ON CALL! (${formatCallLabel(call, effectiveCard)})`
             : evalRes.verdict === 'acceptable'
-            ? `SOLID CALL (${formatCallLabel(call, effectiveCard)})`
-            : `ASSESSOR NOTE: ${evalRes.verdict.toUpperCase()}`;
-        sim.liveSubtext = evalRes.note;
+            ? `${prefix}SOLID CALL (${formatCallLabel(call, effectiveCard)})`
+            : `${prefix}ASSESSOR NOTE: ${evalRes.verdict.toUpperCase()}`;
+
+        const dutyHints: string[] = [];
+        if (sim.freeKickWallPending && !sim.sprayApplied) {
+          dutyHints.push('Press K to Spray 9.15m Foam');
+        }
+        if (sim.swarmActive) {
+          dutyHints.push('Swarm! Press C to Calm or Y to Book');
+        }
+        if (sim.injuredPlayerId) {
+          dutyHints.push('Injury! Press M for Physio');
+        }
+        sim.liveSubtext =
+          dutyHints.length > 0 ? `${evalRes.note} · Next: ${dutyHints.join(' · ')}` : evalRes.note;
       }
 
       sim.activeIncident = null;
@@ -1313,7 +1330,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
           if (!sim.whistlePaused) {
             sim.incidentWindowLeft -= dt;
             if (sim.incidentWindowLeft <= 0) {
-              resolveActiveIncident('play-on', 'none');
+              resolveActiveIncident('play-on', 'none', true);
             }
           }
         }
@@ -2258,12 +2275,21 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         sim.hudAccum = 0;
         const homeRed = players.filter((p) => p.team === 'home' && p.redCarded).length;
         const awayRed = players.filter((p) => p.team === 'away' && p.redCarded).length;
-        const refDist = Math.round(
-          Math.hypot(
-            sim.refX - (sim.activeIncident ? sim.activeIncident.x : sim.ballX),
-            sim.refY - (sim.activeIncident ? sim.activeIncident.y : sim.ballY)
-          )
+        const focusX = sim.activeIncident ? sim.activeIncident.x : sim.ballX;
+        const focusY = sim.activeIncident ? sim.activeIncident.y : sim.ballY;
+        const refDist = Math.round(Math.hypot(sim.refX - focusX, sim.refY - focusY));
+        const targetYaw = Math.atan2(focusX - sim.refX, focusY - sim.refY);
+        const relAngle = Math.atan2(
+          Math.sin(targetYaw - sim.refYaw),
+          Math.cos(targetYaw - sim.refYaw)
         );
+        const homeDots: { x: number; y: number }[] = [];
+        const awayDots: { x: number; y: number }[] = [];
+        for (const pl of players) {
+          if (pl.redCarded) continue;
+          if (pl.team === 'home') homeDots.push({ x: pl.x, y: pl.y });
+          else awayDots.push({ x: pl.x, y: pl.y });
+        }
         onHudRef.current({
           mode,
           difficulty,
@@ -2286,6 +2312,20 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
           refDistanceMeters: refDist,
           autoTrackRef: sim.autoTrackRef,
           activeIncident: sim.activeIncident,
+          incidentWindowLeft: Math.max(0, sim.incidentWindowLeft),
+          incidentWindowMax: diffSpec.decisionWindowSec,
+          targetRelativeAngleRad: relAngle,
+          radarData: {
+            ballX: sim.ballX,
+            ballY: sim.ballY,
+            refX: sim.refX,
+            refY: sim.refY,
+            refYaw: sim.refYaw,
+            incX: sim.activeIncident?.x,
+            incY: sim.activeIncident?.y,
+            homeDots,
+            awayDots,
+          },
           advantageActive: sim.advantageActive,
           advantageTeam: sim.advantageTeam,
           advantageSecondsLeft: Math.max(0, sim.advantageSecondsLeft),

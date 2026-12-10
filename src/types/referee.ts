@@ -140,6 +140,20 @@ export interface RefereeHudSnapshot {
   refDistanceMeters?: number;
   autoTrackRef: boolean;
   activeIncident: PitchIncident | null;
+  incidentWindowLeft: number;
+  incidentWindowMax: number;
+  targetRelativeAngleRad: number;
+  radarData?: {
+    ballX: number;
+    ballY: number;
+    refX: number;
+    refY: number;
+    refYaw: number;
+    incX?: number;
+    incY?: number;
+    homeDots: { x: number; y: number }[];
+    awayDots: { x: number; y: number }[];
+  };
   advantageActive: boolean;
   advantageTeam: 'home' | 'away' | null;
   advantageSecondsLeft: number;
@@ -258,28 +272,28 @@ export const REFEREE_DIFFICULTIES: {
     id: 'rookie',
     label: 'Academy',
     tempoMul: 0.85,
-    decisionWindowSec: 8.5,
+    decisionWindowSec: 10.0,
     strictness: 0.72,
   },
   {
     id: 'league',
     label: 'League Official',
     tempoMul: 1.0,
-    decisionWindowSec: 6.5,
+    decisionWindowSec: 8.0,
     strictness: 0.86,
   },
   {
     id: 'champions',
     label: 'Continental',
     tempoMul: 1.15,
-    decisionWindowSec: 5.2,
+    decisionWindowSec: 6.5,
     strictness: 0.96,
   },
   {
     id: 'world-final',
     label: 'FIFA Final',
     tempoMul: 1.28,
-    decisionWindowSec: 4.3,
+    decisionWindowSec: 5.2,
     strictness: 1.08,
   },
 ];

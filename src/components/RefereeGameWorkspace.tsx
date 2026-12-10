@@ -87,6 +87,9 @@ const INITIAL_HUD: RefereeHudSnapshot = {
   refDistanceMeters: 12,
   autoTrackRef: false,
   activeIncident: null,
+  incidentWindowLeft: 0,
+  incidentWindowMax: 8,
+  targetRelativeAngleRad: 0,
   advantageActive: false,
   advantageTeam: null,
   advantageSecondsLeft: 0,
@@ -115,7 +118,7 @@ const INITIAL_HUD: RefereeHudSnapshot = {
   gauntletIndex: 0,
   gauntletTotal: 10,
   liveBanner: 'Kick-Off Ready',
-  liveSubtext: 'Watch tackles, offsides, handballs, and penalty box duels.',
+  liveSubtext: 'Follow play closely — press Space to Whistle whenever a Foul Alert pops up.',
   incidentLog: [],
 };
 
@@ -910,6 +913,211 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
               onMatchFinished={handleMatchFinished}
               onOpenVar={handleOpenVar}
             />
+
+            {/* Non-blocking Spatial Action Cue, Off-Screen Pointer & Mini Radar */}
+            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-2.5 sm:p-3">
+              {/* Top-Center Live Action Prompt */}
+              <div className="flex justify-center">
+                {hud.varWalkingToBooth ? (
+                  <div className="rounded-xl border border-amber-400/60 bg-stone-950/90 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-md">
+                    Walking to Touchline VAR Monitor...
+                  </div>
+                ) : incident ? (
+                  <div className="w-full max-w-md rounded-xl border border-amber-400/70 bg-stone-950/90 px-3.5 py-2 text-center shadow-md">
+                    <div className="flex items-center justify-between gap-3 text-xs font-bold">
+                      <span className="text-amber-300 truncate">{incident.title}</span>
+                      <span className="font-mono text-[11px] text-white shrink-0 tabular-nums">
+                        {hud.whistlePaused
+                          ? 'PAUSED'
+                          : `${hud.incidentWindowLeft.toFixed(1)}s`}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-stone-200">
+                      {hud.whistlePaused
+                        ? 'Play stopped — pick Card + Call on the right (or press V for VAR)'
+                        : 'Press SPACE to Whistle & pause time, A for Advantage, or make your call'}
+                    </div>
+                    {!hud.whistlePaused && (
+                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-stone-800">
+                        <div
+                          className="h-full bg-amber-400 transition-all duration-100"
+                          style={{
+                            width: `${Math.max(
+                              0,
+                              Math.min(
+                                100,
+                                (hud.incidentWindowLeft / Math.max(0.1, hud.incidentWindowMax)) *
+                                  100
+                              )
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : hud.advantageActive ? (
+                  <div className="rounded-xl border border-emerald-400/60 bg-stone-950/90 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 shadow-md tabular-nums">
+                    Advantage Active ({hud.advantageSecondsLeft.toFixed(1)}s) — Watching if attack develops
+                  </div>
+                ) : hud.keeperEncroachedPending ? (
+                  <div className="rounded-xl border border-rose-400/70 bg-stone-950/90 px-3.5 py-1.5 text-xs font-semibold text-rose-200 shadow-md">
+                    Keeper stepped off line early — Press R to Order Penalty Retake
+                  </div>
+                ) : hud.injuredPlayerPending ? (
+                  <div className="rounded-xl border border-sky-400/60 bg-stone-950/90 px-3.5 py-1.5 text-xs font-semibold text-sky-200 shadow-md">
+                    Player down injured — Press M to Summon Medical Physio
+                  </div>
+                ) : hud.swarmActive ? (
+                  <div className="rounded-xl border border-amber-400/60 bg-stone-950/90 px-3.5 py-1.5 text-xs font-semibold text-amber-200 shadow-md">
+                    Players crowding you — Press C to Calm Captain or Y to Book Dissent
+                  </div>
+                ) : hud.freeKickWallPending && !hud.sprayApplied ? (
+                  <div className="rounded-xl border border-emerald-400/60 bg-stone-950/90 px-3.5 py-1.5 text-xs font-semibold text-emerald-200 shadow-md">
+                    Free Kick Wall — Press K to Spray 9.15m Foam Line
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-white/15 bg-stone-950/80 px-3 py-1 text-[11px] font-medium text-stone-200 tabular-nums">
+                    Open Play · Ball {hud.refDistanceMeters ?? 12}m away
+                    {(hud.refDistanceMeters ?? 12) <= 16
+                      ? ' (Ideal view)'
+                      : ' — Run closer with WASD'}
+                  </div>
+                )}
+              </div>
+
+              {/* Off-Screen Direction Cue in POV Mode */}
+              {cameraMode === 'pov' &&
+                !hud.varWalkingToBooth &&
+                Math.abs(hud.targetRelativeAngleRad) > 0.65 && (
+                  <div className="flex items-center justify-between px-1">
+                    {hud.targetRelativeAngleRad > 0.65 &&
+                    hud.targetRelativeAngleRad < 2.3 ? (
+                      <div className="rounded-lg border border-amber-400/60 bg-stone-950/88 px-2.5 py-1 text-[11px] font-bold text-amber-300">
+                        ← Turn Left (Q / Drag) · {hud.refDistanceMeters ?? 12}m
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+
+                    {Math.abs(hud.targetRelativeAngleRad) >= 2.3 && (
+                      <div className="rounded-lg border border-amber-400/60 bg-stone-950/88 px-2.5 py-1 text-[11px] font-bold text-amber-300">
+                        ↓ Play Behind You (Drag to Turn) · {hud.refDistanceMeters ?? 12}m
+                      </div>
+                    )}
+
+                    {hud.targetRelativeAngleRad < -0.65 &&
+                    hud.targetRelativeAngleRad > -2.3 ? (
+                      <div className="rounded-lg border border-amber-400/60 bg-stone-950/88 px-2.5 py-1 text-[11px] font-bold text-amber-300">
+                        {hud.refDistanceMeters ?? 12}m · Turn Right (E / Drag) →
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                  </div>
+                )}
+
+              {/* Bottom Corner: Mini Tactical Radar + Quick Controls Hint */}
+              <div className="flex items-end justify-between gap-2">
+                {hud.radarData ? (
+                  <svg
+                    viewBox="0 0 105 68"
+                    className="h-[62px] w-[96px] sm:h-[74px] sm:w-[114px] rounded-lg border border-white/20 bg-emerald-950/85 shadow-md shrink-0"
+                    aria-label="Mini pitch radar"
+                  >
+                    <rect
+                      x="1"
+                      y="1"
+                      width="103"
+                      height="66"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.4)"
+                      strokeWidth="1"
+                    />
+                    <line
+                      x1="52.5"
+                      y1="1"
+                      x2="52.5"
+                      y2="67"
+                      stroke="rgba(255,255,255,0.3)"
+                      strokeWidth="0.8"
+                    />
+                    <circle
+                      cx="52.5"
+                      cy="34"
+                      r="9.15"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.28)"
+                      strokeWidth="0.8"
+                    />
+                    <rect
+                      x="1"
+                      y="13.8"
+                      width="16.5"
+                      height="40.4"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.3)"
+                      strokeWidth="0.8"
+                    />
+                    <rect
+                      x="87.5"
+                      y="13.8"
+                      width="16.5"
+                      height="40.4"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.3)"
+                      strokeWidth="0.8"
+                    />
+                    {hud.radarData.homeDots.map((d, i) => (
+                      <circle key={`hr-${i}`} cx={d.x} cy={d.y} r="1.6" fill="#f43f5e" />
+                    ))}
+                    {hud.radarData.awayDots.map((d, i) => (
+                      <circle key={`ar-${i}`} cx={d.x} cy={d.y} r="1.6" fill="#38bdf8" />
+                    ))}
+                    {hud.radarData.incX !== undefined && hud.radarData.incY !== undefined && (
+                      <circle
+                        cx={hud.radarData.incX}
+                        cy={hud.radarData.incY}
+                        r="4.5"
+                        fill="none"
+                        stroke="#f97316"
+                        strokeWidth="1.4"
+                      />
+                    )}
+                    <circle
+                      cx={hud.radarData.ballX}
+                      cy={hud.radarData.ballY}
+                      r="1.9"
+                      fill="#ffffff"
+                      stroke="#09090b"
+                      strokeWidth="0.6"
+                    />
+                    {/* Referee position & facing line */}
+                    <line
+                      x1={hud.radarData.refX}
+                      y1={hud.radarData.refY}
+                      x2={hud.radarData.refX + Math.sin(hud.radarData.refYaw) * 6.5}
+                      y2={hud.radarData.refY + Math.cos(hud.radarData.refYaw) * 6.5}
+                      stroke="#facc15"
+                      strokeWidth="1.2"
+                    />
+                    <circle
+                      cx={hud.radarData.refX}
+                      cy={hud.radarData.refY}
+                      r="2.3"
+                      fill="#facc15"
+                      stroke="#09090b"
+                      strokeWidth="0.7"
+                    />
+                  </svg>
+                ) : (
+                  <span />
+                )}
+
+                <div className="hidden sm:block rounded-lg border border-white/10 bg-stone-950/80 px-2.5 py-1 font-mono text-[10px] text-stone-300">
+                  WASD Move · Shift Sprint · Drag Look · Space Whistle · V VAR
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Linesman Headset & SmartWatch Goal-Line Alert Strip (Non-occluding beneath pitch) */}
@@ -948,13 +1156,13 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
           )}
 
           {/* Live Field Duty Action Bar (Foam Spray, Swarm Control, Physio, Penalty Retake) */}
-          {(hud.freeKickWallPending ||
+          {((hud.freeKickWallPending && !hud.sprayApplied) ||
             hud.swarmActive ||
             hud.injuredPlayerPending ||
             hud.keeperEncroachedPending) && (
             <div className="rounded-2xl border border-emerald-500/40 bg-stone-950 p-3 flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-[11px] font-bold text-emerald-400 uppercase tracking-wide">
-                Field Duty Active
+                Field Duty Ready
               </span>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1059,161 +1267,304 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Right: Officiating Console, Card Drawer & Incident Log */}
+        {/* Right: Context-Aware Officiating Console & Incident Log */}
         <div className="lg:col-span-4 space-y-3">
-          {/* Primary Whistle / Advantage / VAR Controls */}
-          <div className="rounded-2xl border border-stone-800 bg-stone-950 text-stone-100 p-4 space-y-4">
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => sendCommand({ type: 'whistle' })}
-                className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2.5 px-2 text-xs font-bold transition-colors min-h-[54px] ${
-                  incident && !hud.whistlePaused
-                    ? 'border-amber-400 bg-amber-500 text-stone-950 hover:bg-amber-400'
-                    : 'border-stone-700 bg-stone-900 text-stone-100 hover:bg-stone-800'
-                }`}
-              >
-                <span>Whistle</span>
-                <span className="font-mono text-[10px] opacity-75">Space</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!incident || hud.whistlePaused}
-                onClick={() => sendCommand({ type: 'advantage' })}
-                className="flex flex-col items-center justify-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-950/35 hover:bg-emerald-900/50 disabled:opacity-40 disabled:cursor-not-allowed py-2.5 px-2 text-xs font-bold text-emerald-300 transition-colors min-h-[54px]"
-              >
-                <span>Advantage</span>
-                <span className="font-mono text-[10px] opacity-75">A / F</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={!incident}
-                onClick={() => sendCommand({ type: 'open-var' })}
-                className="flex flex-col items-center justify-center gap-1 rounded-xl border border-sky-500/45 bg-sky-950/40 hover:bg-sky-900/55 disabled:opacity-40 disabled:cursor-not-allowed py-2.5 px-2 text-xs font-bold text-sky-300 transition-colors min-h-[54px]"
-              >
-                <span className="inline-flex items-center gap-1">
-                  <MonitorPlay className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>VAR</span>
-                </span>
-                <span className="font-mono text-[10px] opacity-75">V Key</span>
-              </button>
-            </div>
-
-            {/* Step 1: Pocket Card Drawer */}
-            <div className="space-y-2 border-t border-stone-800 pt-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-stone-300">
-                  1. Pocket Card Sanction
-                </span>
-                <span className="font-mono text-[11px] text-stone-400">
-                  Selected: <strong className="text-stone-100">{selectedCard.toUpperCase()}</strong>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-4 gap-1.5">
-                {CARD_OPTIONS.map((c) => {
-                  const active = selectedCard === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setSelectedCard(c.id)}
-                      className={`rounded-xl border py-2.5 px-1.5 text-center text-[11px] font-semibold transition-all min-h-[44px] flex flex-col items-center justify-center gap-1 ${
-                        active ? c.activeClass : c.toneClass
-                      }`}
-                    >
-                      {c.id === 'yellow' && (
-                        <span className="inline-block h-3 w-2.5 rounded-[2px] bg-amber-300 border border-stone-900/30" />
-                      )}
-                      {c.id === 'red' && (
-                        <span className="inline-block h-3 w-2.5 rounded-[2px] bg-rose-400 border border-stone-900/30" />
-                      )}
-                      <span>{c.shortLabel}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Step 2: Official Match Restart Call */}
-            <div className="space-y-2 border-t border-stone-800 pt-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-stone-300">2. Final Decision</span>
-                {incident && (
-                  <span className="font-mono text-[10px] text-amber-400">
-                    {incident.inPenaltyBox ? 'INSIDE 18-YD BOX' : incident.category.toUpperCase()}
+          {incident ? (
+            /* ACTIVE FLASHPOINT CONSOLE */
+            <div className="rounded-2xl border border-amber-500/50 bg-stone-950 text-stone-100 p-4 space-y-4">
+              {/* Plain-English What Happened Header */}
+              <div className="space-y-1.5 border-b border-stone-800 pb-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-bold text-amber-400">
+                    {incident.inPenaltyBox ? 'INSIDE 18-YD BOX' : incident.category.toUpperCase()} · {hud.refDistanceMeters ?? 12}m AWAY
                   </span>
-                )}
+                  <span className="font-mono text-xs font-bold tabular-nums text-white">
+                    {hud.whistlePaused
+                      ? 'PAUSED'
+                      : `${hud.incidentWindowLeft.toFixed(1)}s`}
+                  </span>
+                </div>
+                <h3 className="font-display text-base font-bold text-white leading-snug">
+                  {incident.title}
+                </h3>
+                <p className="text-xs text-stone-300 leading-relaxed">{incident.subtitle}</p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              {/* Quick Pause / Advantage / VAR */}
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={!incident}
-                  onClick={() => handleDecision('play-on')}
-                  className="rounded-xl border border-stone-700 bg-stone-900 hover:bg-stone-800 disabled:opacity-35 disabled:cursor-not-allowed py-3 px-3 text-xs font-bold text-stone-100 transition-colors min-h-[46px]"
-                >
-                  Play On / Clean
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!incident}
-                  onClick={() => handleDecision('free-kick')}
-                  className="rounded-xl border border-amber-500/40 bg-amber-950/35 hover:bg-amber-900/55 disabled:opacity-35 disabled:cursor-not-allowed py-3 px-3 text-xs font-bold text-amber-200 transition-colors min-h-[46px]"
-                >
-                  Free Kick
-                </button>
-
-                <button
-                  type="button"
-                  disabled={!incident}
-                  onClick={() => handleDecision('penalty')}
-                  className={`rounded-xl border py-3 px-3 text-xs font-bold transition-colors min-h-[46px] disabled:opacity-35 disabled:cursor-not-allowed ${
-                    incident?.inPenaltyBox
-                      ? 'border-rose-500/70 bg-rose-950/50 hover:bg-rose-900/70 text-rose-200'
-                      : 'border-stone-700 bg-stone-900 hover:bg-stone-800 text-stone-300'
+                  onClick={() => sendCommand({ type: 'whistle' })}
+                  className={`flex flex-col items-center justify-center gap-0.5 rounded-xl border py-2 px-2 text-xs font-bold transition-colors min-h-[54px] ${
+                    !hud.whistlePaused
+                      ? 'border-amber-400 bg-amber-500 text-stone-950 hover:bg-amber-400'
+                      : 'border-emerald-500/40 bg-emerald-950/40 text-emerald-300'
                   }`}
                 >
-                  Penalty Kick
+                  <span>{hud.whistlePaused ? 'Play Paused' : 'Whistle'}</span>
+                  <span className="font-mono text-[10px] opacity-80">
+                    {hud.whistlePaused ? 'Frozen' : 'Space (Pause)'}
+                  </span>
                 </button>
 
-                {incident?.category === 'offside' ? (
+                <button
+                  type="button"
+                  disabled={hud.whistlePaused}
+                  onClick={() => sendCommand({ type: 'advantage' })}
+                  className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-emerald-500/40 bg-emerald-950/35 hover:bg-emerald-900/50 disabled:opacity-40 disabled:cursor-not-allowed py-2 px-2 text-xs font-bold text-emerald-300 transition-colors min-h-[54px]"
+                >
+                  <span>Advantage</span>
+                  <span className="font-mono text-[10px] opacity-75">Play On (A)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => sendCommand({ type: 'open-var' })}
+                  className="flex flex-col items-center justify-center gap-0.5 rounded-xl border border-sky-500/45 bg-sky-950/40 hover:bg-sky-900/55 py-2 px-2 text-xs font-bold text-sky-300 transition-colors min-h-[54px]"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <MonitorPlay className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>VAR</span>
+                  </span>
+                  <span className="font-mono text-[10px] opacity-75">Replay (V)</span>
+                </button>
+              </div>
+
+              {/* Step 1: Pocket Card Drawer */}
+              <div className="space-y-2 border-t border-stone-800 pt-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-stone-200">
+                    1. Pick Card (Optional)
+                  </span>
+                  <span className="font-mono text-[11px] text-stone-400">
+                    {selectedCard === 'none' ? 'No card' : selectedCard.toUpperCase()}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {CARD_OPTIONS.map((c) => {
+                    const active = selectedCard === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSelectedCard(c.id)}
+                        className={`rounded-xl border py-2 px-1.5 text-center text-[11px] font-semibold transition-all min-h-[44px] flex flex-col items-center justify-center gap-1 ${
+                          active ? c.activeClass : c.toneClass
+                        }`}
+                      >
+                        {c.id === 'yellow' && (
+                          <span className="inline-block h-3 w-2.5 rounded-[2px] bg-amber-300 border border-stone-900/30" />
+                        )}
+                        {c.id === 'red' && (
+                          <span className="inline-block h-3 w-2.5 rounded-[2px] bg-rose-400 border border-stone-900/30" />
+                        )}
+                        <span>{c.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 2: Official Match Restart Call */}
+              <div className="space-y-2 border-t border-stone-800 pt-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-stone-200">2. Deliver Final Call</span>
+                  <span className="text-[11px] text-stone-400">Applies chosen card</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={!incident}
-                    onClick={() => handleDecision('offside-flag')}
-                    className="rounded-xl border border-sky-500/50 bg-sky-950/45 hover:bg-sky-900/65 py-3 px-3 text-xs font-bold text-sky-200 transition-colors min-h-[46px] inline-flex items-center justify-center gap-1.5"
+                    onClick={() => handleDecision('play-on')}
+                    className="rounded-xl border border-stone-700 bg-stone-900 hover:bg-stone-800 py-3 px-3 text-xs font-bold text-stone-100 transition-colors min-h-[46px]"
                   >
-                    <Flag className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Offside Flag</span>
+                    Play On / Clean
                   </button>
-                ) : (
+
                   <button
                     type="button"
-                    disabled={!incident}
-                    onClick={() => handleDecision('disallow-goal')}
-                    className="rounded-xl border border-stone-700 bg-stone-900 hover:bg-stone-800 disabled:opacity-35 disabled:cursor-not-allowed py-3 px-3 text-xs font-bold text-stone-300 transition-colors min-h-[46px]"
+                    onClick={() => handleDecision('free-kick')}
+                    className="rounded-xl border border-amber-500/40 bg-amber-950/35 hover:bg-amber-900/55 py-3 px-3 text-xs font-bold text-amber-200 transition-colors min-h-[46px]"
                   >
-                    Disallow Goal
+                    Free Kick
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleDecision('penalty')}
+                    className={`rounded-xl border py-3 px-3 text-xs font-bold transition-colors min-h-[46px] ${
+                      incident.inPenaltyBox
+                        ? 'border-rose-500/70 bg-rose-950/50 hover:bg-rose-900/70 text-rose-200'
+                        : 'border-stone-700 bg-stone-900 hover:bg-stone-800 text-stone-300'
+                    }`}
+                  >
+                    Penalty Kick
+                  </button>
+
+                  {incident.category === 'offside' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDecision('offside-flag')}
+                      className="rounded-xl border border-sky-500/50 bg-sky-950/45 hover:bg-sky-900/65 py-3 px-3 text-xs font-bold text-sky-200 transition-colors min-h-[46px] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Offside Flag</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleDecision('disallow-goal')}
+                      className="rounded-xl border border-stone-700 bg-stone-900 hover:bg-stone-800 py-3 px-3 text-xs font-bold text-stone-300 transition-colors min-h-[46px]"
+                    >
+                      Disallow Goal
+                    </button>
+                  )}
+                </div>
+
+                {incident.category === 'offside' && (
+                  <button
+                    type="button"
+                    onClick={() => handleDecision('goal-stands')}
+                    className="w-full rounded-xl border border-emerald-500/55 bg-emerald-950/45 hover:bg-emerald-900/65 py-3 px-3 text-xs font-bold text-emerald-200 transition-colors min-h-[46px] inline-flex items-center justify-center gap-1.5"
+                  >
+                    <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                    <span>Onside — Goal Stands!</span>
                   </button>
                 )}
               </div>
-
-              {incident?.category === 'offside' && (
-                <button
-                  type="button"
-                  onClick={() => handleDecision('goal-stands')}
-                  className="w-full rounded-xl border border-emerald-500/55 bg-emerald-950/45 hover:bg-emerald-900/65 py-3 px-3 text-xs font-bold text-emerald-200 transition-colors min-h-[46px] inline-flex items-center justify-center gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                  <span>Onside — Goal Stands!</span>
-                </button>
-              )}
             </div>
-          </div>
+          ) : (
+            /* OPEN PLAY GUIDANCE CONSOLE */
+            <div className="rounded-2xl border border-stone-800 bg-stone-950 text-stone-100 p-4 space-y-4">
+              <div className="space-y-1">
+                <div className="font-mono text-[11px] font-bold text-emerald-400">
+                  OPEN PLAY · WATCHING THE PITCH
+                </div>
+                <h3 className="font-display text-base font-bold text-white">
+                  Stay Close &amp; Spot Fouls
+                </h3>
+                <p className="text-xs text-stone-400 leading-relaxed">
+                  Follow the ball within 16m for top assessor positioning. When a flashpoint happens, decision buttons unlock right here.
+                </p>
+              </div>
+
+              {/* Positioning & Action Readiness */}
+              <div className="rounded-xl border border-stone-800 bg-stone-900/80 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-stone-400">Distance to Play</span>
+                  <span
+                    className={`font-mono font-bold tabular-nums ${
+                      (hud.refDistanceMeters ?? 12) <= 16
+                        ? 'text-emerald-400'
+                        : 'text-amber-300'
+                    }`}
+                  >
+                    {hud.refDistanceMeters ?? 12}m ·{' '}
+                    {(hud.refDistanceMeters ?? 12) <= 16 ? 'Good View' : 'Move Closer'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => sendCommand({ type: 'toggle-auto-track' })}
+                    className={`flex-1 rounded-lg border py-2 px-3 text-xs font-semibold transition-colors ${
+                      hud.autoTrackRef
+                        ? 'border-emerald-500/50 bg-emerald-950/40 text-emerald-300'
+                        : 'border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800'
+                    }`}
+                  >
+                    {hud.autoTrackRef ? 'Auto-Jogging: ON' : 'Let Ref Auto-Jog'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => sendCommand({ type: 'whistle' })}
+                    className="rounded-lg border border-stone-700 bg-stone-900 hover:bg-stone-800 py-2 px-3 text-xs font-semibold text-stone-200 transition-colors"
+                  >
+                    Whistle (Space)
+                  </button>
+                </div>
+              </div>
+
+              {/* Optional Field Duties (Show prominently right here when triggered!) */}
+              {((hud.freeKickWallPending && !hud.sprayApplied) ||
+                hud.swarmActive ||
+                hud.injuredPlayerPending ||
+                hud.keeperEncroachedPending) && (
+                <div className="rounded-xl border border-emerald-500/50 bg-emerald-950/25 p-3 space-y-2">
+                  <div className="font-mono text-[11px] font-bold text-emerald-300">
+                    FIELD DUTY RIGHT NOW
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {hud.freeKickWallPending && !hud.sprayApplied && (
+                      <button
+                        type="button"
+                        onClick={() => sendCommand({ type: 'spray-foam' })}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-stone-100 hover:bg-white py-2 px-3 text-xs font-bold text-stone-950 transition-colors"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Spray 9.15m Free-Kick Foam (K)</span>
+                      </button>
+                    )}
+                    {hud.swarmActive && (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => sendCommand({ type: 'calm-captain' })}
+                          className="rounded-lg border border-emerald-500/50 bg-emerald-950/60 hover:bg-emerald-900 py-2 px-2 text-xs font-bold text-emerald-200 transition-colors"
+                        >
+                          Calm Captain (C)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => sendCommand({ type: 'book-dissent' })}
+                          className="rounded-lg bg-amber-500 hover:bg-amber-400 py-2 px-2 text-xs font-bold text-stone-950 transition-colors"
+                        >
+                          Yellow Dissent (Y)
+                        </button>
+                      </div>
+                    )}
+                    {hud.injuredPlayerPending && (
+                      <button
+                        type="button"
+                        onClick={() => sendCommand({ type: 'summon-physio' })}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-sky-500/50 bg-sky-950/60 hover:bg-sky-900 py-2 px-3 text-xs font-bold text-sky-200 transition-colors"
+                      >
+                        <HeartPulse className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Summon Physio (M)</span>
+                      </button>
+                    )}
+                    {hud.keeperEncroachedPending && (
+                      <button
+                        type="button"
+                        onClick={() => sendCommand({ type: 'retake-penalty' })}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 py-2 px-3 text-xs font-bold text-white transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Order Penalty Retake (R)</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Step-by-Step Quick Flow */}
+              <div className="border-t border-stone-800 pt-3 space-y-2 text-xs text-stone-300">
+                <div className="font-semibold text-stone-200">What to Do Each Play</div>
+                <ol className="space-y-1.5 text-[11px] text-stone-400 list-decimal list-inside">
+                  <li>
+                    <strong className="text-stone-200">Move &amp; Look:</strong> WASD to jog, Shift to sprint, drag view to look around.
+                  </li>
+                  <li>
+                    <strong className="text-stone-200">Foul Alert:</strong> Press <strong className="text-amber-300">Space</strong> to blow your whistle and freeze the countdown.
+                  </li>
+                  <li>
+                    <strong className="text-stone-200">Check &amp; Rule:</strong> Press <strong className="text-sky-300">V</strong> for slow-mo VAR replay, then pick Card + Restart.
+                  </li>
+                </ol>
+              </div>
+            </div>
+          )}
 
           {/* Live Assessor Call Log */}
           <div className="rounded-2xl border border-stone-800 bg-stone-950 text-stone-100 overflow-hidden">
