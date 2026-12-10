@@ -110,23 +110,48 @@ export function generateFlashpointIncident(params: {
   half: 1 | 2;
   homeHeat: number;
   awayHeat: number;
+  ballX?: number;
+  ballY?: number;
+  possessorId?: string | null;
 }): PitchIncident {
-  const { id, minute, mode, players, refX, refY, half, homeHeat, awayHeat } = params;
+  const { id, minute, mode, players, refX, refY, half, homeHeat, awayHeat, ballX, ballY, possessorId } = params;
 
   const activeHome = players.filter((p) => p.team === 'home' && !p.redCarded && p.role !== 'gk');
   const activeAway = players.filter((p) => p.team === 'away' && !p.redCarded && p.role !== 'gk');
 
-  const faultTeam: 'home' | 'away' = Math.random() < 0.5 ? 'home' : 'away';
-  const victimTeam: 'home' | 'away' = faultTeam === 'home' ? 'away' : 'home';
+  const carrier =
+    mode !== 'var-gauntlet' && possessorId
+      ? players.find((p) => p.id === possessorId && !p.redCarded && p.role !== 'gk')
+      : undefined;
+
+  let faultTeam: 'home' | 'away' = Math.random() < 0.5 ? 'home' : 'away';
+  let victimTeam: 'home' | 'away' = faultTeam === 'home' ? 'away' : 'home';
+  let victim =
+    (victimTeam === 'home' ? activeHome : activeAway)[
+      Math.floor(Math.random() * Math.max(1, (victimTeam === 'home' ? activeHome : activeAway).length))
+    ] ?? players[0];
+
+  if (carrier) {
+    victim = carrier;
+    victimTeam = carrier.team;
+    faultTeam = carrier.team === 'home' ? 'away' : 'home';
+  }
+
   const faultPool = faultTeam === 'home' ? activeHome : activeAway;
-  const victimPool = victimTeam === 'home' ? activeHome : activeAway;
-
   const offender =
-    faultPool[Math.floor(Math.random() * Math.max(1, faultPool.length))] ?? players[1];
-  const victim =
-    victimPool[Math.floor(Math.random() * Math.max(1, victimPool.length))] ?? players[0];
+    carrier && faultPool.length > 0
+      ? faultPool.reduce((best, p) => {
+          const db = Math.hypot(best.x - victim.x, best.y - victim.y);
+          const dp = Math.hypot(p.x - victim.x, p.y - victim.y);
+          return dp < db ? p : best;
+        }, faultPool[0])
+      : faultPool[Math.floor(Math.random() * Math.max(1, faultPool.length))] ?? players[1];
 
-  // Pick incident category weighted by mode and team heat
+  const liveX = ballX ?? victim.x;
+  const liveY = ballY ?? victim.y;
+  const nearBox = liveX < 25 || liveX > 80;
+
+  // Pick incident category weighted by live pitch zone, mode, and team heat
   const roll = Math.random();
   let category: IncidentCategory = 'tackle';
   if (mode === 'var-gauntlet') {
@@ -139,28 +164,27 @@ export function generateFlashpointIncident(params: {
       'tackle',
     ];
     category = cats[Math.floor(Math.random() * cats.length)];
-  } else if ((homeHeat > 68 || awayHeat > 68) && roll < 0.16) {
+  } else if ((homeHeat > 68 || awayHeat > 68) && roll < 0.14) {
     category = 'dissent';
-  } else if (roll < 0.25) {
-    category = 'tackle';
-  } else if (roll < 0.44) {
-    category = 'penalty-box';
-  } else if (roll < 0.63) {
-    category = 'offside';
-  } else if (roll < 0.77) {
-    category = 'handball';
-  } else if (roll < 0.9) {
-    category = 'tactical-foul';
+  } else if (nearBox) {
+    if (roll < 0.36) category = 'penalty-box';
+    else if (roll < 0.6) category = 'offside';
+    else if (roll < 0.78) category = 'handball';
+    else if (roll < 0.9) category = 'simulation';
+    else category = 'tackle';
   } else {
-    category = 'simulation';
+    if (roll < 0.42) category = 'tackle';
+    else if (roll < 0.68) category = 'tactical-foul';
+    else if (roll < 0.84) category = 'handball';
+    else category = 'offside';
   }
 
   // Attacking direction for victimTeam (Left->Right for home in H1, vice versa)
   const victimAttacksRight =
     (victimTeam === 'home' && half === 1) || (victimTeam === 'away' && half === 2);
 
-  let ix = 52.5;
-  let iy = 34;
+  let ix = Math.max(12, Math.min(93, liveX));
+  let iy = Math.max(10, Math.min(58, liveY));
   let title = '';
   let subtitle = '';
   let trueFoul: FoulDecision = 'free-kick';
@@ -173,25 +197,23 @@ export function generateFlashpointIncident(params: {
   let isSimulationDive = false;
 
   if (category === 'dissent') {
-    ix = 52.5 + (Math.random() - 0.5) * 18;
-    iy = 65.5;
+    ix = 52.5 + (Math.random() - 0.5) * 16;
+    iy = 64.5;
     title = `${faultTeam === 'home' ? 'Home' : 'Away'} Touchline Eruption!`;
     subtitle = `Players & manager surround you screaming over tempo — establish authority!`;
     trueFoul = 'play-on';
-    const severe = mode === 'derby' ? Math.random() < 0.42 : Math.random() < 0.22;
+    const severe = mode === 'derby' ? Math.random() < 0.4 : Math.random() < 0.2;
     trueCard = severe ? 'red' : Math.random() < 0.72 ? 'yellow' : 'warning';
     contactSeverity = severe ? 88 : 52;
   } else if (category === 'offside') {
     const defGoalX = victimAttacksRight ? 105 : 0;
     const defLineX = victimAttacksRight ? 84 : 21;
-    // Place incident near penalty edge; margin positive = offside, negative = onside!
     const isActuallyOffside = Math.random() < 0.54;
     offsideMarginCm = isActuallyOffside
       ? Math.round(14 + Math.random() * 52)
       : -Math.round(14 + Math.random() * 48);
     ix = defLineX + (victimAttacksRight ? offsideMarginCm * 0.035 : -offsideMarginCm * 0.035);
-    iy = 20 + Math.random() * 28;
-    // Note: for offside, victimTeam is the attacking striker being judged!
+    iy = carrier ? Math.max(16, Math.min(52, liveY)) : 20 + Math.random() * 28;
     title = `Tight Offside & Breakaway Shot!`;
     subtitle = `Linesman raises flag late as ${victim.name} (#${victim.number}) bursts toward goal (${Math.round(defGoalX)}m end).`;
     trueFoul = isActuallyOffside ? 'offside-flag' : 'goal-stands';
@@ -199,8 +221,8 @@ export function generateFlashpointIncident(params: {
     ballTouchedFirst = true;
     contactSeverity = 20;
   } else if (category === 'penalty-box') {
-    ix = victimAttacksRight ? 92 + Math.random() * 7 : 6 + Math.random() * 7;
-    iy = 20 + Math.random() * 28;
+    ix = victimAttacksRight ? 92 + Math.random() * 6 : 7 + Math.random() * 6;
+    iy = carrier ? Math.max(18, Math.min(50, liveY)) : 20 + Math.random() * 28;
     const cleanWin = Math.random() < 0.34;
     if (cleanWin) {
       ballTouchedFirst = true;
@@ -211,7 +233,7 @@ export function generateFlashpointIncident(params: {
       trueCard = 'none';
     } else {
       ballTouchedFirst = false;
-      const dogso = Math.random() < 0.25;
+      const dogso = Math.random() < 0.24;
       isLastDefenderDogso = dogso;
       contactSeverity = dogso ? 82 : 66;
       title = `18-Yard Box Collision!`;
@@ -220,23 +242,23 @@ export function generateFlashpointIncident(params: {
       trueCard = dogso ? 'red' : Math.random() < 0.58 ? 'yellow' : 'none';
     }
   } else if (category === 'simulation') {
-    ix = victimAttacksRight ? 91 + Math.random() * 7 : 7 + Math.random() * 7;
-    iy = 22 + Math.random() * 24;
+    ix = victimAttacksRight ? 91 + Math.random() * 6 : 8 + Math.random() * 6;
+    iy = carrier ? Math.max(20, Math.min(48, liveY)) : 22 + Math.random() * 24;
     isSimulationDive = true;
     ballTouchedFirst = false;
     contactSeverity = 12;
     title = `Penalty Appeal — Contact or Dive?`;
     subtitle = `${victim.name} (#${victim.number}) hits the turf dramatically inside the box!`;
-    trueFoul = 'free-kick'; // Free kick going OUT to defending team + Yellow for Dive!
+    trueFoul = 'free-kick';
     trueCard = 'yellow';
   } else if (category === 'handball') {
-    const inside = Math.random() < 0.62;
+    const inside = nearBox && Math.random() < 0.65;
     ix = inside
       ? victimAttacksRight
-        ? 93 + Math.random() * 6
-        : 6 + Math.random() * 6
-      : 32 + Math.random() * 41;
-    iy = 22 + Math.random() * 24;
+        ? 93 + Math.random() * 5
+        : 7 + Math.random() * 5
+      : Math.max(24, Math.min(81, liveX));
+    iy = carrier ? Math.max(18, Math.min(50, liveY)) : 22 + Math.random() * 24;
     handballUnnaturalArm = Math.random() < 0.62;
     title = inside ? `Box Handball Shout!` : `Midfield Handball Appeal!`;
     subtitle = `Shot strikes ${offender.name} (#${offender.number}) near the torso — arm tucked or raised?`;
@@ -250,9 +272,9 @@ export function generateFlashpointIncident(params: {
       contactSeverity = 18;
     }
   } else if (category === 'tactical-foul') {
-    ix = victimAttacksRight ? 68 + Math.random() * 14 : 23 + Math.random() * 14;
-    iy = 16 + Math.random() * 36;
-    const isDogso = Math.random() < 0.34;
+    ix = carrier ? Math.max(24, Math.min(81, liveX)) : victimAttacksRight ? 68 + Math.random() * 14 : 23 + Math.random() * 14;
+    iy = carrier ? Math.max(14, Math.min(54, liveY)) : 16 + Math.random() * 36;
+    const isDogso = Math.random() < 0.3;
     isLastDefenderDogso = isDogso;
     contactSeverity = isDogso ? 84 : 62;
     title = isDogso ? `Last-Man Pull Down!` : `Counter-Attack Shirt Pull!`;
@@ -260,9 +282,9 @@ export function generateFlashpointIncident(params: {
     trueFoul = 'free-kick';
     trueCard = isDogso ? 'red' : 'yellow';
   } else {
-    // Open-play slide tackle
-    ix = 28 + Math.random() * 49;
-    iy = 12 + Math.random() * 44;
+    // Open-play slide tackle right around live ball coordinates
+    ix = carrier ? Math.max(22, Math.min(83, liveX)) : 28 + Math.random() * 49;
+    iy = carrier ? Math.max(12, Math.min(56, liveY)) : 12 + Math.random() * 44;
     const tackleTypeRoll = Math.random();
     if (tackleTypeRoll < 0.25) {
       ballTouchedFirst = true;

@@ -245,8 +245,11 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
     scene.add(stadium.root);
     disposables.push(...stadium.disposables);
 
-    // Build 22 Upgraded 14-Part 3D Players (Squad Numbers, Captain Bands, Diverse Hair)
-    const playerRigs = new Map<string, { rig: RefActorRig; prevX: number; prevZ: number; yaw: number }>();
+    // Build 22 Upgraded 16-Part 3D Players (Squad Numbers, Captain Bands, Diverse Hair)
+    const playerRigs = new Map<
+      string,
+      { rig: RefActorRig; prevX: number; prevZ: number; yaw: number; stridePhase: number }
+    >();
     const skinTones = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
     const hairTones = [0x1c1917, 0x451a03, 0xd97706, 0x09090b];
 
@@ -264,7 +267,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         skinHex: skinTones[idx % skinTones.length],
         hairHex: hairTones[idx % hairTones.length],
         squadNumber: p.number,
-        hairStyle: idx % 4,
+        hairStyle: idx % 5,
         isCaptain: p.number === 4 || p.number === 6,
         isKeeper: isGk,
         shadowTex,
@@ -279,6 +282,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         prevX: wx,
         prevZ: wz,
         yaw: p.team === 'home' ? Math.PI / 2 : -Math.PI / 2,
+        stridePhase: p.number * 0.7,
       });
     });
 
@@ -449,12 +453,28 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
       ballTargetX: 52.5,
       ballTargetY: 34,
       ballPassTimer: 0,
+      possessorId: 'home-6' as string | null,
+      dribbleTimer: 2.1,
+      passAnim: null as {
+        fromX: number;
+        fromY: number;
+        toX: number;
+        toY: number;
+        receiverId: string | null;
+        isShot: boolean;
+        loft: number;
+        elapsed: number;
+        duration: number;
+      } | null,
       refX: 52.5,
-      refY: 45,
+      refY: 46,
+      refVx: 0,
+      refVy: 0,
       refYaw: Math.PI,
-      refLookPitch: -0.09,
+      refLookPitch: -0.07,
       manualLookHoldTimer: 0,
       refStamina: 100,
+      refStridePhase: 0,
       autoTrackRef: false,
       cardRaiseTimer: 0,
       cardRaiseType: 'yellow' as 'yellow' | 'red',
@@ -468,7 +488,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
       incidentAnimTime: 0,
       impactSprayFired: false,
       incidentWindowLeft: 0,
-      nextIncidentTimer: mode === 'var-gauntlet' ? 0.6 : 3.8,
+      nextIncidentTimer: mode === 'var-gauntlet' ? 0.6 : 6.5,
       whistlePaused: false,
       varOpen: false,
       varWalkingToBooth: false,
@@ -883,7 +903,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         }
       } else {
         sim.nextIncidentTimer =
-          mode === 'derby' ? 4.8 + Math.random() * 2.5 : 5.6 + Math.random() * 3.0;
+          mode === 'derby' ? 7.5 + Math.random() * 3.0 : 9.0 + Math.random() * 4.5;
       }
     };
 
@@ -902,6 +922,9 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         half: sim.half,
         homeHeat: sim.homeHeat,
         awayHeat: sim.awayHeat,
+        ballX: sim.ballX,
+        ballY: sim.ballY,
+        possessorId: sim.possessorId,
       });
       sim.activeIncident = inc;
       sim.incidentAnimTime = 0;
@@ -1160,6 +1183,10 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
       // VAR Booth Walk-Up Transition
       if (sim.varWalkingToBooth) {
         sim.varWalkTimer -= dt;
+        sim.refVx = 0;
+        sim.refVy = 0;
+        sim.refStridePhase += dt * 8.5;
+        sim.headBobPhase += dt * 7.2;
         sim.refX = THREE.MathUtils.damp(sim.refX, 52.5, 6, dt);
         sim.refY = THREE.MathUtils.damp(sim.refY, 66.2, 6, dt);
         sim.refYaw = Math.atan2(0, 1); // Face south toward touchline booth
@@ -1199,31 +1226,10 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             }
           }
         } else if (!sim.whistlePaused && mode !== 'var-gauntlet') {
-          const minPerSec = mode === 'cup-final' ? 0.44 : 0.52;
+          const minPerSec = mode === 'cup-final' ? 0.34 : 0.38;
           sim.matchClockSec += dt;
           sim.matchMinute += dt * minPerSec * diffSpec.tempoMul;
           sim.addedTimeMin = Math.min(5, Math.max(1, Math.round(sim.pendingStoppageSec / 18)));
-
-          // Periodic Goal-Line Technology Watch Check
-          sim.nextGoalLineCheckTimer -= dt;
-          if (sim.nextGoalLineCheckTimer <= 0 && !sim.activeIncident) {
-            sim.nextGoalLineCheckTimer = 18 + Math.random() * 14;
-            const isGoal = Math.random() < 0.48;
-            const marginMm = isGoal ? Math.round(3 + Math.random() * 18) : -Math.round(4 + Math.random() * 16);
-            sim.goalLineAlert = { verdict: isGoal ? 'GOAL' : 'NO GOAL', marginMm };
-            sim.goalLineTimer = 4.2;
-            fpsHands.watchScreenMat.emissive.setHex(isGoal ? 0x10b981 : 0xf59e0b);
-            refereeAudio.playGoalLineWatch(soundRef.current, isGoal);
-            if (isGoal) {
-              if (Math.random() < 0.5) sim.homeScore += 1;
-              else sim.awayScore += 1;
-              refereeAudio.playCrowdReaction(soundRef.current, 'cheer');
-            }
-            sim.liveBanner = `WATCH ALERT: GOAL-LINE ${isGoal ? 'GOAL!' : 'NO GOAL'} (${marginMm > 0 ? '+' : ''}${marginMm}mm)`;
-            sim.liveSubtext = isGoal
-              ? 'Hawk-Eye smartwatch confirms full ball crossed line!'
-              : 'Smartwatch shows ball did not fully cross goal line — play on!';
-          }
 
           if (sim.half === 1 && sim.matchMinute >= 45 + sim.addedTimeMin) {
             sim.halftimePaused = true;
@@ -1433,18 +1439,140 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             p.y += (Math.max(2, Math.min(66, ty)) - p.y) * Math.min(1, dt * 8.5);
           }
         } else if (!sim.whistlePaused && !sim.penaltyKickAnim) {
-          sim.ballPassTimer -= dt;
-          if (sim.ballPassTimer <= 0 && !sim.shootoutActive) {
-            sim.ballPassTimer = 0.95 + Math.random() * 1.1;
-            sim.ballTargetX = 14 + Math.random() * 77;
-            sim.ballTargetY = 8 + Math.random() * 52;
-          }
           const prevBX = sim.ballX;
           const prevBY = sim.ballY;
+
           if (!sim.shootoutActive) {
-            sim.ballX += (sim.ballTargetX - sim.ballX) * Math.min(1, dt * 2.8);
-            sim.ballY += (sim.ballTargetY - sim.ballY) * Math.min(1, dt * 2.8);
-            sim.ballZ = BALL_RADIUS + Math.abs(Math.sin(sim.elapsed * 5.2)) * 0.14;
+            if (sim.passAnim) {
+              sim.passAnim.elapsed += dt;
+              const u = Math.min(1, sim.passAnim.elapsed / sim.passAnim.duration);
+              const easeU = 1 - Math.pow(1 - u, 1.35);
+              sim.ballX =
+                sim.passAnim.fromX + (sim.passAnim.toX - sim.passAnim.fromX) * easeU;
+              sim.ballY =
+                sim.passAnim.fromY + (sim.passAnim.toY - sim.passAnim.fromY) * easeU;
+              sim.ballZ = BALL_RADIUS + Math.sin(u * Math.PI) * sim.passAnim.loft;
+
+              if (u >= 1) {
+                const finishedPass = sim.passAnim;
+                sim.passAnim = null;
+                sim.ballZ = BALL_RADIUS;
+
+                if (finishedPass.isShot) {
+                  // Shot reached the goal mouth — check Goal-Line SmartWatch!
+                  const attackingHome = finishedPass.toX > 52.5 ? sim.half === 1 : sim.half === 2;
+                  const goalRoll = Math.random();
+                  if (goalRoll < 0.28) {
+                    const isGoal = Math.random() < 0.45;
+                    const marginMm = isGoal
+                      ? Math.round(3 + Math.random() * 19)
+                      : -Math.round(3 + Math.random() * 15);
+                    sim.goalLineAlert = { verdict: isGoal ? 'GOAL' : 'NO GOAL', marginMm };
+                    sim.goalLineTimer = 4.2;
+                    fpsHands.watchScreenMat.emissive.setHex(isGoal ? 0x10b981 : 0xf59e0b);
+                    refereeAudio.playGoalLineWatch(soundRef.current, isGoal);
+                    if (isGoal) {
+                      if (attackingHome) sim.homeScore += 1;
+                      else sim.awayScore += 1;
+                      refereeAudio.playCrowdReaction(soundRef.current, 'cheer');
+                    }
+                    sim.liveBanner = `WATCH ALERT: GOAL-LINE ${isGoal ? 'GOAL!' : 'NO GOAL'} (${marginMm > 0 ? '+' : ''}${marginMm}mm)`;
+                    sim.liveSubtext = isGoal
+                      ? 'Hawk-Eye smartwatch confirms ball crossed line!'
+                      : 'Smartwatch shows goal-line clearance — play on!';
+                  }
+                  const gk = players.find(
+                    (pl) =>
+                      pl.role === 'gk' &&
+                      pl.team === (attackingHome ? 'away' : 'home')
+                  );
+                  sim.possessorId = gk?.id ?? null;
+                  sim.dribbleTimer = 1.2;
+                } else {
+                  sim.possessorId = finishedPass.receiverId;
+                  sim.dribbleTimer = 1.5 + Math.random() * 1.5;
+                }
+              }
+            } else {
+              // Carrier dribbles smoothly with ball at feet
+              let carrier = players.find(
+                (pl) => pl.id === sim.possessorId && !pl.redCarded
+              );
+              if (!carrier) {
+                carrier = players.find((pl) => !pl.redCarded && pl.role !== 'gk');
+                sim.possessorId = carrier?.id ?? null;
+              }
+              if (carrier) {
+                const atkRight =
+                  (carrier.team === 'home' && sim.half === 1) ||
+                  (carrier.team === 'away' && sim.half === 2);
+                const dir = atkRight ? 1 : -1;
+                const leadDist = 0.72;
+                const crEntry = playerRigs.get(carrier.id);
+                const cyaw = crEntry ? crEntry.yaw : atkRight ? Math.PI / 2 : -Math.PI / 2;
+                const targetBX = carrier.x + Math.sin(cyaw) * leadDist;
+                const targetBY = carrier.y + Math.cos(cyaw) * leadDist;
+                sim.ballX += (targetBX - sim.ballX) * Math.min(1, dt * 10);
+                sim.ballY += (targetBY - sim.ballY) * Math.min(1, dt * 10);
+                sim.ballZ = BALL_RADIUS;
+
+                sim.dribbleTimer -= dt;
+                if (sim.dribbleTimer <= 0) {
+                  const goalX = atkRight ? 104 : 1;
+                  const distToGoal = Math.abs(goalX - carrier.x);
+                  if (distToGoal < 23 && Math.random() < 0.45) {
+                    const shotY = 34 + (Math.random() - 0.5) * 6.0;
+                    const shotDist = Math.hypot(goalX - sim.ballX, shotY - sim.ballY);
+                    sim.passAnim = {
+                      fromX: sim.ballX,
+                      fromY: sim.ballY,
+                      toX: goalX,
+                      toY: shotY,
+                      receiverId: null,
+                      isShot: true,
+                      loft: 1.15 + Math.random() * 0.7,
+                      elapsed: 0,
+                      duration: Math.max(0.55, Math.min(1.15, shotDist / 24)),
+                    };
+                  } else {
+                    const mates = players.filter(
+                      (pl) =>
+                        pl.team === carrier!.team &&
+                        !pl.redCarded &&
+                        pl.id !== carrier!.id &&
+                        (carrier!.role === 'gk' ? pl.role !== 'gk' : true)
+                    );
+                    const scoredMates = mates
+                      .map((m) => ({
+                        m,
+                        score:
+                          (m.x - carrier!.x) * dir * 0.65 -
+                          Math.abs(m.y - carrier!.y) * 0.15 +
+                          Math.random() * 14,
+                      }))
+                      .sort((a, b) => b.score - a.score);
+                    const targetMate = scoredMates[0]?.m ?? mates[0];
+                    if (targetMate) {
+                      const passDist = Math.hypot(
+                        targetMate.x - sim.ballX,
+                        targetMate.y - sim.ballY
+                      );
+                      sim.passAnim = {
+                        fromX: sim.ballX,
+                        fromY: sim.ballY,
+                        toX: targetMate.x + dir * Math.min(4, passDist * 0.15),
+                        toY: targetMate.y,
+                        receiverId: targetMate.id,
+                        isShot: false,
+                        loft: passDist > 22 ? 1.45 : 0.18,
+                        elapsed: 0,
+                        duration: Math.max(0.42, Math.min(1.35, passDist / 17.5)),
+                      };
+                    }
+                  }
+                }
+              }
+            }
           }
 
           const bdx = sim.ballX - prevBX;
@@ -1456,55 +1584,96 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             ballMesh.quaternion.premultiply(_rollQuat);
           }
 
+          const carrier = sim.possessorId
+            ? players.find((pl) => pl.id === sim.possessorId)
+            : null;
+          const closestDefId = (() => {
+            if (!carrier) return null;
+            let bestId: string | null = null;
+            let bestD = 999;
+            for (const cand of players) {
+              if (cand.redCarded || cand.team === carrier.team || cand.role === 'gk') continue;
+              const d = Math.hypot(cand.x - sim.ballX, cand.y - sim.ballY);
+              if (d < bestD) {
+                bestD = d;
+                bestId = cand.id;
+              }
+            }
+            return bestId;
+          })();
+
           for (const p of players) {
             if (p.redCarded) continue;
 
-            // Free-kick 3-man defensive wall formation
             const wallIdx = sim.freeKickWallPending ? sim.wallPlayerIds.indexOf(p.id) : -1;
             const swarmIdx = sim.swarmActive ? sim.swarmPlayerIds.indexOf(p.id) : -1;
 
             if (p.id === sim.injuredPlayerId) {
-              p.x += (sim.injuredPos.x - p.x) * Math.min(1, dt * 5);
-              p.y += (sim.injuredPos.y - p.y) * Math.min(1, dt * 5);
+              p.x += (sim.injuredPos.x - p.x) * Math.min(1, dt * 4.5);
+              p.y += (sim.injuredPos.y - p.y) * Math.min(1, dt * 4.5);
             } else if (swarmIdx !== -1) {
-              // Angry players march right up to your Referee camera/position!
               const angle = sim.refYaw + (swarmIdx - 1) * 0.55;
               const targetX = Math.max(3, Math.min(102, sim.refX + Math.sin(angle) * 2.6));
               const targetY = Math.max(3, Math.min(65, sim.refY + Math.cos(angle) * 2.6));
-              p.x += (targetX - p.x) * Math.min(1, dt * 5.5);
-              p.y += (targetY - p.y) * Math.min(1, dt * 5.5);
+              p.x += (targetX - p.x) * Math.min(1, dt * 4.2);
+              p.y += (targetY - p.y) * Math.min(1, dt * 4.2);
             } else if (wallIdx !== -1) {
               const distFromSpot = sim.sprayApplied ? 9.15 : 7.2;
               const wx = sim.freeKickSpot.x + sim.freeKickSpot.dir * distFromSpot;
               const wy = sim.freeKickSpot.y + (wallIdx - 1) * 1.1;
-              p.x += (Math.max(2, Math.min(103, wx)) - p.x) * Math.min(1, dt * 5.5);
-              p.y += (Math.max(3, Math.min(65, wy)) - p.y) * Math.min(1, dt * 5.5);
+              p.x += (Math.max(2, Math.min(103, wx)) - p.x) * Math.min(1, dt * 4.5);
+              p.y += (Math.max(3, Math.min(65, wy)) - p.y) * Math.min(1, dt * 4.5);
+            } else if (sim.passAnim?.receiverId === p.id) {
+              // Receiving player moves smoothly to meet pass
+              p.x += (sim.passAnim.toX - p.x) * Math.min(1, dt * 3.8);
+              p.y += (sim.passAnim.toY - p.y) * Math.min(1, dt * 3.8);
+            } else if (p.id === sim.possessorId && !sim.passAnim) {
+              // Carrier dribbles purposely toward attacking half
+              const atkRight =
+                (p.team === 'home' && sim.half === 1) ||
+                (p.team === 'away' && sim.half === 2);
+              const dir = atkRight ? 1 : -1;
+              const tx = Math.max(6, Math.min(99, p.x + dir * 4.8));
+              const ty = Math.max(
+                8,
+                Math.min(60, p.y + Math.sin(sim.elapsed * 0.9 + p.number) * 1.6)
+              );
+              p.x += (tx - p.x) * Math.min(1, dt * 1.65);
+              p.y += (ty - p.y) * Math.min(1, dt * 1.65);
+            } else if (p.id === closestDefId) {
+              // Nearest defender shadows/presses ball carrier without overlapping
+              const atkRight =
+                (p.team === 'home' && sim.half === 1) ||
+                (p.team === 'away' && sim.half === 2);
+              const pressX = sim.ballX + (atkRight ? -2.2 : 2.2);
+              const pressY = sim.ballY + (p.y > sim.ballY ? 1.4 : -1.4);
+              p.x += (Math.max(4, Math.min(101, pressX)) - p.x) * Math.min(1, dt * 2.5);
+              p.y += (Math.max(4, Math.min(64, pressY)) - p.y) * Math.min(1, dt * 2.5);
             } else {
+              // Compact structured 4-3-3 team shape shifting with ball
               const baseX = sim.half === 1 ? p.homeX : 105 - p.homeX;
-              const shiftX = (sim.ballX - 52.5) * (p.role === 'gk' ? 0.08 : 0.42);
+              const baseY = sim.half === 1 ? p.homeY : 68 - p.homeY;
+              const shiftX = (sim.ballX - 52.5) * (p.role === 'gk' ? 0.06 : 0.42);
               const shiftY = (sim.ballY - 34) * (p.role === 'gk' ? 0.14 : 0.34);
-              const jitterX = Math.sin(sim.elapsed * 2.1 + p.number) * 1.8;
-              const jitterY = Math.cos(sim.elapsed * 1.9 + p.number * 1.3) * 1.8;
-
-              const tx = Math.max(2.5, Math.min(102.5, baseX + shiftX + jitterX));
-              const ty = Math.max(3, Math.min(65, p.homeY + shiftY + jitterY));
-              p.x += (tx - p.x) * Math.min(1, dt * 2.4);
-              p.y += (ty - p.y) * Math.min(1, dt * 2.4);
+              const tx = Math.max(3.0, Math.min(102.0, baseX + shiftX));
+              const ty = Math.max(3.5, Math.min(64.5, baseY + shiftY));
+              p.x += (tx - p.x) * Math.min(1, dt * 1.85);
+              p.y += (ty - p.y) * Math.min(1, dt * 1.85);
             }
           }
         }
 
-        // Center Referee Movement
+        // Center Referee Movement (Realistic human athletic speed & smooth inertia)
         const prevRX = sim.refX;
         const prevRY = sim.refY;
         const camMode = cameraModeRef.current;
 
         if (keys.q) {
-          sim.refYaw += 2.2 * dt;
+          sim.refYaw += 2.0 * dt;
           sim.manualLookHoldTimer = 2.0;
         }
         if (keys.e) {
-          sim.refYaw -= 2.2 * dt;
+          sim.refYaw -= 2.0 * dt;
           sim.manualLookHoldTimer = 2.0;
         }
 
@@ -1515,10 +1684,13 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         if (keys.d) moveRight += 1;
         if (keys.a) moveRight -= 1;
 
+        let desiredVx = 0;
+        let desiredVy = 0;
+
         if (moveFwd !== 0 || moveRight !== 0) {
           sim.autoTrackRef = false;
           pointerTarget = null;
-          const speed = keys.shift && sim.refStamina > 6 ? 16.0 : 10.8;
+          const speed = keys.shift && sim.refStamina > 6 ? 9.4 : 5.8;
 
           let mx = 0;
           let my = 0;
@@ -1530,9 +1702,9 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             my = -moveFwd;
           }
           const len = Math.hypot(mx, my) || 1;
-          sim.refX = Math.max(2, Math.min(103, sim.refX + (mx / len) * speed * dt));
-          sim.refY = Math.max(2, Math.min(66, sim.refY + (my / len) * speed * dt));
-          if (keys.shift) sim.refStamina = Math.max(0, sim.refStamina - 15 * dt);
+          desiredVx = (mx / len) * speed;
+          desiredVy = (my / len) * speed;
+          if (keys.shift) sim.refStamina = Math.max(0, sim.refStamina - 12 * dt);
           else sim.refStamina = Math.min(100, sim.refStamina + 6 * dt);
         } else if (pointerTarget) {
           const dx = pointerTarget.x - sim.refX;
@@ -1541,28 +1713,34 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
           if (dist < 0.8) {
             pointerTarget = null;
           } else {
-            const speed = dist > 10 ? 14.5 : 10.2;
-            sim.refX += (dx / dist) * speed * dt;
-            sim.refY += (dy / dist) * speed * dt;
+            const speed = dist > 10 ? 9.0 : 5.8;
+            desiredVx = (dx / dist) * speed;
+            desiredVy = (dy / dist) * speed;
           }
           sim.refStamina = Math.min(100, sim.refStamina + 4 * dt);
         } else if (sim.autoTrackRef) {
           const focusPX = sim.activeIncident ? sim.activeIncident.x : sim.ballX;
           const focusPY = sim.activeIncident ? sim.activeIncident.y : sim.ballY;
-          const targetX = Math.max(6, Math.min(99, focusPX - 7.0));
-          const targetY = Math.max(6, Math.min(62, focusPY + (focusPY > 34 ? -7.5 : 7.5)));
-          sim.refX += (targetX - sim.refX) * Math.min(1, dt * 2.6);
-          sim.refY += (targetY - sim.refY) * Math.min(1, dt * 2.6);
+          const targetX = Math.max(6, Math.min(99, focusPX - 7.5));
+          const targetY = Math.max(6, Math.min(62, focusPY + (focusPY > 34 ? -8.5 : 8.5)));
+          desiredVx = THREE.MathUtils.clamp((targetX - sim.refX) * 1.4, -7.2, 7.2);
+          desiredVy = THREE.MathUtils.clamp((targetY - sim.refY) * 1.4, -7.2, 7.2);
           sim.refStamina = Math.min(100, sim.refStamina + 9 * dt);
         } else {
           sim.refStamina = Math.min(100, sim.refStamina + 11 * dt);
         }
 
+        sim.refVx = THREE.MathUtils.damp(sim.refVx, desiredVx, 8.5, dt);
+        sim.refVy = THREE.MathUtils.damp(sim.refVy, desiredVy, 8.5, dt);
+        sim.refX = Math.max(2, Math.min(103, sim.refX + sim.refVx * dt));
+        sim.refY = Math.max(2, Math.min(66, sim.refY + sim.refVy * dt));
+
         const rvx = sim.refX - prevRX;
         const rvy = sim.refY - prevRY;
         rSpeed = Math.hypot(rvx, rvy) / dt;
         if (rSpeed > 0.35) {
-          sim.headBobPhase += dt * (rSpeed > 12 ? 13.5 : 9.5);
+          sim.headBobPhase += dt * (2.2 + rSpeed * 1.1);
+          sim.refStridePhase += dt * (2.2 + rSpeed * 1.4);
         }
 
         if (camMode === 'pov') {
@@ -1574,8 +1752,8 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
               Math.sin(desiredYaw - sim.refYaw),
               Math.cos(desiredYaw - sim.refYaw)
             );
-            sim.refYaw += yDiff * Math.min(1, dt * 4.2);
-            sim.refLookPitch = THREE.MathUtils.damp(sim.refLookPitch, -0.09, 4.5, dt);
+            sim.refYaw += yDiff * Math.min(1, dt * 1.85);
+            sim.refLookPitch = THREE.MathUtils.damp(sim.refLookPitch, -0.07, 3.0, dt);
           }
         } else {
           const targetRefYaw =
@@ -1586,16 +1764,18 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             Math.sin(targetRefYaw - sim.refYaw),
             Math.cos(targetRefYaw - sim.refYaw)
           );
-          sim.refYaw += yawDiff * Math.min(1, dt * 8);
+          sim.refYaw += yawDiff * Math.min(1, dt * 7);
         }
 
-        // Animate 3rd-Person Referee Rig
-        const rStride = sim.whistlePaused ? 0 : Math.min(0.65, rSpeed * 0.055);
-        refRig.leftLeg.rotation.x = Math.sin(sim.elapsed * 11) * rStride;
-        refRig.rightLeg.rotation.x = -Math.sin(sim.elapsed * 11) * rStride;
-        refRig.leftKnee.rotation.x = Math.max(0, -Math.cos(sim.elapsed * 11)) * rStride;
-        refRig.rightKnee.rotation.x = Math.max(0, Math.cos(sim.elapsed * 11)) * rStride;
-        refRig.leftArm.rotation.x = -Math.sin(sim.elapsed * 11) * rStride * 0.8;
+        // Animate 3rd-Person Referee Rig with articulated velocity-locked gait
+        applySoccerPose(refRig, {
+          kind: 'run',
+          tImpact: 0,
+          strideSpeed: sim.whistlePaused ? 0 : rSpeed,
+          elapsed: sim.elapsed,
+          seed: 99,
+          stridePhase: sim.refStridePhase,
+        });
 
         if (sim.cardRaiseTimer > 0) {
           sim.cardRaiseTimer -= dt;
@@ -1605,6 +1785,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             12,
             dt
           );
+          refRig.rightElbow.rotation.x = -0.15;
           if (refRig.cardMesh && refRig.cardMat) {
             refRig.cardMesh.visible = true;
             const cHex = sim.cardRaiseType === 'red' ? 0xe11d48 : 0xfacc15;
@@ -1612,12 +1793,6 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             refRig.cardMat.emissive.setHex(cHex);
           }
         } else {
-          refRig.rightArm.rotation.x = THREE.MathUtils.damp(
-            refRig.rightArm.rotation.x,
-            Math.sin(sim.elapsed * 11) * rStride * 0.8,
-            10,
-            dt
-          );
           if (refRig.cardMesh) refRig.cardMesh.visible = false;
         }
       } else {
@@ -1653,24 +1828,37 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         }
       }
 
-      // Animate Touchline Checkered-Flag Linesmen
+      // Animate Touchline Checkered-Flag Linesmen (jogging sideways/up-line with full leg stride)
       const lX = THREE.MathUtils.clamp(bwx * 0.8, -42, 42);
-      stadium.linesmanNorth.root.position.x = THREE.MathUtils.damp(
-        stadium.linesmanNorth.root.position.x,
-        lX,
-        3.5,
-        dt
-      );
-      stadium.linesmanSouth.root.position.x = THREE.MathUtils.damp(
-        stadium.linesmanSouth.root.position.x,
-        lX,
-        3.5,
-        dt
-      );
-      stadium.linesmanNorth.rightArm.rotation.x =
-        sim.linesmanFlagSide === 'north' ? -2.85 : Math.sin(sim.elapsed * 6) * 0.2;
-      stadium.linesmanSouth.rightArm.rotation.x =
-        sim.linesmanFlagSide === 'south' ? -2.85 : Math.cos(sim.elapsed * 6) * 0.2;
+      const prevLN = stadium.linesmanNorth.root.position.x;
+      const prevLS = stadium.linesmanSouth.root.position.x;
+      stadium.linesmanNorth.root.position.x = THREE.MathUtils.damp(prevLN, lX, 3.2, dt);
+      stadium.linesmanSouth.root.position.x = THREE.MathUtils.damp(prevLS, lX, 3.2, dt);
+      const lSpeedN = Math.abs(stadium.linesmanNorth.root.position.x - prevLN) / dt;
+      const lSpeedS = Math.abs(stadium.linesmanSouth.root.position.x - prevLS) / dt;
+
+      applySoccerPose(stadium.linesmanNorth, {
+        kind: 'run',
+        tImpact: 0,
+        strideSpeed: lSpeedN,
+        elapsed: sim.elapsed,
+        seed: 11,
+      });
+      applySoccerPose(stadium.linesmanSouth, {
+        kind: 'run',
+        tImpact: 0,
+        strideSpeed: lSpeedS,
+        elapsed: sim.elapsed,
+        seed: 22,
+      });
+      if (sim.linesmanFlagSide === 'north') {
+        stadium.linesmanNorth.rightArm.rotation.x = -2.85;
+        stadium.linesmanNorth.rightElbow.rotation.x = -0.15;
+      }
+      if (sim.linesmanFlagSide === 'south') {
+        stadium.linesmanSouth.rightArm.rotation.x = -2.85;
+        stadium.linesmanSouth.rightElbow.rotation.x = -0.15;
+      }
 
       // Animate Medical Physio Sprinter
       if (sim.physioSprintTimer > 0) {
@@ -1719,12 +1907,11 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
 
       // Animate First-Person Referee Hands (Whistle, TV-VAR Gesture, Vanishing Spray, Cards, Advantage)
       if (isPov) {
-        const swayY = rSpeed > 0.4 ? Math.sin(sim.headBobPhase * 2) * 0.014 : Math.sin(sim.elapsed * 2) * 0.004;
-        const swayX = rSpeed > 0.4 ? Math.cos(sim.headBobPhase) * 0.012 : 0;
+        const swayY = rSpeed > 0.4 ? Math.sin(sim.headBobPhase * 2) * 0.008 : Math.sin(sim.elapsed * 1.8) * 0.0025;
+        const swayX = rSpeed > 0.4 ? Math.cos(sim.headBobPhase) * 0.006 : 0;
 
         // Left Arm
         if (sim.tvSignalTimer > 0) {
-          // Trace TV rectangle for Pitchside VAR!
           const rectX = Math.sin(sim.tvSignalTimer * 14) * 0.07;
           fpsHands.leftArm.position.x = THREE.MathUtils.damp(fpsHands.leftArm.position.x, -0.09 + rectX, 14, dt);
           fpsHands.leftArm.position.y = THREE.MathUtils.damp(fpsHands.leftArm.position.y, -0.1, 14, dt);
@@ -1746,9 +1933,9 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
           fpsHands.leftArm.rotation.x = THREE.MathUtils.damp(fpsHands.leftArm.rotation.x, 0.25, 12, dt);
           fpsHands.whistleRing.visible = false;
         } else {
-          fpsHands.leftArm.position.x = THREE.MathUtils.damp(fpsHands.leftArm.position.x, -0.27 + swayX, 10, dt);
-          fpsHands.leftArm.position.y = THREE.MathUtils.damp(fpsHands.leftArm.position.y, -0.27 + swayY, 10, dt);
-          fpsHands.leftArm.position.z = THREE.MathUtils.damp(fpsHands.leftArm.position.z, -0.34, 10, dt);
+          fpsHands.leftArm.position.x = THREE.MathUtils.damp(fpsHands.leftArm.position.x, -0.29 + swayX, 10, dt);
+          fpsHands.leftArm.position.y = THREE.MathUtils.damp(fpsHands.leftArm.position.y, -0.34 + swayY, 10, dt);
+          fpsHands.leftArm.position.z = THREE.MathUtils.damp(fpsHands.leftArm.position.z, -0.32, 10, dt);
           fpsHands.leftArm.rotation.x = THREE.MathUtils.damp(fpsHands.leftArm.rotation.x, 0, 10, dt);
           fpsHands.whistleRing.visible = false;
         }
@@ -1793,14 +1980,14 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
           fpsHands.cardMat.emissive.setHex(cHex);
           fpsHands.cardMesh.visible = true;
           fpsHands.rightArm.position.x = THREE.MathUtils.damp(fpsHands.rightArm.position.x, 0.22 + swayX, 12, dt);
-          fpsHands.rightArm.position.y = THREE.MathUtils.damp(fpsHands.rightArm.position.y, -0.2 + swayY, 12, dt);
+          fpsHands.rightArm.position.y = THREE.MathUtils.damp(fpsHands.rightArm.position.y, -0.22 + swayY, 12, dt);
           fpsHands.rightArm.position.z = THREE.MathUtils.damp(fpsHands.rightArm.position.z, -0.32, 12, dt);
           fpsHands.rightArm.rotation.x = THREE.MathUtils.damp(fpsHands.rightArm.rotation.x, 0.08, 12, dt);
         } else {
           fpsHands.cardMesh.visible = false;
-          fpsHands.rightArm.position.x = THREE.MathUtils.damp(fpsHands.rightArm.position.x, 0.28 + swayX, 10, dt);
-          fpsHands.rightArm.position.y = THREE.MathUtils.damp(fpsHands.rightArm.position.y, -0.28 - swayY, 10, dt);
-          fpsHands.rightArm.position.z = THREE.MathUtils.damp(fpsHands.rightArm.position.z, -0.34, 10, dt);
+          fpsHands.rightArm.position.x = THREE.MathUtils.damp(fpsHands.rightArm.position.x, 0.29 + swayX, 10, dt);
+          fpsHands.rightArm.position.y = THREE.MathUtils.damp(fpsHands.rightArm.position.y, -0.34 - swayY, 10, dt);
+          fpsHands.rightArm.position.z = THREE.MathUtils.damp(fpsHands.rightArm.position.z, -0.32, 10, dt);
           fpsHands.rightArm.rotation.x = THREE.MathUtils.damp(fpsHands.rightArm.rotation.x, 0, 10, dt);
         }
       }
@@ -1825,11 +2012,14 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         const speed = Math.hypot(vx, vz);
         entry.prevX = wx;
         entry.prevZ = wz;
+        if (speed > 0.35 && !sim.whistlePaused) {
+          entry.stridePhase += dt * (2.2 + speed * 1.45);
+        }
 
         entry.rig.root.position.set(wx, 0, wz);
 
         let desiredYaw =
-          speed > 0.45 ? Math.atan2(vx, vz) : Math.atan2(bwx - wx, bwz - wz);
+          speed > 0.55 ? Math.atan2(vx, vz) : Math.atan2(bwx - wx, bwz - wz);
 
         if (activeInc && incPoses) {
           const atkRight = activeInc.victimAttacksRight ?? activeInc.x >= 52.5;
@@ -1855,6 +2045,8 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
               strideSpeed: speed,
               elapsed: sim.elapsed,
               seed: p.number,
+              stridePhase: entry.stridePhase,
+              isKeeper: p.role === 'gk',
             });
           } else if (p.id === activeInc.victimId) {
             desiredYaw =
@@ -1867,10 +2059,12 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
               strideSpeed: speed,
               elapsed: sim.elapsed,
               seed: p.number,
+              stridePhase: entry.stridePhase,
+              isKeeper: p.role === 'gk',
             });
           } else {
             const distInc = Math.hypot(p.x - activeInc.x, p.y - activeInc.y);
-            if (distInc < 15 && p.role !== 'gk') {
+            if (distInc < 12 && p.role !== 'gk') {
               desiredYaw = Math.atan2(rwx - wx, rwz - wz);
               applySoccerPose(entry.rig, {
                 kind: 'protest',
@@ -1878,6 +2072,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
                 strideSpeed: speed,
                 elapsed: sim.elapsed,
                 seed: p.number,
+                stridePhase: entry.stridePhase,
               });
             } else {
               applySoccerPose(entry.rig, {
@@ -1886,6 +2081,8 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
                 strideSpeed: sim.whistlePaused ? 0 : speed,
                 elapsed: sim.elapsed,
                 seed: p.number,
+                stridePhase: entry.stridePhase,
+                isKeeper: p.role === 'gk',
               });
             }
           }
@@ -1905,6 +2102,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             strideSpeed: speed,
             elapsed: sim.elapsed,
             seed: p.number,
+            stridePhase: entry.stridePhase,
           });
         } else {
           applySoccerPose(entry.rig, {
@@ -1913,6 +2111,8 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
             strideSpeed: sim.whistlePaused ? 0 : speed,
             elapsed: sim.elapsed,
             seed: p.number,
+            stridePhase: entry.stridePhase,
+            isKeeper: p.role === 'gk',
           });
         }
 
@@ -1920,7 +2120,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
           Math.sin(desiredYaw - entry.yaw),
           Math.cos(desiredYaw - entry.yaw)
         );
-        entry.yaw += dyaw * Math.min(1, dt * 10);
+        entry.yaw += dyaw * Math.min(1, dt * 8.5);
         entry.rig.root.rotation.y = entry.yaw;
 
         if (entry.rig.yellowRing) entry.rig.yellowRing.visible = p.yellowCards > 0;
@@ -1957,16 +2157,29 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
       }
 
       // Animate Touchline Managers
-      const paceH = sim.homeHeat >= 52 ? Math.sin(sim.elapsed * 2.5) * 1.8 : 0;
-      const paceA = sim.awayHeat >= 52 ? Math.cos(sim.elapsed * 2.5) * 1.8 : 0;
+      const paceH = sim.homeHeat >= 52 ? Math.sin(sim.elapsed * 1.4) * 1.6 : 0;
+      const paceA = sim.awayHeat >= 52 ? Math.cos(sim.elapsed * 1.4) * 1.6 : 0;
+      const prevHX = stadium.homeManager.root.position.x;
+      const prevAX = stadium.awayManager.root.position.x;
       stadium.homeManager.root.position.x = -14 + paceH;
-      stadium.homeManager.root.visible = sim.homeManagerMood !== 'sent-off';
-      stadium.homeManager.rightArm.rotation.x =
-        sim.homeHeat >= 65 ? -1.8 + Math.sin(sim.elapsed * 9) * 0.45 : 0;
       stadium.awayManager.root.position.x = 14 + paceA;
+      stadium.homeManager.root.visible = sim.homeManagerMood !== 'sent-off';
       stadium.awayManager.root.visible = sim.awayManagerMood !== 'sent-off';
-      stadium.awayManager.rightArm.rotation.x =
-        sim.awayHeat >= 65 ? -1.8 + Math.cos(sim.elapsed * 9) * 0.45 : 0;
+
+      applySoccerPose(stadium.homeManager, {
+        kind: sim.homeHeat >= 68 ? 'protest' : 'run',
+        tImpact: 0.5,
+        strideSpeed: Math.abs(stadium.homeManager.root.position.x - prevHX) / dt,
+        elapsed: sim.elapsed,
+        seed: 41,
+      });
+      applySoccerPose(stadium.awayManager, {
+        kind: sim.awayHeat >= 68 ? 'protest' : 'run',
+        tImpact: 0.5,
+        strideSpeed: Math.abs(stadium.awayManager.root.position.x - prevAX) / dt,
+        elapsed: sim.elapsed,
+        seed: 42,
+      });
 
       // Subtle Animated Crowd Bounce
       const cheerSpeed = sim.crowdRespect > 72 ? 4.2 : 2.1;
@@ -1987,10 +2200,10 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
       const focusZ = activeInc ? pitchToWorldZ(activeInc.y) : bwz;
 
       if (camMode === 'pov') {
-        const bobY = rSpeed > 0.4 ? Math.abs(Math.sin(sim.headBobPhase)) * 0.085 : 0;
-        const eyeY = 1.86 + bobY;
-        if (Math.abs(camera.fov - 64) > 0.2) {
-          camera.fov = THREE.MathUtils.damp(camera.fov, 64, 8, dt);
+        const bobY = rSpeed > 0.4 ? Math.abs(Math.sin(sim.headBobPhase)) * 0.032 : 0;
+        const eyeY = 1.8 + bobY;
+        if (Math.abs(camera.fov - 58) > 0.2) {
+          camera.fov = THREE.MathUtils.damp(camera.fov, 58, 8, dt);
           camera.updateProjectionMatrix();
         }
         camera.position.set(rwx, eyeY, rwz);

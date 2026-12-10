@@ -205,7 +205,7 @@ export const VarReplayModal: React.FC<VarReplayModalProps> = ({ incident, onClos
         hairHex: idx % 3 === 0 ? 0x1c1917 : idx % 3 === 1 ? 0x451a03 : 0xd97706,
         isKeeper: fp.number === 1,
         squadNumber: fp.number,
-        hairStyle: idx % 4,
+        hairStyle: idx % 5,
         isCaptain: fp.number === 4 || fp.number === 6,
         shadowTex,
       });

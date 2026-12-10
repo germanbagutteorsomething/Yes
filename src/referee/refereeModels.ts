@@ -6,8 +6,8 @@ export const HALF_L = PITCH_LENGTH / 2; // 52.5
 export const HALF_W = PITCH_WIDTH / 2; // 34
 export const GOAL_HALF_W = 3.66;
 export const GOAL_HEIGHT = 2.44;
-export const GOAL_DEPTH = 2.1;
-export const BALL_RADIUS = 0.24;
+export const GOAL_DEPTH = 2.2;
+export const BALL_RADIUS = 0.23;
 
 export function pitchToWorldX(mx: number): number {
   return mx - HALF_L;
@@ -36,6 +36,8 @@ export interface RefActorRig {
   rightKnee: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
   cardMesh?: THREE.Mesh;
   cardMat?: THREE.MeshStandardMaterial;
   flagArmMesh?: THREE.Group;
@@ -107,9 +109,9 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
-  g.addColorStop(0, 'rgba(0, 0, 0, 0.58)');
-  g.addColorStop(0.55, 'rgba(0, 0, 0, 0.24)');
+  const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 58);
+  g.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
+  g.addColorStop(0.5, 'rgba(0, 0, 0, 0.22)');
   g.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
@@ -129,8 +131,8 @@ export function createTurfNormalTexture(maxAniso: number): THREE.DataTexture {
       const idx = (y * size + x) * 4;
       const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
       const r = hash - Math.floor(hash);
-      const nx = Math.round(128 + (r - 0.5) * 44);
-      const ny = Math.round(128 + (Math.cos(x * 0.7 + y * 0.9) * 0.5) * 32);
+      const nx = Math.round(128 + (r - 0.5) * 42);
+      const ny = Math.round(128 + Math.cos(x * 0.7 + y * 0.9) * 16);
       data[idx] = Math.max(0, Math.min(255, nx));
       data[idx + 1] = Math.max(0, Math.min(255, ny));
       data[idx + 2] = 242;
@@ -140,7 +142,7 @@ export function createTurfNormalTexture(maxAniso: number): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(28, 18);
+  tex.repeat.set(32, 22);
   tex.anisotropy = maxAniso;
   tex.needsUpdate = true;
   return tex;
@@ -164,47 +166,46 @@ export function createFullPitchTurfTexture(maxAniso: number): THREE.CanvasTextur
   const scX = W / worldW;
   const scY = H / worldH;
 
-  // Outer pitch apron
-  ctx.fillStyle = '#134e29';
+  // Natural broadcast stadium grass tones (deep rich emerald & mowed olive bands)
+  ctx.fillStyle = '#184e2b';
   ctx.fillRect(0, 0, W, H);
 
-  // Mowed 18 vertical + subtle horizontal cross-cut stadium stripes
   const stripes = 18;
   const stripeW = PITCH_LENGTH / stripes;
   for (let i = 0; i < stripes; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#176636' : '#1d7a40';
+    ctx.fillStyle = i % 2 === 0 ? '#1b5c33' : '#226f3e';
     ctx.fillRect(px(i * stripeW), py(0), stripeW * scX + 1, PITCH_WIDTH * scY);
   }
   for (let j = 0; j < 10; j++) {
     if (j % 2 === 0) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.028)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.022)';
       ctx.fillRect(px(0), py((j / 10) * PITCH_WIDTH), PITCH_LENGTH * scX, (PITCH_WIDTH / 10) * scY);
     }
   }
 
-  // Subtle grass grain
-  for (let i = 0; i < 11000; i++) {
+  // Organic grass fiber grain
+  for (let i = 0; i < 14000; i++) {
     const rx = (i * 7919) % W;
     const ry = (i * 6271) % H;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.036)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.04)';
     ctx.fillRect(rx, ry, 2, 2);
   }
 
-  // Box wear around 6-yard goal mouths & center spot
+  // Authentic turf wear around 6-yard goal mouths & penalty spots
   for (const bx of [5.5, 99.5]) {
-    const g = ctx.createRadialGradient(px(bx), py(34), 8, px(bx), py(34), 76);
-    g.addColorStop(0, 'rgba(68, 52, 28, 0.2)');
-    g.addColorStop(1, 'rgba(68, 52, 28, 0)');
+    const g = ctx.createRadialGradient(px(bx), py(34), 10, px(bx), py(34), 86);
+    g.addColorStop(0, 'rgba(62, 48, 26, 0.24)');
+    g.addColorStop(1, 'rgba(62, 48, 26, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.arc(px(bx), py(34), 76, 0, Math.PI * 2);
+    ctx.arc(px(bx), py(34), 86, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Crisp FIFA chalk markings
-  ctx.strokeStyle = 'rgba(248, 250, 252, 0.96)';
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.96)';
-  ctx.lineWidth = 4.2;
+  // Crisp FIFA chalk pitch lines
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.94)';
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.94)';
+  ctx.lineWidth = 4.0;
 
   ctx.strokeRect(px(0), py(0), PITCH_LENGTH * scX, PITCH_WIDTH * scY);
 
@@ -232,7 +233,7 @@ export function createFullPitchTurfTexture(maxAniso: number): THREE.CanvasTextur
 
   for (const sx of [11, 52.5, 94]) {
     ctx.beginPath();
-    ctx.arc(px(sx), py(34), 4.6, 0, Math.PI * 2);
+    ctx.arc(px(sx), py(34), 4.4, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -247,14 +248,13 @@ export function createFullPitchTurfTexture(maxAniso: number): THREE.CanvasTextur
   drawCorner(105, 68, Math.PI, Math.PI * 1.5);
   drawCorner(0, 68, Math.PI * 1.5, Math.PI * 2);
 
-  // Dashed Technical Area Boxes along South Touchline
+  // Technical Area Boxes & VAR Review Zone along South Touchline
   ctx.save();
   ctx.setLineDash([8, 6]);
   ctx.lineWidth = 2.6;
   ctx.strokeStyle = 'rgba(248, 250, 252, 0.72)';
   ctx.strokeRect(px(33.5), py(69), 10 * scX, 2.2 * scY);
   ctx.strokeRect(px(61.5), py(69), 10 * scX, 2.2 * scY);
-  // VAR Review Box on touchline
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
   ctx.strokeRect(px(50.5), py(68.8), 4 * scX, 2.4 * scY);
   ctx.restore();
@@ -272,6 +272,16 @@ export function createFootballTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 512, 256);
+
+  // Modern match-ball seam accents & pentagon panels
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 2;
+  for (let x = 0; x < 512; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 32, 256);
+    ctx.stroke();
+  }
 
   const patches = [
     [64, 64],
@@ -291,8 +301,8 @@ export function createFootballTexture(maxAniso: number): THREE.CanvasTexture {
     ctx.beginPath();
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
-      const x = cx + Math.cos(a) * 24;
-      const y = cy + Math.sin(a) * 24;
+      const x = cx + Math.cos(a) * 21;
+      const y = cy + Math.sin(a) * 21;
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
@@ -306,19 +316,147 @@ export function createFootballTexture(maxAniso: number): THREE.CanvasTexture {
   return tex;
 }
 
-function createBackNumberTexture(num: number, bgHex: number): THREE.CanvasTexture {
+function createGoalNetTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext('2d')!;
-  const col = new THREE.Color(bgHex);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.88)';
+  ctx.lineWidth = 5;
+  for (let i = -128; i <= 256; i += 32) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 128, 128);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(i + 128, 0);
+    ctx.lineTo(i, 128);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(9, 4);
+  return tex;
+}
+
+function createStadiumSkyTexture(mode: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  if (mode === 'derby') {
+    g.addColorStop(0, '#070912');
+    g.addColorStop(0.45, '#171528');
+    g.addColorStop(0.78, '#2b1c26');
+    g.addColorStop(1, '#18141c');
+  } else if (mode === 'cup-final') {
+    g.addColorStop(0, '#04091a');
+    g.addColorStop(0.5, '#0c1b3a');
+    g.addColorStop(0.82, '#162d54');
+    g.addColorStop(1, '#091122');
+  } else {
+    g.addColorStop(0, '#060c1a');
+    g.addColorStop(0.52, '#0f203b');
+    g.addColorStop(0.82, '#1c3557');
+    g.addColorStop(1, '#0c1626');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createJerseyKitTexture(params: {
+  jerseyHex: number;
+  squadNumber?: number;
+  isReferee?: boolean;
+  isKeeper?: boolean;
+}): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const col = new THREE.Color(params.jerseyHex);
+  const darker = col.clone().multiplyScalar(0.82);
+
+  // Base jersey fill
   ctx.fillStyle = `#${col.getHexString()}`;
-  ctx.fillRect(0, 0, 128, 128);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 78px sans-serif';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle vertical knit panel stripes for realistic kit depth
+  ctx.fillStyle = `#${darker.getHexString()}`;
+  for (let x = 0; x < 256; x += 32) {
+    ctx.fillRect(x, 0, 14, 256);
+  }
+
+  // Collar & side trim band
+  ctx.fillStyle = params.isReferee ? '#18181b' : 'rgba(248,250,252,0.88)';
+  ctx.fillRect(0, 0, 256, 12);
+
+  // Chest crest + sponsor bar (front side ~ u = 0.25 and back number ~ u = 0.75 in Lathe UV)
+  if (!params.isReferee) {
+    ctx.fillStyle = 'rgba(248,250,252,0.92)';
+    ctx.fillRect(28, 92, 72, 18);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(params.isKeeper ? 'GK PRO' : 'CLUB FC', 64, 101);
+  }
+
+  // Subtle woven fabric grain
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)';
+    ctx.fillRect((i * 47) % 256, (i * 83) % 256, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createBackNumberOverlayTexture(num: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.font = 'bold 84px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(num), 64, 66);
+  ctx.fillText(String(num), 66, 68);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(String(num), 64, 65);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createWatchDialTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 112, 112);
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = 'bold 20px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText('GOAL', 64, 48);
+  ctx.fillText('LINE', 64, 72);
+  ctx.fillStyle = '#10b981';
+  ctx.font = 'bold 14px monospace';
+  ctx.fillText('SYNC OK', 64, 98);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -330,19 +468,19 @@ function createLedSponsorTexture(mode: string): THREE.CanvasTexture {
   c.height = 64;
   const ctx = c.getContext('2d')!;
   const accent =
-    mode === 'cup-final' ? '#1d4ed8' : mode === 'derby' ? '#991b1b' : '#065f46';
+    mode === 'cup-final' ? '#1e40af' : mode === 'derby' ? '#991b1b' : '#065f46';
   ctx.fillStyle = '#09090b';
   ctx.fillRect(0, 0, 1024, 64);
   ctx.fillStyle = accent;
-  ctx.fillRect(0, 4, 1024, 56);
+  ctx.fillRect(0, 6, 1024, 52);
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 26px monospace';
+  ctx.font = 'bold 24px monospace';
   ctx.textBaseline = 'middle';
   const slogans = [
-    'FIFAPRO STADIUM 3D',
-    'VAR LASER SYNC',
-    'SQUARE8 CHAMPIONSHIP',
-    'FAIR PLAY OFFICIAL',
+    'PREMIER STADIUM 3D',
+    'GOAL-LINE SYNC',
+    'VAR OFFICIAL CAM',
+    'RESPECT THE REF',
   ];
   for (let i = 0; i < 4; i++) {
     ctx.fillText(slogans[i], 28 + i * 256, 33);
@@ -370,8 +508,9 @@ function createLinesmanFlagTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Builds an articulated 14-part 3D soccer actor (players, keepers, referee, linesmen, managers, physio)
- * with sculpted shoulders, torso taper, squad number plate, ankle tape, two-tone cleats, hair variations & captain armband.
+ * Builds an athletic 16-part 3D soccer actor with sculpted Lathe chest/waist torso,
+ * rounded shoulder/knee/elbow joints, tapered limbs, curved back squad number,
+ * contoured cleats, facial jaw/ears, and layered hair variations.
  */
 export function buildSoccerActorRig(params: {
   jerseyHex: number;
@@ -393,29 +532,40 @@ export function buildSoccerActorRig(params: {
   const root = new THREE.Group();
   const s = params.scale ?? 1.0;
 
+  const jerseyTex = createJerseyKitTexture({
+    jerseyHex: params.jerseyHex,
+    squadNumber: params.squadNumber,
+    isReferee: params.isReferee,
+    isKeeper: params.isKeeper,
+  });
   const jerseyMat = new THREE.MeshStandardMaterial({
+    map: jerseyTex,
+    roughness: 0.72,
+    metalness: 0.04,
+  });
+  const sleeveMat = new THREE.MeshStandardMaterial({
     color: params.jerseyHex,
-    roughness: 0.64,
-    metalness: 0.06,
+    roughness: 0.72,
+    metalness: 0.04,
   });
   const shortsMat = new THREE.MeshStandardMaterial({
     color: params.shortsHex,
     roughness: 0.78,
-    metalness: 0.04,
+    metalness: 0.03,
   });
   const skinMat = new THREE.MeshStandardMaterial({
     color: params.skinHex,
-    roughness: 0.58,
+    roughness: 0.54,
     metalness: 0.02,
   });
   const hairMat = new THREE.MeshStandardMaterial({
     color: params.hairHex,
-    roughness: 0.85,
+    roughness: 0.88,
   });
   const bootMat = new THREE.MeshStandardMaterial({
-    color: params.isReferee ? 0x18181b : params.isKeeper ? 0xfacc15 : 0xf8fafc,
-    roughness: 0.36,
-    metalness: 0.18,
+    color: params.isReferee ? 0x18181b : params.isKeeper ? 0xfacc15 : 0xf1f5f9,
+    roughness: 0.34,
+    metalness: 0.2,
   });
   const bootSoleMat = new THREE.MeshStandardMaterial({
     color: 0x09090b,
@@ -429,19 +579,30 @@ export function buildSoccerActorRig(params: {
     color: 0xf8fafc,
     roughness: 0.75,
   });
-  disposables.push(jerseyMat, shortsMat, skinMat, hairMat, bootMat, bootSoleMat, sockMat, tapeMat);
+  disposables.push(
+    jerseyTex,
+    jerseyMat,
+    sleeveMat,
+    shortsMat,
+    skinMat,
+    hairMat,
+    bootMat,
+    bootSoleMat,
+    sockMat,
+    tapeMat
+  );
 
-  // Soft contact shadow disk on turf
-  const shadowGeo = new THREE.PlaneGeometry(1.62, 1.62);
+  // Soft grounded contact shadow disk
+  const shadowGeo = new THREE.PlaneGeometry(1.52, 1.52);
   const shadowMat = new THREE.MeshBasicMaterial({
     map: params.shadowTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.75,
+    opacity: 0.74,
   });
   const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
   shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.y = 0.025;
+  shadowMesh.position.y = 0.024;
   root.add(shadowMesh);
   disposables.push(shadowGeo, shadowMat);
 
@@ -449,17 +610,19 @@ export function buildSoccerActorRig(params: {
   bodyPivot.scale.setScalar(s);
   root.add(bodyPivot);
 
-  // Articulated Legs: Thigh -> Knee -> Calf/Sock + Ankle Tape + Cleats
-  const thighGeo = new THREE.CylinderGeometry(0.148, 0.118, 0.38, 10);
-  const shinGeo = new THREE.CylinderGeometry(0.105, 0.082, 0.43, 10);
-  const tapeGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.07, 10);
-  const bootGeo = new THREE.BoxGeometry(0.18, 0.12, 0.37);
-  const soleGeo = new THREE.BoxGeometry(0.185, 0.04, 0.38);
-  disposables.push(thighGeo, shinGeo, tapeGeo, bootGeo, soleGeo);
+  // Articulated Athletic Legs: Hip -> Thigh -> Spherical Knee Joint -> Calf/Sock -> Ankle Tape -> Contoured Cleat
+  const thighGeo = new THREE.CylinderGeometry(0.115, 0.088, 0.38, 12);
+  const kneeCapGeo = new THREE.SphereGeometry(0.084, 10, 8);
+  const shinGeo = new THREE.CylinderGeometry(0.084, 0.06, 0.4, 12);
+  const sockTopGeo = new THREE.CylinderGeometry(0.088, 0.086, 0.055, 12);
+  const tapeGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.055, 10);
+  const bootBodyGeo = new THREE.CapsuleGeometry(0.068, 0.16, 4, 8);
+  const soleGeo = new THREE.BoxGeometry(0.125, 0.03, 0.31);
+  disposables.push(thighGeo, kneeCapGeo, shinGeo, sockTopGeo, tapeGeo, bootBodyGeo, soleGeo);
 
   const buildLeg = (offsetX: number) => {
     const hip = new THREE.Group();
-    hip.position.set(offsetX, 0.88, 0);
+    hip.position.set(offsetX, 0.87, 0);
 
     const thigh = new THREE.Mesh(thighGeo, shortsMat);
     thigh.position.y = -0.19;
@@ -470,143 +633,201 @@ export function buildSoccerActorRig(params: {
     knee.position.set(0, -0.38, 0);
     hip.add(knee);
 
+    const kneeCap = new THREE.Mesh(kneeCapGeo, skinMat);
+    knee.add(kneeCap);
+
     const sockSeg = new THREE.Mesh(shinGeo, sockMat);
-    sockSeg.position.y = -0.21;
+    sockSeg.position.y = -0.22;
     sockSeg.castShadow = true;
     knee.add(sockSeg);
+
+    const sockTop = new THREE.Mesh(sockTopGeo, tapeMat);
+    sockTop.position.y = -0.05;
+    knee.add(sockTop);
 
     const tape = new THREE.Mesh(tapeGeo, tapeMat);
     tape.position.y = -0.37;
     knee.add(tape);
 
-    const boot = new THREE.Mesh(bootGeo, bootMat);
-    boot.position.set(0, -0.42, 0.075);
+    const boot = new THREE.Mesh(bootBodyGeo, bootMat);
+    boot.rotation.x = Math.PI / 2;
+    boot.position.set(0, -0.43, 0.07);
+    boot.scale.set(0.95, 1.0, 0.72);
     boot.castShadow = true;
     knee.add(boot);
 
     const sole = new THREE.Mesh(soleGeo, bootSoleMat);
-    sole.position.set(0, -0.48, 0.075);
+    sole.position.set(0, -0.475, 0.075);
     knee.add(sole);
 
     return { hip, knee };
   };
 
-  const legL = buildLeg(-0.16);
-  const legR = buildLeg(0.16);
+  const legL = buildLeg(-0.125);
+  const legR = buildLeg(0.125);
   const leftLeg = legL.hip;
   const rightLeg = legR.hip;
   const leftKnee = legL.knee;
   const rightKnee = legR.knee;
   bodyPivot.add(leftLeg, rightLeg);
 
-  // Pelvis / Shorts Waist
-  const waistGeo = new THREE.CylinderGeometry(0.27, 0.285, 0.22, 12);
+  // Pelvis / Shorts Waist (flattened front-to-back athletic ratio)
+  const waistGeo = new THREE.CylinderGeometry(0.205, 0.225, 0.21, 14);
   const waist = new THREE.Mesh(waistGeo, shortsMat);
-  waist.position.y = 0.96;
+  waist.position.y = 0.94;
+  waist.scale.set(1.12, 1.0, 0.84);
   waist.castShadow = true;
   bodyPivot.add(waist);
   disposables.push(waistGeo);
 
-  // Sculpted Upper Body Group
+  // Sculpted Athletic Torso (LatheGeometry chest-to-waist taper)
   const torsoGroup = new THREE.Group();
-  torsoGroup.position.set(0, 1.04, 0);
+  torsoGroup.position.set(0, 1.02, 0);
   bodyPivot.add(torsoGroup);
 
-  const torsoGeo = new THREE.CylinderGeometry(0.32, 0.25, 0.64, 12);
+  const torsoPts = [
+    new THREE.Vector2(0.01, 0.0),
+    new THREE.Vector2(0.195, 0.02),
+    new THREE.Vector2(0.205, 0.16),
+    new THREE.Vector2(0.235, 0.36),
+    new THREE.Vector2(0.255, 0.51),
+    new THREE.Vector2(0.215, 0.61),
+    new THREE.Vector2(0.105, 0.65),
+    new THREE.Vector2(0.01, 0.65),
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoPts, 18);
   const torso = new THREE.Mesh(torsoGeo, jerseyMat);
-  torso.position.y = 0.34;
+  torso.scale.set(1.16, 1.0, 0.82);
   torso.castShadow = true;
   torsoGroup.add(torso);
   disposables.push(torsoGeo);
 
-  // Broad Sculpted Deltoid Shoulders
-  const shoulderCapGeo = new THREE.SphereGeometry(0.125, 10, 8);
-  const shL = new THREE.Mesh(shoulderCapGeo, jerseyMat);
-  shL.position.set(-0.33, 0.59, 0);
-  const shR = new THREE.Mesh(shoulderCapGeo, jerseyMat);
-  shR.position.set(0.33, 0.59, 0);
-  torsoGroup.add(shL, shR);
-  disposables.push(shoulderCapGeo);
-
-  // Back Squad Number Plate
+  // Curved Back Squad Number (hugging jersey contour with zero floating flat edges)
   if (params.squadNumber !== undefined) {
-    const numTex = createBackNumberTexture(params.squadNumber, params.jerseyHex);
-    const numGeo = new THREE.PlaneGeometry(0.34, 0.34);
+    const numTex = createBackNumberOverlayTexture(params.squadNumber);
+    const numGeo = new THREE.CylinderGeometry(
+      0.262,
+      0.235,
+      0.28,
+      10,
+      1,
+      true,
+      Math.PI - 0.58,
+      1.16
+    );
     const numMat = new THREE.MeshStandardMaterial({
       map: numTex,
-      roughness: 0.68,
+      transparent: true,
+      roughness: 0.72,
+      depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
     });
     const numMesh = new THREE.Mesh(numGeo, numMat);
-    numMesh.rotation.y = Math.PI;
-    numMesh.position.set(0, 0.39, -0.285);
+    numMesh.scale.set(1.16, 1.0, 0.835);
+    numMesh.position.y = 0.41;
     torsoGroup.add(numMesh);
     disposables.push(numTex, numGeo, numMat);
   }
 
   // Collar / Neck Trim
-  const collarGeo = new THREE.CylinderGeometry(0.13, 0.21, 0.11, 12);
+  const collarGeo = new THREE.TorusGeometry(0.11, 0.022, 8, 16);
   const collarMat = new THREE.MeshStandardMaterial({
     color: params.isReferee ? 0x18181b : 0xf8fafc,
     roughness: 0.65,
   });
   const collar = new THREE.Mesh(collarGeo, collarMat);
-  collar.position.y = 0.67;
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 0.645, 0.01);
   torsoGroup.add(collar);
   disposables.push(collarGeo, collarMat);
 
-  // Sculpted Head & Diverse Hair Styles
+  // Sculpted Head, Neck, Ears, Nose & 5 Varied Hairstyles
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.74, 0);
+  headGroup.position.set(0, 0.66, 0);
   torsoGroup.add(headGroup);
 
-  const neckGeo = new THREE.CylinderGeometry(0.085, 0.1, 0.12, 8);
+  const neckGeo = new THREE.CylinderGeometry(0.068, 0.085, 0.12, 10);
   const neck = new THREE.Mesh(neckGeo, skinMat);
-  neck.position.y = 0.03;
+  neck.position.y = 0.04;
   headGroup.add(neck);
 
-  const headGeo = new THREE.SphereGeometry(0.205, 14, 12);
+  const headGeo = new THREE.SphereGeometry(0.145, 16, 14);
   const head = new THREE.Mesh(headGeo, skinMat);
-  head.position.y = 0.17;
-  head.scale.set(0.95, 1.06, 1.0);
+  head.position.y = 0.19;
+  head.scale.set(0.92, 1.12, 0.98);
   head.castShadow = true;
   headGroup.add(head);
 
-  const style = (params.hairStyle ?? 0) % 4;
-  const hairGeo =
-    style === 1
-      ? new THREE.BoxGeometry(0.12, 0.14, 0.32)
-      : style === 2
-      ? new THREE.SphereGeometry(0.235, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62)
-      : new THREE.SphereGeometry(0.215, 12, 9, 0, Math.PI * 2, 0, Math.PI * 0.56);
-  const hair = new THREE.Mesh(hairGeo, hairMat);
-  hair.position.set(0, style === 1 ? 0.35 : 0.2, style === 1 ? -0.02 : 0);
-  if (style !== 1) hair.rotation.x = -0.2;
-  headGroup.add(hair);
-  disposables.push(neckGeo, headGeo, hairGeo);
+  const noseGeo = new THREE.BoxGeometry(0.032, 0.055, 0.04);
+  const nose = new THREE.Mesh(noseGeo, skinMat);
+  nose.position.set(0, 0.185, 0.14);
+  headGroup.add(nose);
 
-  // Arms
-  const sleeveGeo = new THREE.CylinderGeometry(0.098, 0.085, 0.26, 10);
-  const foreArmGeo = new THREE.CylinderGeometry(0.075, 0.062, 0.36, 10);
-  const handGeo = new THREE.SphereGeometry(0.082, 10, 8);
+  const earGeo = new THREE.SphereGeometry(0.032, 6, 6);
+  const earL = new THREE.Mesh(earGeo, skinMat);
+  earL.position.set(-0.132, 0.185, 0);
+  const earR = new THREE.Mesh(earGeo, skinMat);
+  earR.position.set(0.132, 0.185, 0);
+  headGroup.add(earL, earR);
+
+  const style = (params.hairStyle ?? 0) % 5;
+  if (style === 4) {
+    // Clean buzz cut / subtle hairline cap
+    const buzzGeo = new THREE.SphereGeometry(0.148, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.46);
+    const buzz = new THREE.Mesh(buzzGeo, hairMat);
+    buzz.position.set(0, 0.21, -0.01);
+    buzz.scale.set(0.92, 1.1, 0.98);
+    buzz.rotation.x = -0.22;
+    headGroup.add(buzz);
+    disposables.push(buzzGeo);
+  } else {
+    const hairGeo =
+      style === 1
+        ? new THREE.CapsuleGeometry(0.065, 0.16, 4, 8)
+        : style === 2
+        ? new THREE.SphereGeometry(0.172, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58)
+        : new THREE.SphereGeometry(0.155, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54);
+    const hair = new THREE.Mesh(hairGeo, hairMat);
+    if (style === 1) {
+      hair.position.set(0, 0.34, -0.015);
+      hair.rotation.x = Math.PI / 2;
+    } else {
+      hair.position.set(0, 0.215, -0.012);
+      hair.scale.set(0.94, 1.08, 1.0);
+      hair.rotation.x = -0.22;
+    }
+    headGroup.add(hair);
+    disposables.push(hairGeo);
+  }
+  disposables.push(neckGeo, headGeo, noseGeo, earGeo);
+
+  // Articulated Arms with Spherical Shoulder & Elbow Joints (Zero Gaps)
+  const shoulderCapGeo = new THREE.SphereGeometry(0.088, 10, 8);
+  const sleeveGeo = new THREE.CylinderGeometry(0.076, 0.064, 0.24, 10);
+  const elbowCapGeo = new THREE.SphereGeometry(0.058, 8, 8);
+  const foreArmGeo = new THREE.CylinderGeometry(0.056, 0.044, 0.26, 10);
+  const handGeo = new THREE.SphereGeometry(0.055, 10, 8);
   const handMat = params.isKeeper
     ? new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.42 })
     : skinMat;
   if (params.isKeeper) disposables.push(handMat);
-  disposables.push(sleeveGeo, foreArmGeo, handGeo);
+  disposables.push(shoulderCapGeo, sleeveGeo, elbowCapGeo, foreArmGeo, handGeo);
 
   const buildArm = (offsetX: number, addCaptainBand: boolean) => {
     const sh = new THREE.Group();
-    sh.position.set(offsetX, 0.58, 0);
+    sh.position.set(offsetX, 0.56, 0);
 
-    const sleeve = new THREE.Mesh(sleeveGeo, jerseyMat);
-    sleeve.position.y = -0.13;
+    const shCap = new THREE.Mesh(shoulderCapGeo, sleeveMat);
+    sh.add(shCap);
+
+    const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
+    sleeve.position.y = -0.12;
     sleeve.castShadow = true;
     sh.add(sleeve);
 
     if (addCaptainBand) {
-      const bandGeo = new THREE.CylinderGeometry(0.095, 0.095, 0.07, 10);
+      const bandGeo = new THREE.CylinderGeometry(0.072, 0.072, 0.06, 10);
       const bandMat = new THREE.MeshStandardMaterial({
         color: 0xfacc15,
         emissive: 0xf59e0b,
@@ -614,34 +835,46 @@ export function buildSoccerActorRig(params: {
         roughness: 0.4,
       });
       const band = new THREE.Mesh(bandGeo, bandMat);
-      band.position.y = -0.2;
+      band.position.y = -0.19;
       sh.add(band);
       disposables.push(bandGeo, bandMat);
     }
 
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.25, 0);
+    sh.add(elbow);
+
+    const eCap = new THREE.Mesh(elbowCapGeo, skinMat);
+    elbow.add(eCap);
+
     const fore = new THREE.Mesh(foreArmGeo, skinMat);
-    fore.position.y = -0.4;
+    fore.position.y = -0.13;
     fore.castShadow = true;
-    sh.add(fore);
+    elbow.add(fore);
 
     const hand = new THREE.Mesh(handGeo, handMat);
-    hand.position.y = -0.6;
-    sh.add(hand);
+    hand.position.y = -0.28;
+    hand.scale.set(0.85, 1.15, 1.0);
+    elbow.add(hand);
 
-    return sh;
+    return { sh, elbow };
   };
 
-  const leftArm = buildArm(-0.38, Boolean(params.isCaptain));
-  const rightArm = buildArm(0.38, false);
+  const armL = buildArm(-0.29, Boolean(params.isCaptain));
+  const armR = buildArm(0.29, false);
+  const leftArm = armL.sh;
+  const rightArm = armR.sh;
+  const leftElbow = armL.elbow;
+  const rightElbow = armR.elbow;
   torsoGroup.add(leftArm, rightArm);
 
   // Physio Medical Cross Bag on Right Hip
   if (params.isPhysio) {
-    const bagGeo = new THREE.BoxGeometry(0.24, 0.2, 0.34);
+    const bagGeo = new THREE.BoxGeometry(0.2, 0.16, 0.28);
     const bagMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5 });
     const bag = new THREE.Mesh(bagGeo, bagMat);
-    bag.position.set(0.08, -0.58, 0.14);
-    rightArm.add(bag);
+    bag.position.set(0.05, -0.26, 0.1);
+    rightElbow.add(bag);
     disposables.push(bagGeo, bagMat);
   }
 
@@ -649,7 +882,7 @@ export function buildSoccerActorRig(params: {
   let cardMesh: THREE.Mesh | undefined;
   let cardMat: THREE.MeshStandardMaterial | undefined;
   if (params.showCardProp) {
-    const cGeo = new THREE.BoxGeometry(0.24, 0.34, 0.03);
+    const cGeo = new THREE.BoxGeometry(0.16, 0.22, 0.02);
     cardMat = new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       emissive: 0xfacc15,
@@ -657,9 +890,9 @@ export function buildSoccerActorRig(params: {
       roughness: 0.3,
     });
     cardMesh = new THREE.Mesh(cGeo, cardMat);
-    cardMesh.position.set(0, -0.72, 0.14);
+    cardMesh.position.set(0, -0.36, 0.08);
     cardMesh.visible = false;
-    rightArm.add(cardMesh);
+    rightElbow.add(cardMesh);
     disposables.push(cGeo, cardMat);
   }
 
@@ -667,23 +900,27 @@ export function buildSoccerActorRig(params: {
   let flagArmMesh: THREE.Group | undefined;
   if (params.showFlagProp) {
     flagArmMesh = new THREE.Group();
-    const stickGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.72, 6);
-    const stickMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, roughness: 0.3 });
+    const stickGeo = new THREE.CylinderGeometry(0.018, 0.018, 0.66, 6);
+    const stickMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      metalness: 0.6,
+      roughness: 0.3,
+    });
     const flagTex = createLinesmanFlagTexture();
-    const clothGeo = new THREE.PlaneGeometry(0.42, 0.34);
+    const clothGeo = new THREE.PlaneGeometry(0.4, 0.32);
     const clothMat = new THREE.MeshStandardMaterial({
       map: flagTex,
       side: THREE.DoubleSide,
       roughness: 0.7,
     });
     const stick = new THREE.Mesh(stickGeo, stickMat);
-    stick.position.set(0, -0.82, 0.25);
-    stick.rotation.x = Math.PI * 0.4;
+    stick.position.set(0, -0.45, 0.22);
+    stick.rotation.x = Math.PI * 0.42;
     const cloth = new THREE.Mesh(clothGeo, clothMat);
-    cloth.position.set(0.01, -0.96, 0.54);
+    cloth.position.set(0.01, -0.58, 0.49);
     cloth.rotation.y = Math.PI / 2;
     flagArmMesh.add(stick, cloth);
-    rightArm.add(flagArmMesh);
+    rightElbow.add(flagArmMesh);
     disposables.push(stickGeo, stickMat, flagTex, clothGeo, clothMat);
   }
 
@@ -691,12 +928,12 @@ export function buildSoccerActorRig(params: {
   let yellowRing: THREE.Mesh | undefined;
   let highlightRing: THREE.Mesh | undefined;
   if (!params.isReferee && !params.isPhysio) {
-    const yGeo = new THREE.RingGeometry(0.62, 0.78, 24);
+    const yGeo = new THREE.RingGeometry(0.54, 0.68, 24);
     const yMat = new THREE.MeshBasicMaterial({
       color: 0xfacc15,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -707,12 +944,12 @@ export function buildSoccerActorRig(params: {
     yellowRing.visible = false;
     root.add(yellowRing);
 
-    const hGeo = new THREE.RingGeometry(0.86, 1.08, 28);
+    const hGeo = new THREE.RingGeometry(0.76, 0.95, 28);
     const hMat = new THREE.MeshBasicMaterial({
       color: 0xf97316,
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.9,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -737,6 +974,8 @@ export function buildSoccerActorRig(params: {
     rightKnee,
     leftArm,
     rightArm,
+    leftElbow,
+    rightElbow,
     cardMesh,
     cardMat,
     flagArmMesh,
@@ -748,8 +987,8 @@ export function buildSoccerActorRig(params: {
 
 /**
  * First-Person 3D Referee Viewmodel:
- * Left forearm with SmartWatch Goal-Line HUD + gleaming stainless 3D whistle;
- * Right forearm with switchable Yellow/Red Card OR Silver Vanishing Foam Spray Can.
+ * Tapered forearms, anatomical thumbs & fingers, SmartWatch HUD dial,
+ * stainless pea whistle, yellow/red sanction card, and silver vanishing foam spray can.
  */
 export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
   const disposables: { dispose: () => void }[] = [];
@@ -757,8 +996,8 @@ export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
 
   const sleeveMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
-    roughness: 0.64,
-    metalness: 0.06,
+    roughness: 0.68,
+    metalness: 0.04,
   });
   const cuffMat = new THREE.MeshStandardMaterial({
     color: 0x18181b,
@@ -766,7 +1005,7 @@ export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
   });
   const skinMat = new THREE.MeshStandardMaterial({
     color: 0xf1c27d,
-    roughness: 0.58,
+    roughness: 0.56,
   });
   const whistleMetalMat = new THREE.MeshStandardMaterial({
     color: 0xf1f5f9,
@@ -776,8 +1015,8 @@ export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
   const cardMat = new THREE.MeshStandardMaterial({
     color: 0xfacc15,
     emissive: 0xfacc15,
-    emissiveIntensity: 0.3,
-    roughness: 0.32,
+    emissiveIntensity: 0.25,
+    roughness: 0.34,
   });
   const canMat = new THREE.MeshStandardMaterial({
     color: 0xe2e8f0,
@@ -789,22 +1028,26 @@ export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
     roughness: 0.45,
   });
   const watchBandMat = new THREE.MeshStandardMaterial({ color: 0x09090b, roughness: 0.55 });
+  const watchDialTex = createWatchDialTexture();
   const watchScreenMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
+    map: watchDialTex,
     emissive: 0x0284c7,
-    emissiveIntensity: 0.35,
-    roughness: 0.25,
+    emissiveMap: watchDialTex,
+    emissiveIntensity: 0.65,
+    roughness: 0.22,
   });
 
-  const sleeveGeo = new THREE.CylinderGeometry(0.055, 0.068, 0.26, 10);
-  const foreGeo = new THREE.CylinderGeometry(0.042, 0.052, 0.24, 10);
-  const handGeo = new THREE.BoxGeometry(0.075, 0.085, 0.095);
-  const whistleDrumGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.036, 12);
-  const whistleMouthGeo = new THREE.BoxGeometry(0.022, 0.016, 0.046);
-  const cardGeo = new THREE.BoxGeometry(0.11, 0.155, 0.009);
-  const canGeo = new THREE.CylinderGeometry(0.027, 0.027, 0.145, 12);
-  const nozzleGeo = new THREE.CylinderGeometry(0.012, 0.024, 0.035, 10);
-  const mistGeo = new THREE.ConeGeometry(0.09, 0.28, 12, 1, true);
+  const sleeveGeo = new THREE.CylinderGeometry(0.05, 0.062, 0.26, 12);
+  const foreGeo = new THREE.CylinderGeometry(0.036, 0.048, 0.24, 12);
+  const palmGeo = new THREE.CapsuleGeometry(0.032, 0.045, 4, 8);
+  const fingerGeo = new THREE.CapsuleGeometry(0.011, 0.036, 4, 6);
+  const thumbGeo = new THREE.CapsuleGeometry(0.012, 0.03, 4, 6);
+  const whistleDrumGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.032, 12);
+  const whistleMouthGeo = new THREE.BoxGeometry(0.018, 0.014, 0.04);
+  const cardGeo = new THREE.BoxGeometry(0.095, 0.14, 0.006);
+  const canGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.14, 12);
+  const nozzleGeo = new THREE.CylinderGeometry(0.011, 0.022, 0.032, 10);
+  const mistGeo = new THREE.ConeGeometry(0.085, 0.26, 12, 1, true);
   const sprayMistMat = new THREE.MeshBasicMaterial({
     color: 0xf8fafc,
     transparent: true,
@@ -812,9 +1055,9 @@ export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const watchBandGeo = new THREE.BoxGeometry(0.062, 0.055, 0.045);
-  const watchFaceGeo = new THREE.BoxGeometry(0.046, 0.012, 0.048);
-  const ringGeo = new THREE.RingGeometry(0.05, 0.085, 24);
+  const watchBandGeo = new THREE.CylinderGeometry(0.043, 0.043, 0.038, 12);
+  const watchFaceGeo = new THREE.BoxGeometry(0.042, 0.01, 0.044);
+  const ringGeo = new THREE.RingGeometry(0.045, 0.078, 24);
   const whistleRingMat = new THREE.MeshBasicMaterial({
     color: 0xfef08a,
     transparent: true,
@@ -832,10 +1075,13 @@ export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
     canMat,
     capMat,
     watchBandMat,
+    watchDialTex,
     watchScreenMat,
     sleeveGeo,
     foreGeo,
-    handGeo,
+    palmGeo,
+    fingerGeo,
+    thumbGeo,
     whistleDrumGeo,
     whistleMouthGeo,
     cardGeo,
@@ -849,68 +1095,89 @@ export function buildFirstPersonRefHandsRig(): FirstPersonRefHandsRig {
     whistleRingMat
   );
 
-  // Left Arm + SmartWatch + 3D Pea Whistle
+  const buildDetailedHand = (side: -1 | 1) => {
+    const h = new THREE.Group();
+    const palm = new THREE.Mesh(palmGeo, skinMat);
+    palm.rotation.x = Math.PI * 0.46;
+    h.add(palm);
+
+    const thumb = new THREE.Mesh(thumbGeo, skinMat);
+    thumb.position.set(-side * 0.032, 0.018, -0.02);
+    thumb.rotation.z = side * 0.65;
+    h.add(thumb);
+
+    for (let i = 0; i < 3; i++) {
+      const f = new THREE.Mesh(fingerGeo, skinMat);
+      f.position.set(-side * (0.014 - i * 0.014), 0.01, -0.048);
+      f.rotation.x = Math.PI * 0.25;
+      h.add(f);
+    }
+    return h;
+  };
+
+  // Left Arm + SmartWatch + Whistle (tucked cleanly low-left when resting)
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.27, -0.26, -0.34);
+  leftArm.position.set(-0.29, -0.34, -0.32);
 
   const lSleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
   lSleeve.rotation.x = Math.PI * 0.42;
   lSleeve.position.set(0, -0.05, 0.11);
-  const lCuff = new THREE.Mesh(handGeo, cuffMat);
-  lCuff.scale.set(0.9, 0.45, 0.55);
-  lCuff.position.set(0.015, 0.01, -0.01);
+  const lCuff = new THREE.Mesh(watchBandGeo, cuffMat);
+  lCuff.rotation.x = Math.PI * 0.42;
+  lCuff.scale.set(1.2, 0.55, 1.2);
+  lCuff.position.set(0.01, 0.0, -0.01);
   const lFore = new THREE.Mesh(foreGeo, skinMat);
   lFore.rotation.x = Math.PI * 0.45;
   lFore.position.set(0.02, 0.02, -0.08);
-  const lHand = new THREE.Mesh(handGeo, skinMat);
-  lHand.position.set(0.03, 0.05, -0.19);
+  const lHand = buildDetailedHand(-1);
+  lHand.position.set(0.03, 0.048, -0.19);
 
-  // Goal-Line Technology SmartWatch on left wrist
   const watchBand = new THREE.Mesh(watchBandGeo, watchBandMat);
-  watchBand.position.set(0.025, 0.042, -0.13);
+  watchBand.rotation.x = Math.PI * 0.45;
+  watchBand.position.set(0.025, 0.035, -0.13);
   const watchFace = new THREE.Mesh(watchFaceGeo, watchScreenMat);
-  watchFace.position.set(0.025, 0.071, -0.13);
+  watchFace.position.set(0.025, 0.068, -0.13);
 
   const wDrum = new THREE.Mesh(whistleDrumGeo, whistleMetalMat);
   wDrum.rotation.z = Math.PI / 2;
-  wDrum.position.set(0.03, 0.085, -0.22);
+  wDrum.position.set(0.03, 0.075, -0.22);
   const wMouth = new THREE.Mesh(whistleMouthGeo, whistleMetalMat);
-  wMouth.position.set(0.03, 0.092, -0.19);
+  wMouth.position.set(0.03, 0.082, -0.19);
 
   const whistleRing = new THREE.Mesh(ringGeo, whistleRingMat);
-  whistleRing.position.set(0.03, 0.09, -0.26);
+  whistleRing.position.set(0.03, 0.08, -0.26);
   whistleRing.visible = false;
 
   leftArm.add(lSleeve, lCuff, lFore, lHand, watchBand, watchFace, wDrum, wMouth, whistleRing);
   root.add(leftArm);
 
-  // Right Arm + 3D Sanction Card + Vanishing Spray Can
+  // Right Arm + Card + Spray Can (tucked cleanly low-right when resting)
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.28, -0.27, -0.34);
+  rightArm.position.set(0.29, -0.34, -0.32);
 
   const rSleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
   rSleeve.rotation.x = Math.PI * 0.42;
   rSleeve.position.set(0, -0.05, 0.11);
-  const rCuff = new THREE.Mesh(handGeo, cuffMat);
-  rCuff.scale.set(0.9, 0.45, 0.55);
-  rCuff.position.set(-0.015, 0.01, -0.01);
+  const rCuff = new THREE.Mesh(watchBandGeo, cuffMat);
+  rCuff.rotation.x = Math.PI * 0.42;
+  rCuff.scale.set(1.2, 0.55, 1.2);
+  rCuff.position.set(-0.01, 0.0, -0.01);
   const rFore = new THREE.Mesh(foreGeo, skinMat);
   rFore.rotation.x = Math.PI * 0.45;
   rFore.position.set(-0.02, 0.02, -0.08);
-  const rHand = new THREE.Mesh(handGeo, skinMat);
-  rHand.position.set(-0.03, 0.05, -0.19);
+  const rHand = buildDetailedHand(1);
+  rHand.position.set(-0.03, 0.048, -0.19);
 
   const cardMesh = new THREE.Mesh(cardGeo, cardMat);
-  cardMesh.position.set(-0.03, 0.14, -0.22);
-  cardMesh.rotation.y = -0.14;
+  cardMesh.position.set(-0.03, 0.13, -0.22);
+  cardMesh.rotation.y = -0.12;
   cardMesh.visible = false;
 
-  // 3D Vanishing Spray Aerosol Can
   const sprayCanGroup = new THREE.Group();
-  sprayCanGroup.position.set(-0.03, 0.08, -0.21);
+  sprayCanGroup.position.set(-0.03, 0.075, -0.21);
   const canBody = new THREE.Mesh(canGeo, canMat);
   const canNozzle = new THREE.Mesh(nozzleGeo, capMat);
-  canNozzle.position.y = 0.088;
+  canNozzle.position.y = 0.085;
   const sprayMist = new THREE.Mesh(mistGeo, sprayMistMat);
   sprayMist.rotation.x = -Math.PI * 0.72;
   sprayMist.position.set(0, 0.04, -0.14);
@@ -985,13 +1252,13 @@ export function buildTurfSprayPool(): TurfSpraySystem {
     for (let i = 0; i < COUNT; i++) {
       const p = particles[i];
       const spread = ((i % 9) - 4) * 0.45;
-      const spd = (2.6 + (i % 5) * 0.95) * intensity;
-      p.x = wx + (Math.random() - 0.5) * 0.5;
-      p.y = 0.08 + Math.random() * 0.14;
-      p.z = wz + (Math.random() - 0.5) * 0.5;
-      p.vx = -nx * spd * 0.65 - nz * spread + (Math.random() - 0.5) * 1.4;
-      p.vy = (2.2 + Math.random() * 2.8) * Math.min(1.4, intensity);
-      p.vz = -nz * spd * 0.65 + nx * spread + (Math.random() - 0.5) * 1.4;
+      const spd = (2.4 + (i % 5) * 0.85) * intensity;
+      p.x = wx + (Math.random() - 0.5) * 0.45;
+      p.y = 0.08 + Math.random() * 0.12;
+      p.z = wz + (Math.random() - 0.5) * 0.45;
+      p.vx = -nx * spd * 0.65 - nz * spread + (Math.random() - 0.5) * 1.2;
+      p.vy = (2.0 + Math.random() * 2.4) * Math.min(1.4, intensity);
+      p.vz = -nz * spd * 0.65 + nx * spread + (Math.random() - 0.5) * 1.2;
       p.rx = Math.random() * Math.PI;
       p.ry = Math.random() * Math.PI;
       p.maxLife = 0.55 + Math.random() * 0.45;
@@ -1012,7 +1279,7 @@ export function buildTurfSprayPool(): TurfSpraySystem {
         p.z += p.vz * dt;
         p.rx += dt * 7;
         p.ry += dt * 5;
-        const sc = Math.max(0.001, (p.life / p.maxLife) * 1.25);
+        const sc = Math.max(0.001, (p.life / p.maxLife) * 1.2);
         dummy.position.set(p.x, p.y, p.z);
         dummy.rotation.set(p.rx, p.ry, 0);
         dummy.scale.setScalar(sc);
@@ -1101,11 +1368,11 @@ export function buildVanishingFoamSystem(): VanishingFoamSystem {
  */
 export function buildRainWeatherSystem(): RainWeatherSystem {
   const COUNT = 340;
-  const geo = new THREE.BoxGeometry(0.028, 0.72, 0.028);
+  const geo = new THREE.BoxGeometry(0.024, 0.68, 0.024);
   const mat = new THREE.MeshBasicMaterial({
     color: 0xbae6fd,
     transparent: true,
-    opacity: 0.36,
+    opacity: 0.34,
     depthWrite: false,
   });
   const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
@@ -1147,22 +1414,32 @@ function buildGoalFrame3D(xSide: number, disposables: { dispose: () => void }[])
     roughness: 0.22,
     metalness: 0.55,
   });
+  const stanchionMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.35,
+    metalness: 0.6,
+  });
+  const netTex = createGoalNetTexture();
   const netMat = new THREE.MeshStandardMaterial({
-    color: 0xe2e8f0,
+    map: netTex,
+    color: 0xf8fafc,
     roughness: 0.85,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.78,
+    alphaTest: 0.1,
     side: THREE.DoubleSide,
-    wireframe: true,
+    depthWrite: false,
   });
-  disposables.push(postMat, netMat);
+  disposables.push(postMat, stanchionMat, netTex, netMat);
 
-  const postGeo = new THREE.CylinderGeometry(0.08, 0.08, GOAL_HEIGHT, 12);
-  const barGeo = new THREE.CylinderGeometry(0.08, 0.08, GOAL_HALF_W * 2, 12);
-  const backGeo = new THREE.PlaneGeometry(GOAL_DEPTH, GOAL_HEIGHT, 8, 6);
-  const fullBackGeo = new THREE.PlaneGeometry(GOAL_HALF_W * 2, GOAL_HEIGHT, 14, 6);
-  const topNetGeo = new THREE.PlaneGeometry(GOAL_DEPTH, GOAL_HALF_W * 2, 6, 14);
-  disposables.push(postGeo, barGeo, backGeo, fullBackGeo, topNetGeo);
+  const postGeo = new THREE.CylinderGeometry(0.072, 0.072, GOAL_HEIGHT, 12);
+  const barGeo = new THREE.CylinderGeometry(0.072, 0.072, GOAL_HALF_W * 2, 12);
+  const strutGeo = new THREE.CylinderGeometry(0.032, 0.032, GOAL_DEPTH, 8);
+  const rearPostGeo = new THREE.CylinderGeometry(0.032, 0.032, GOAL_HEIGHT, 8);
+  const backGeo = new THREE.PlaneGeometry(GOAL_DEPTH, GOAL_HEIGHT);
+  const fullBackGeo = new THREE.PlaneGeometry(GOAL_HALF_W * 2, GOAL_HEIGHT);
+  const topNetGeo = new THREE.PlaneGeometry(GOAL_DEPTH, GOAL_HALF_W * 2);
+  disposables.push(postGeo, barGeo, strutGeo, rearPostGeo, backGeo, fullBackGeo, topNetGeo);
 
   const dir = xSide > 0 ? 1 : -1;
 
@@ -1179,6 +1456,26 @@ function buildGoalFrame3D(xSide: number, disposables: { dispose: () => void }[])
   bar.position.set(xSide, GOAL_HEIGHT, 0);
   bar.castShadow = true;
 
+  // Back support stanchions + base rail
+  for (const sz of [-GOAL_HALF_W, GOAL_HALF_W]) {
+    const topStrut = new THREE.Mesh(strutGeo, stanchionMat);
+    topStrut.rotation.z = Math.PI / 2;
+    topStrut.position.set(xSide + dir * (GOAL_DEPTH / 2), GOAL_HEIGHT, sz);
+
+    const botStrut = new THREE.Mesh(strutGeo, stanchionMat);
+    botStrut.rotation.z = Math.PI / 2;
+    botStrut.position.set(xSide + dir * (GOAL_DEPTH / 2), 0.05, sz);
+
+    const rearPost = new THREE.Mesh(rearPostGeo, stanchionMat);
+    rearPost.position.set(xSide + dir * GOAL_DEPTH, GOAL_HEIGHT / 2, sz);
+    g.add(topStrut, botStrut, rearPost);
+  }
+
+  const backBase = new THREE.Mesh(barGeo, stanchionMat);
+  backBase.rotation.x = Math.PI / 2;
+  backBase.scale.set(0.45, 1, 0.45);
+  backBase.position.set(xSide + dir * GOAL_DEPTH, 0.05, 0);
+
   const backNet = new THREE.Mesh(fullBackGeo, netMat);
   backNet.rotation.y = Math.PI / 2;
   backNet.position.set(xSide + dir * GOAL_DEPTH, GOAL_HEIGHT / 2, 0);
@@ -1193,7 +1490,7 @@ function buildGoalFrame3D(xSide: number, disposables: { dispose: () => void }[])
   topNet.rotation.x = Math.PI / 2;
   topNet.position.set(xSide + dir * (GOAL_DEPTH / 2), GOAL_HEIGHT, 0);
 
-  g.add(pL, pR, bar, backNet, sideNetL, sideNetR, topNet);
+  g.add(pL, pR, bar, backBase, backNet, sideNetL, sideNetR, topNet);
   return g;
 }
 
@@ -1205,6 +1502,19 @@ export function buildRefereeStadiumWorld3D(params: {
   const disposables: { dispose: () => void }[] = [];
   const root = new THREE.Group();
 
+  // Atmospheric Night/Twilight Stadium Sky Dome
+  const skyTex = createStadiumSkyTexture(params.mode);
+  const skyGeo = new THREE.SphereGeometry(240, 24, 14);
+  const skyMat = new THREE.MeshBasicMaterial({
+    map: skyTex,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+  const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+  root.add(skyMesh);
+  disposables.push(skyTex, skyGeo, skyMat);
+
   // Championship Turf Field with Procedural Normal Map
   const turfTex = createFullPitchTurfTexture(params.maxAniso);
   const turfNorm = createTurfNormalTexture(params.maxAniso);
@@ -1212,8 +1522,8 @@ export function buildRefereeStadiumWorld3D(params: {
   const turfMat = new THREE.MeshStandardMaterial({
     map: turfTex,
     normalMap: turfNorm,
-    normalScale: new THREE.Vector2(0.42, 0.42),
-    roughness: 0.88,
+    normalScale: new THREE.Vector2(0.45, 0.45),
+    roughness: 0.86,
     metalness: 0.02,
   });
   const turf = new THREE.Mesh(turfGeo, turfMat);
@@ -1222,10 +1532,10 @@ export function buildRefereeStadiumWorld3D(params: {
   root.add(turf);
   disposables.push(turfTex, turfNorm, turfGeo, turfMat);
 
-  // Outer Stadium Athletic Track Apron (red/slate running surround + dark stadium floor)
+  // Outer Stadium Athletic Track Apron
   const trackGeo = new THREE.PlaneGeometry(142, 102);
   const trackMat = new THREE.MeshStandardMaterial({
-    color: params.mode === 'derby' ? 0x292524 : 0x1e293b,
+    color: params.mode === 'derby' ? 0x262120 : 0x1a2434,
     roughness: 0.92,
   });
   const track = new THREE.Mesh(trackGeo, trackMat);
@@ -1235,21 +1545,21 @@ export function buildRefereeStadiumWorld3D(params: {
   root.add(track);
 
   const outerGeo = new THREE.PlaneGeometry(250, 200);
-  const outerMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.96 });
+  const outerMat = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.96 });
   const outer = new THREE.Mesh(outerGeo, outerMat);
   outer.rotation.x = -Math.PI / 2;
   outer.position.y = -0.05;
   root.add(outer);
   disposables.push(trackGeo, trackMat, outerGeo, outerMat);
 
-  // Both 3D Goals
+  // Both Realistic 3D Goals
   root.add(buildGoalFrame3D(-HALF_L, disposables));
   root.add(buildGoalFrame3D(HALF_L, disposables));
 
   // Corner Flags
-  const poleGeo = new THREE.CylinderGeometry(0.04, 0.04, 1.5, 6);
+  const poleGeo = new THREE.CylinderGeometry(0.036, 0.036, 1.5, 6);
   const poleMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
-  const flagGeo = new THREE.PlaneGeometry(0.55, 0.38);
+  const flagGeo = new THREE.PlaneGeometry(0.52, 0.36);
   const flagMat = new THREE.MeshStandardMaterial({
     color: 0xf59e0b,
     side: THREE.DoubleSide,
@@ -1261,33 +1571,33 @@ export function buildRefereeStadiumWorld3D(params: {
       const pole = new THREE.Mesh(poleGeo, poleMat);
       pole.position.set(cx, 0.75, cz);
       const cloth = new THREE.Mesh(flagGeo, flagMat);
-      cloth.position.set(cx + (cx > 0 ? -0.25 : 0.25), 1.32, cz);
+      cloth.position.set(cx + (cx > 0 ? -0.24 : 0.24), 1.32, cz);
       root.add(pole, cloth);
     }
   }
 
-  // Illuminated LED Advertising Perimeter Boards with Sponsor Graphics
+  // Illuminated LED Advertising Perimeter Boards
   const ledTex = createLedSponsorTexture(params.mode);
   const ledMat = new THREE.MeshStandardMaterial({
     map: ledTex,
     emissive: params.mode === 'cup-final' ? 0x1d4ed8 : params.mode === 'derby' ? 0x991b1b : 0x059669,
     emissiveMap: ledTex,
-    emissiveIntensity: 0.75,
-    roughness: 0.3,
+    emissiveIntensity: 0.65,
+    roughness: 0.35,
   });
-  const ledLongGeo = new THREE.BoxGeometry(108, 1.15, 0.38);
-  const ledEndGeo = new THREE.BoxGeometry(0.38, 1.15, 70);
+  const ledLongGeo = new THREE.BoxGeometry(108, 1.05, 0.36);
+  const ledEndGeo = new THREE.BoxGeometry(0.36, 1.05, 70);
   disposables.push(ledTex, ledMat, ledLongGeo, ledEndGeo);
 
   const ledTop = new THREE.Mesh(ledLongGeo, ledMat);
-  ledTop.position.set(0, 0.57, -HALF_W - 4.5);
+  ledTop.position.set(0, 0.52, -HALF_W - 4.5);
   const ledLeft = new THREE.Mesh(ledEndGeo, ledMat);
-  ledLeft.position.set(-HALF_L - 5.2, 0.57, 0);
+  ledLeft.position.set(-HALF_L - 5.2, 0.52, 0);
   const ledRight = new THREE.Mesh(ledEndGeo, ledMat);
-  ledRight.position.set(HALF_L + 5.2, 0.57, 0);
+  ledRight.position.set(HALF_L + 5.2, 0.52, 0);
   root.add(ledTop, ledLeft, ledRight);
 
-  // Pitchside Touchline VAR Monitor Booth (Center South Touchline)
+  // Pitchside Touchline VAR Monitor Booth
   const varBoothPos = new THREE.Vector3(0, 0, HALF_W + 2.2);
   const boothGroup = new THREE.Group();
   boothGroup.position.copy(varBoothPos);
@@ -1312,14 +1622,14 @@ export function buildRefereeStadiumWorld3D(params: {
   root.add(boothGroup);
   disposables.push(pedGeo, pedMat, scrGeo, varScreenMat, hoodGeo);
 
-  // Dugouts & Team Benches (South Touchline)
-  const benchGeo = new THREE.BoxGeometry(8.2, 2.3, 2.2);
+  // Dugouts & Team Benches
+  const benchGeo = new THREE.BoxGeometry(8.2, 2.2, 2.2);
   const benchMat = new THREE.MeshStandardMaterial({
     color: 0x18181b,
     roughness: 0.35,
     metalness: 0.45,
   });
-  const glassGeo = new THREE.BoxGeometry(8.2, 0.15, 2.5);
+  const glassGeo = new THREE.BoxGeometry(8.2, 0.14, 2.5);
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x38bdf8,
     roughness: 0.18,
@@ -1330,13 +1640,13 @@ export function buildRefereeStadiumWorld3D(params: {
 
   for (const bx of [-14, 14]) {
     const bench = new THREE.Mesh(benchGeo, benchMat);
-    bench.position.set(bx, 1.15, HALF_W + 5.0);
+    bench.position.set(bx, 1.1, HALF_W + 5.0);
     const glass = new THREE.Mesh(glassGeo, glassMat);
-    glass.position.set(bx, 2.35, HALF_W + 4.8);
+    glass.position.set(bx, 2.25, HALF_W + 4.8);
     root.add(bench, glass);
   }
 
-  // Touchline Managers + Medical Physio + Two Animated Checkered-Flag Linesmen!
+  // Touchline Managers + Physio + Two Checkered-Flag Linesmen
   const homeManager = buildSoccerActorRig({
     jerseyHex: 0x27272a,
     shortsHex: 0x09090b,
@@ -1344,7 +1654,7 @@ export function buildRefereeStadiumWorld3D(params: {
     hairHex: 0x78716c,
     hairStyle: 2,
     shadowTex: params.shadowTex,
-    scale: 1.06,
+    scale: 1.04,
   });
   homeManager.root.position.set(-14, 0, HALF_W + 2.6);
   homeManager.root.rotation.y = Math.PI;
@@ -1358,7 +1668,7 @@ export function buildRefereeStadiumWorld3D(params: {
     hairHex: 0x1c1917,
     hairStyle: 1,
     shadowTex: params.shadowTex,
-    scale: 1.06,
+    scale: 1.04,
   });
   awayManager.root.position.set(14, 0, HALF_W + 2.6);
   awayManager.root.rotation.y = Math.PI;
@@ -1372,7 +1682,7 @@ export function buildRefereeStadiumWorld3D(params: {
     hairHex: 0x292524,
     isPhysio: true,
     shadowTex: params.shadowTex,
-    scale: 1.02,
+    scale: 1.0,
   });
   physioRig.root.position.set(-7, 0, HALF_W + 3.1);
   physioRig.root.rotation.y = Math.PI;
@@ -1387,7 +1697,7 @@ export function buildRefereeStadiumWorld3D(params: {
     isReferee: true,
     showFlagProp: true,
     shadowTex: params.shadowTex,
-    scale: 1.03,
+    scale: 1.01,
   });
   linesmanNorth.root.position.set(-18, 0, -HALF_W - 1.15);
   root.add(linesmanNorth.root);
@@ -1401,27 +1711,22 @@ export function buildRefereeStadiumWorld3D(params: {
     isReferee: true,
     showFlagProp: true,
     shadowTex: params.shadowTex,
-    scale: 1.03,
+    scale: 1.01,
   });
   linesmanSouth.root.position.set(18, 0, HALF_W + 1.15);
   linesmanSouth.root.rotation.y = Math.PI;
   root.add(linesmanSouth.root);
   disposables.push(...linesmanSouth.disposables);
 
-  // Multi-Tier Terraced Stadium Stands + Cantilever Steel Roof Canopies + Giant Jumbotrons
-  const standMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.85 });
-  const upperTierMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.82 });
+  // Multi-Tier Terraced Stadium Bowl + Cantilever Steel Roof Canopies
+  const standMat = new THREE.MeshStandardMaterial({ color: 0x232730, roughness: 0.85 });
+  const upperTierMat = new THREE.MeshStandardMaterial({ color: 0x181f2c, roughness: 0.82 });
   const roofMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
-    roughness: 0.32,
+    roughness: 0.34,
     metalness: 0.72,
   });
-  const trussMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.3,
-    metalness: 0.8,
-  });
-  disposables.push(standMat, upperTierMat, roofMat, trussMat);
+  disposables.push(standMat, upperTierMat, roofMat);
 
   const standConfigs: { x: number; z: number; w: number; d: number; h: number; full: boolean }[] = [
     { x: 0, z: -HALF_W - 14, w: 132, d: 20, h: 12, full: true },
@@ -1439,7 +1744,6 @@ export function buildRefereeStadiumWorld3D(params: {
     disposables.push(stGeo);
 
     if (sc.full) {
-      // Upper balcony tier & roof truss fascia
       const upGeo = new THREE.BoxGeometry(sc.w * 0.96, 6.5, sc.d * 0.55);
       const up = new THREE.Mesh(upGeo, upperTierMat);
       const offZ = sc.z < 0 ? -5.5 : 0;
@@ -1455,7 +1759,7 @@ export function buildRefereeStadiumWorld3D(params: {
     }
   }
 
-  // Two Giant Corner Jumbotron Video Scoreboards
+  // Two Corner Jumbotron Video Scoreboards
   const jumboGeo = new THREE.BoxGeometry(15, 6.8, 1.2);
   const jumboScreenGeo = new THREE.PlaneGeometry(13.8, 5.6);
   const jumboScreenMat = new THREE.MeshStandardMaterial({
@@ -1475,7 +1779,7 @@ export function buildRefereeStadiumWorld3D(params: {
     root.add(jFrame);
   }
 
-  // 4 Corner Floodlight Towers + Volumetric Light Cones
+  // 4 Corner Floodlight Towers + Soft Atmospheric Light Cones
   const pylonGeo = new THREE.CylinderGeometry(0.65, 1.05, 36, 10);
   const pylonMat = new THREE.MeshStandardMaterial({
     color: 0x475569,
@@ -1492,7 +1796,7 @@ export function buildRefereeStadiumWorld3D(params: {
   const beamMat = new THREE.MeshBasicMaterial({
     color: params.mode === 'derby' ? 0xfef3c7 : 0xe0f2fe,
     transparent: true,
-    opacity: 0.042,
+    opacity: 0.036,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
@@ -1521,7 +1825,7 @@ export function buildRefereeStadiumWorld3D(params: {
     const fMat = new THREE.MeshBasicMaterial({
       color: i % 2 === 0 ? 0xf43f5e : 0x38bdf8,
       transparent: true,
-      opacity: params.mode === 'derby' ? 0.24 : 0.0,
+      opacity: params.mode === 'derby' ? 0.22 : 0.0,
       side: THREE.DoubleSide,
       depthWrite: false,
     });
