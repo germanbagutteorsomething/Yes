@@ -39,6 +39,7 @@ import {
 import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
 import { firebaseConfig } from '../firebase';
+import { Chess, type Square } from 'chess.js';
 import {
   ADMIN_OWNER_EMAIL,
   addAdminModerator,
@@ -46,9 +47,11 @@ import {
   adminBanUser,
   adminCleanupFinishedRooms,
   adminDeleteFeedbackReport,
+  adminDeleteLiveArcadeSession,
   adminDeletePlayerAlert,
   adminDeletePmThread,
   adminDeleteRoom,
+  adminDeleteSingleplayerMatch,
   adminFetchRoomPreview,
   adminPruneStalePresence,
   adminRemovePresence,
@@ -67,16 +70,18 @@ import {
   subscribeToAdminAuditLogs,
   subscribeToAdminChessRooms,
   subscribeToAdminDriftRooms,
+  subscribeToAdminLiveArcadeSessions,
   subscribeToAdminMembers,
   subscribeToAdminPmMessages,
   subscribeToAdminPms,
   subscribeToAdminPoolRooms,
+  subscribeToAdminSingleplayerGames,
   subscribeToBannedUsersAdmin,
   subscribeToFeedbackReportsAdmin,
+  subscribeToLiveArcadeSession,
   subscribeToOnlinePresence,
-  subscribeToAdminSingleplayerGames,
   subscribeToPlayerAlertsAdmin,
-  adminDeleteSingleplayerMatch,
+  subscribeToSingleplayerGameMatch,
   type SingleplayerMatchRecord,
   triggerUpdateMode,
 } from '../engine/adminService';
@@ -100,11 +105,13 @@ import {
   type BannedUserRecord,
   type FeedbackReportRecord,
   type FeedbackReportStatus,
+  type LiveArcadeSessionRecord,
   type OnlinePresenceRecord,
   type PlayerAlertRecord,
 } from '../types/admin';
 import type { DailyChallengeMetric } from '../types/arcade';
 import { GAME_VARIANTS } from '../types/chess';
+import { AdminLiveSpectatorView } from './AdminLiveSpectatorView';
 import { ChessBoard } from './ChessBoard';
 
 interface AdminPanelModalProps {
@@ -275,11 +282,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [modBusy, setModBusy] = useState(false);
   const [copiedUid, setCopiedUid] = useState<string | null>(null);
 
-  // Singleplayer Chess Games
+  // Singleplayer & Bot Live Games (Chess + Arcade)
   const [singleplayerMatches, setSingleplayerMatches] = useState<SingleplayerMatchRecord[]>([]);
   const [singleplayerFilterMode, setSingleplayerFilterMode] = useState<string>('all');
   const [inspectingMatch, setInspectingMatch] = useState<SingleplayerMatchRecord | null>(null);
+  const [liveChessPlyView, setLiveChessPlyView] = useState<number | null>(null);
   const [matchBusyId, setMatchBusyId] = useState<string | null>(null);
+  const [liveArcadeSessions, setLiveArcadeSessions] = useState<LiveArcadeSessionRecord[]>([]);
+  const [liveGameFilter, setLiveGameFilter] = useState<'all' | AdminControlledGameId>('all');
+  const [spectatingArcadeSession, setSpectatingArcadeSession] =
+    useState<LiveArcadeSessionRecord | null>(null);
 
   // Admin Private Messages (1-on-1 direct chats)
   const [pmThreads, setPmThreads] = useState<AdminChatThreadRecord[]>([]);
@@ -293,13 +305,167 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   useEffect(() => {
     if (!open || !adminStatus.isAdmin) return;
-    return subscribeToAdminSingleplayerGames(setSingleplayerMatches, () => {});
+    const unsubChessSolo = subscribeToAdminSingleplayerGames(setSingleplayerMatches, () => {});
+    const unsubArcadeLive = subscribeToAdminLiveArcadeSessions(setLiveArcadeSessions, () => {});
+    return () => {
+      unsubChessSolo();
+      unsubArcadeLive();
+    };
   }, [adminStatus.isAdmin, open]);
 
-  const filteredSingleplayerMatches = useMemo(() => {
-    if (singleplayerFilterMode === 'all') return singleplayerMatches;
-    return singleplayerMatches.filter((m) => m.mode === singleplayerFilterMode);
+  // Real-time document subscription while spectating an open Chess match
+  const inspectingMatchId = inspectingMatch?.id ?? null;
+  useEffect(() => {
+    if (!open || !adminStatus.isAdmin || !inspectingMatchId) return;
+    return subscribeToSingleplayerGameMatch(
+      inspectingMatchId,
+      (updated) => {
+        if (updated) setInspectingMatch(updated);
+      },
+      () => {}
+    );
+  }, [adminStatus.isAdmin, inspectingMatchId, open]);
+
+  // Real-time document subscription while spectating an open Arcade singleplayer/bot session
+  const spectatingArcadeId = spectatingArcadeSession?.id ?? null;
+  useEffect(() => {
+    if (!open || !adminStatus.isAdmin || !spectatingArcadeId) return;
+    return subscribeToLiveArcadeSession(
+      spectatingArcadeId,
+      (updated) => {
+        if (updated) setSpectatingArcadeSession(updated);
+      },
+      () => {}
+    );
+  }, [adminStatus.isAdmin, open, spectatingArcadeId]);
+
+  const liveChessMatches = useMemo(
+    () => singleplayerMatches.filter((m) => m.status === 'live'),
+    [singleplayerMatches]
+  );
+
+  const completedChessMatches = useMemo(() => {
+    const completed = singleplayerMatches.filter((m) => m.status !== 'live');
+    if (singleplayerFilterMode === 'all') return completed;
+    return completed.filter((m) => m.mode === singleplayerFilterMode);
   }, [singleplayerFilterMode, singleplayerMatches]);
+
+  const activeLiveArcadeSessions = useMemo(
+    () => liveArcadeSessions.filter((s) => s.status === 'live'),
+    [liveArcadeSessions]
+  );
+
+  const recentEndedArcadeSessions = useMemo(
+    () => liveArcadeSessions.filter((s) => s.status !== 'live').slice(0, 12),
+    [liveArcadeSessions]
+  );
+
+  const activeSingleplayerCount = liveChessMatches.length + activeLiveArcadeSessions.length;
+
+  const liveTargetByUid = useMemo(() => {
+    const map = new Map<
+      string,
+      { type: 'chess'; match: SingleplayerMatchRecord } | { type: 'arcade'; session: LiveArcadeSessionRecord }
+    >();
+    for (const s of activeLiveArcadeSessions) {
+      if (!s.uid) continue;
+      if (s.updatedAtMs > 0 && nowMs - s.updatedAtMs > 180_000) continue;
+      if (!map.has(s.uid)) {
+        map.set(s.uid, { type: 'arcade', session: s });
+      }
+    }
+    for (const m of liveChessMatches) {
+      if (!m.uid) continue;
+      const ts = m.updatedAtMs || m.playedAtMs;
+      if (ts > 0 && nowMs - ts > 600_000) continue;
+      if (!map.has(m.uid)) {
+        map.set(m.uid, { type: 'chess', match: m });
+      }
+    }
+    return map;
+  }, [activeLiveArcadeSessions, liveChessMatches, nowMs]);
+
+  const inspectedChessState = useMemo(() => {
+    if (!inspectingMatch) return null;
+    const baseStart =
+      inspectingMatch.startFen ||
+      'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    const allMoves = inspectingMatch.moves ?? [];
+    const targetPly =
+      liveChessPlyView === null
+        ? allMoves.length
+        : Math.max(0, Math.min(allMoves.length, liveChessPlyView));
+    const isAtLiveEdge = targetPly === allMoves.length;
+
+    let displayFen = isAtLiveEdge && inspectingMatch.currentFen ? inspectingMatch.currentFen : baseStart;
+    let displayTurn: 'w' | 'b' = inspectingMatch.turn === 'b' ? 'b' : 'w';
+    let lastMove: { from: string; to: string; isCapture?: boolean } | null = null;
+    let checkedKingSquare: Square | null = null;
+
+    try {
+      const replay = new Chess(baseStart);
+      for (let i = 0; i < targetPly; i++) {
+        const res = replay.move(allMoves[i]);
+        if (i === targetPly - 1) {
+          lastMove = {
+            from: res.from,
+            to: res.to,
+            isCapture: res.isCapture(),
+          };
+        }
+      }
+      displayFen = isAtLiveEdge && inspectingMatch.currentFen ? inspectingMatch.currentFen : replay.fen();
+      displayTurn = replay.turn();
+      if (replay.isCheck()) {
+        const board = replay.board();
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (p && p.type === 'k' && p.color === displayTurn) {
+              checkedKingSquare = p.square;
+            }
+          }
+        }
+      }
+    } catch {
+      // Variant or custom position fallback: parse currentFen directly
+      if (inspectingMatch.currentFen) {
+        displayFen = inspectingMatch.currentFen;
+        try {
+          const checkBoard = new Chess(displayFen);
+          displayTurn = checkBoard.turn();
+          if (checkBoard.isCheck()) {
+            const board = checkBoard.board();
+            for (let r = 0; r < 8; r++) {
+              for (let c = 0; c < 8; c++) {
+                const p = board[r][c];
+                if (p && p.type === 'k' && p.color === displayTurn) {
+                  checkedKingSquare = p.square;
+                }
+              }
+            }
+          }
+        } catch {
+          // ignore invalid FEN
+        }
+      }
+    }
+
+    return {
+      fen: displayFen,
+      turn: displayTurn,
+      lastMove,
+      checkedKingSquare,
+      targetPly,
+      totalPlies: allMoves.length,
+      isReviewingHistory: !isAtLiveEdge && allMoves.length > 0,
+    };
+  }, [inspectingMatch, liveChessPlyView]);
+
+  const handleOpenChessSpectate = (match: SingleplayerMatchRecord) => {
+    setLiveChessPlyView(null);
+    setInspectingMatch(match);
+  };
 
   const handleDeleteSingleplayerMatch = async (matchId: string) => {
     setMatchBusyId(matchId);
@@ -312,6 +478,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setFeedback({
         tone: 'err',
         text: err instanceof Error ? err.message : 'Failed to delete match record.',
+      });
+    } finally {
+      setMatchBusyId(null);
+    }
+  };
+
+  const handleDeleteLiveArcadeSession = async (sessionId: string) => {
+    setMatchBusyId(sessionId);
+    setFeedback(null);
+    try {
+      await adminDeleteLiveArcadeSession(sessionId, user ?? undefined);
+      setFeedback({ tone: 'ok', text: `Removed live telemetry session ${sessionId}.` });
+      if (spectatingArcadeSession?.id === sessionId) setSpectatingArcadeSession(null);
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to remove live session.',
       });
     } finally {
       setMatchBusyId(null);
@@ -1262,7 +1445,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     { id: 'access', label: 'Access & Sites' },
                     {
                       id: 'singleplayer',
-                      label: adminStatus.isOwner ? `Singleplayer (${singleplayerMatches.length})` : 'Singleplayer',
+                      label:
+                        activeSingleplayerCount > 0
+                          ? `Live & Solo (${activeSingleplayerCount})`
+                          : `Singleplayer (${singleplayerMatches.length})`,
                     },
                   ] as { id: AdminTab; label: string }[]
                 ).map((tab) => {
@@ -2394,7 +2580,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 </div>
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                {(() => {
+                                  const liveTarget = liveTargetByUid.get(rec.uid);
+                                  if (!liveTarget) return null;
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (liveTarget.type === 'chess') {
+                                          handleOpenChessSpectate(liveTarget.match);
+                                        } else {
+                                          setSpectatingArcadeSession(liveTarget.session);
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors"
+                                    >
+                                      <Eye className="w-3 h-3" />
+                                      <span>Spectate Live</span>
+                                    </button>
+                                  );
+                                })()}
                                 <button
                                   type="button"
                                   disabled={pmBusy || busy}
@@ -3299,132 +3505,371 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
             )}
 
-            {/* Tab 7: Singleplayer Chess Games */}
+            {/* Tab 7: Live Singleplayer, Bot Games & Chess History */}
             {activeTab === 'singleplayer' && (
-              <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <h3 className="font-bold text-stone-900 dark:text-stone-100">
-                      Singleplayer Chess History ({filteredSingleplayerMatches.length})
-                    </h3>
-                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                      View singleplayer, bot, and Stockfish chess games completed by players across all sites.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
+              <div className="p-6 space-y-6 max-h-[68vh] overflow-y-auto text-xs">
+                {/* Live Singleplayer & Bot Games Feed */}
+                <section className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="font-bold text-stone-900 dark:text-stone-100">
+                        Live Singleplayer &amp; Bot Games ({activeSingleplayerCount})
+                      </h3>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        Spectate active solo runs and AI bot matches across Chess and every Arcade game in real time.
+                      </p>
+                    </div>
+
                     <select
-                      value={singleplayerFilterMode}
-                      onChange={(e) => setSingleplayerFilterMode(e.target.value)}
+                      value={liveGameFilter}
+                      onChange={(e) => setLiveGameFilter(e.target.value as 'all' | AdminControlledGameId)}
                       className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-1.5 text-xs text-stone-800 dark:text-stone-200"
                     >
-                      <option value="all">All Modes</option>
-                      <option value="stockfish">Stockfish / Bot</option>
-                      <option value="two-player">Two-Player Local</option>
+                      <option value="all">All Games</option>
+                      {ADMIN_CONTROLLED_GAMES.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
-                </div>
 
-                <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden bg-white dark:bg-stone-900">
-                  {filteredSingleplayerMatches.length === 0 ? (
-                    <div className="px-6 py-12 text-center text-xs text-stone-500 dark:text-stone-400">
-                      No singleplayer chess games recorded yet.
-                    </div>
-                  ) : (
-                    filteredSingleplayerMatches.map((m) => {
-                      const timeLabel = formatRelativeSeconds(m.playedAtMs, nowMs);
-                      const outcome =
-                        m.winner === 'draw'
-                          ? 'Draw'
-                          : m.winner === m.humanColor
-                            ? 'Victory'
-                            : 'Defeat';
+                  {(() => {
+                    const filteredLiveChess =
+                      liveGameFilter === 'all' || liveGameFilter === 'chess' ? liveChessMatches : [];
+                    const filteredLiveArcade =
+                      liveGameFilter === 'all'
+                        ? activeLiveArcadeSessions
+                        : activeLiveArcadeSessions.filter((s) => s.gameId === liveGameFilter);
 
+                    if (filteredLiveChess.length === 0 && filteredLiveArcade.length === 0) {
                       return (
-                        <div key={m.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4">
-                          <div className="min-w-0 space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span
-                                className={`font-semibold ${
-                                  outcome === 'Victory'
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : outcome === 'Defeat'
-                                      ? 'text-red-600 dark:text-red-400'
-                                      : 'text-stone-700 dark:text-stone-300'
-                                }`}
-                              >
-                                {outcome}
-                              </span>
-                              <span className="text-stone-400">·</span>
-                              <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
-                                {m.nickname} vs {m.opponentLabel}
-                              </span>
-                              <span className="text-stone-400">·</span>
-                              <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-                                {Math.ceil(m.movesCount / 2)} moves
-                              </span>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
-                              <span>Mode: {m.mode}</span>
-                              <span>·</span>
-                              <span>{timeLabel}</span>
-                              <span>·</span>
-                              <span className="text-stone-400">UID: {m.uid.slice(0, 8)}…</span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setInspectingMatch(m)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
-                            >
-                              <Eye className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                              <span>Inspect Board</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={matchBusyId === m.id}
-                              onClick={() => void handleDeleteSingleplayerMatch(m.id)}
-                              className="inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
-                              title="Delete record"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                        <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 px-6 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
+                          No singleplayer or bot games are currently active. Active sessions appear automatically as players start playing.
                         </div>
                       );
-                    })
-                  )}
-                </div>
+                    }
+
+                    return (
+                      <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-emerald-300/70 dark:border-emerald-800/70 overflow-hidden bg-white dark:bg-stone-900">
+                        {filteredLiveChess.map((m) => {
+                          const updatedTs = m.updatedAtMs || m.playedAtMs;
+                          return (
+                            <div
+                              key={m.id}
+                              className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 bg-emerald-50/30 dark:bg-emerald-950/15"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase bg-emerald-600 text-white">
+                                    LIVE
+                                  </span>
+                                  <span className="rounded border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stone-700 dark:text-stone-300">
+                                    Chess
+                                  </span>
+                                  <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                    {m.nickname} vs {m.opponentLabel}
+                                  </span>
+                                  <span className="text-stone-400">·</span>
+                                  <span className="font-mono text-[11px] text-stone-600 dark:text-stone-300 tabular-nums">
+                                    {Math.ceil(m.movesCount / 2)} moves · {m.turn === 'w' ? 'White' : 'Black'} to move
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                                  <span>Mode: {m.mode}</span>
+                                  {m.lastMoveSan && (
+                                    <>
+                                      <span>·</span>
+                                      <span>Last: {m.lastMoveSan}</span>
+                                    </>
+                                  )}
+                                  <span>·</span>
+                                  <span>{formatRelativeSeconds(updatedTs, nowMs)}</span>
+                                  <span>·</span>
+                                  <span className="text-stone-400">UID: {m.uid.slice(0, 8)}…</span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenChessSpectate(m)}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>Spectate Live</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={matchBusyId === m.id}
+                                  onClick={() => void handleDeleteSingleplayerMatch(m.id)}
+                                  className="inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                  title="Remove session record"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+
+                        {filteredLiveArcade.map((s) => (
+                          <div
+                            key={s.id}
+                            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 bg-emerald-50/30 dark:bg-emerald-950/15"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase bg-emerald-600 text-white">
+                                  LIVE
+                                </span>
+                                <span className="rounded border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stone-700 dark:text-stone-300">
+                                  {AREA_LABELS[s.gameId]}
+                                </span>
+                                <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                  {s.nickname} vs {s.opponentLabel}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                                <span>{s.modeLabel}</span>
+                                <span>·</span>
+                                <span className="text-stone-700 dark:text-stone-300">{s.headline}</span>
+                                <span>·</span>
+                                <span>{formatRelativeSeconds(s.updatedAtMs, nowMs)}</span>
+                                <span>·</span>
+                                <span className="text-stone-400">UID: {s.uid.slice(0, 8)}…</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setSpectatingArcadeSession(s)}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Spectate Live</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={matchBusyId === s.id}
+                                onClick={() => void handleDeleteLiveArcadeSession(s.id)}
+                                className="inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                title="Remove session telemetry"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </section>
+
+                {/* Recent Completed Arcade Solo / Bot Sessions */}
+                {recentEndedArcadeSessions.length > 0 && (
+                  <section className="space-y-2.5">
+                    <h3 className="font-bold text-stone-900 dark:text-stone-100">
+                      Recent Arcade Solo &amp; Bot Runs ({recentEndedArcadeSessions.length})
+                    </h3>
+                    <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden bg-white dark:bg-stone-900">
+                      {recentEndedArcadeSessions
+                        .filter((s) => liveGameFilter === 'all' || s.gameId === liveGameFilter)
+                        .map((s) => (
+                          <div
+                            key={s.id}
+                            className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3.5"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="rounded bg-stone-100 dark:bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-stone-700 dark:text-stone-300">
+                                  {AREA_LABELS[s.gameId]}
+                                </span>
+                                <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                  {s.nickname} vs {s.opponentLabel}
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                                <span>{s.modeLabel}</span>
+                                <span>·</span>
+                                <span>{s.headline}</span>
+                                <span>·</span>
+                                <span>{formatRelativeSeconds(s.updatedAtMs, nowMs)}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setSpectatingArcadeSession(s)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                                <span>View Snapshot</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={matchBusyId === s.id}
+                                onClick={() => void handleDeleteLiveArcadeSession(s.id)}
+                                className="inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                title="Delete snapshot"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* Completed Singleplayer Chess History */}
+                <section className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <h3 className="font-bold text-stone-900 dark:text-stone-100">
+                        Singleplayer Chess History ({completedChessMatches.length})
+                      </h3>
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                        Completed singleplayer, bot, and Stockfish chess games across all sites.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={singleplayerFilterMode}
+                        onChange={(e) => setSingleplayerFilterMode(e.target.value)}
+                        className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-1.5 text-xs text-stone-800 dark:text-stone-200"
+                      >
+                        <option value="all">All Modes</option>
+                        <option value="stockfish">Stockfish / Bot</option>
+                        <option value="two-player">Two-Player Local</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden bg-white dark:bg-stone-900">
+                    {completedChessMatches.length === 0 ? (
+                      <div className="px-6 py-10 text-center text-xs text-stone-500 dark:text-stone-400">
+                        No completed singleplayer chess games recorded yet.
+                      </div>
+                    ) : (
+                      completedChessMatches.map((m) => {
+                        const timeLabel = formatRelativeSeconds(m.playedAtMs, nowMs);
+                        const outcome =
+                          m.winner === 'draw'
+                            ? 'Draw'
+                            : m.winner === m.humanColor
+                              ? 'Victory'
+                              : 'Defeat';
+
+                        return (
+                          <div key={m.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`font-semibold ${
+                                    outcome === 'Victory'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : outcome === 'Defeat'
+                                        ? 'text-red-600 dark:text-red-400'
+                                        : 'text-stone-700 dark:text-stone-300'
+                                  }`}
+                                >
+                                  {outcome}
+                                </span>
+                                <span className="text-stone-400">·</span>
+                                <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                  {m.nickname} vs {m.opponentLabel}
+                                </span>
+                                <span className="text-stone-400">·</span>
+                                <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                                  {Math.ceil(m.movesCount / 2)} moves
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2 text-[11px] text-stone-500 dark:text-stone-400 font-mono">
+                                <span>Mode: {m.mode}</span>
+                                <span>·</span>
+                                <span>{timeLabel}</span>
+                                <span>·</span>
+                                <span className="text-stone-400">UID: {m.uid.slice(0, 8)}…</span>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenChessSpectate(m)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                                <span>Inspect Board</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={matchBusyId === m.id}
+                                onClick={() => void handleDeleteSingleplayerMatch(m.id)}
+                                className="inline-flex items-center justify-center rounded-lg border border-rose-200 dark:border-rose-900 p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+                                title="Delete record"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </section>
               </div>
             )}
 
-            {/* Inspect Board Modal */}
-            {inspectingMatch && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-                <div className="w-full max-w-lg rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4 shadow-2xl">
-                  <div className="flex items-center justify-between">
-                    <div className="font-display font-bold text-stone-900 dark:text-stone-100 text-sm">
-                      Singleplayer Match · {inspectingMatch.nickname} vs {inspectingMatch.opponentLabel}
+            {/* Live Chess Spectate / Replay Board Modal */}
+            {inspectingMatch && inspectedChessState && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+                <div className="w-full max-w-lg rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                            inspectingMatch.status === 'live'
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                          }`}
+                        >
+                          {inspectingMatch.status === 'live' ? 'LIVE SPECTATE' : 'COMPLETED'}
+                        </span>
+                        <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                          {inspectedChessState.turn === 'w' ? 'White' : 'Black'} to move
+                          {inspectingMatch.lastMoveSan ? ` · Last: ${inspectingMatch.lastMoveSan}` : ''}
+                        </span>
+                      </div>
+                      <div className="font-display font-bold text-stone-900 dark:text-stone-100 text-sm truncate">
+                        {inspectingMatch.nickname} vs {inspectingMatch.opponentLabel}
+                      </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setInspectingMatch(null)}
+                      onClick={() => {
+                        setInspectingMatch(null);
+                        setLiveChessPlyView(null);
+                      }}
                       className="rounded-lg p-1 text-stone-400 hover:text-stone-900 dark:hover:text-stone-100"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   </div>
 
-                  <div className="w-64 mx-auto aspect-square">
+                  <div className="w-72 max-w-full mx-auto aspect-square">
                     <ChessBoard
-                      fen={inspectingMatch.startFen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'}
+                      fen={inspectedChessState.fen}
                       flipped={inspectingMatch.humanColor === 'b'}
                       canInteract={false}
-                      activeTurn="w"
+                      activeTurn={inspectedChessState.turn}
                       humanColor={inspectingMatch.humanColor === 'b' ? 'b' : 'w'}
-                      lastMove={null}
-                      checkedKingSquare={null}
+                      lastMove={inspectedChessState.lastMove}
+                      checkedKingSquare={inspectedChessState.checkedKingSquare}
                       theme="tournament"
                       pieceSet="classic"
                       soundEnabled={false}
@@ -3432,23 +3877,99 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       onAttemptMove={() => {}}
                       onSelectPromotion={() => {}}
                       onCancelPromotion={() => {}}
-                      isReviewingHistory={false}
-                      onJumpToLive={() => {}}
+                      isReviewingHistory={inspectedChessState.isReviewingHistory}
+                      onJumpToLive={() => setLiveChessPlyView(null)}
                     />
                   </div>
 
+                  {/* Ply Navigation Controls */}
+                  <div className="flex items-center justify-center gap-2 font-mono text-xs tabular-nums">
+                    <button
+                      type="button"
+                      disabled={inspectedChessState.targetPly <= 0}
+                      onClick={() => setLiveChessPlyView(0)}
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40"
+                    >
+                      Start
+                    </button>
+                    <button
+                      type="button"
+                      disabled={inspectedChessState.targetPly <= 0}
+                      onClick={() => setLiveChessPlyView(Math.max(0, inspectedChessState.targetPly - 1))}
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40"
+                    >
+                      Prev
+                    </button>
+                    <span className="px-2 text-[11px] text-stone-500 dark:text-stone-400">
+                      Ply {inspectedChessState.targetPly} / {inspectedChessState.totalPlies}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={inspectedChessState.targetPly >= inspectedChessState.totalPlies}
+                      onClick={() => {
+                        const next = inspectedChessState.targetPly + 1;
+                        setLiveChessPlyView(
+                          next >= inspectedChessState.totalPlies ? null : next
+                        );
+                      }}
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!inspectedChessState.isReviewingHistory}
+                      onClick={() => setLiveChessPlyView(null)}
+                      className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 font-semibold text-white disabled:opacity-40"
+                    >
+                      Live
+                    </button>
+                  </div>
+
                   <div className="font-mono text-xs text-stone-600 dark:text-stone-300 bg-stone-50 dark:bg-stone-800 p-3 rounded-lg max-h-36 overflow-y-auto space-y-1">
-                    <div className="font-bold text-stone-900 dark:text-stone-100 mb-1">Move List ({inspectingMatch.movesCount}):</div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {inspectingMatch.moves.map((m, idx) => (
-                        <span key={idx} className="bg-white dark:bg-stone-900 px-1.5 py-0.5 rounded border border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200">
-                          {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}{m}
-                        </span>
-                      ))}
+                    <div className="font-bold text-stone-900 dark:text-stone-100 mb-1">
+                      Move List ({inspectingMatch.movesCount}):
                     </div>
+                    {inspectingMatch.moves.length === 0 ? (
+                      <div className="text-[11px] text-stone-400">Waiting for opening move…</div>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {inspectingMatch.moves.map((m, idx) => {
+                          const isCurrent = idx + 1 === inspectedChessState.targetPly;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() =>
+                                setLiveChessPlyView(
+                                  idx + 1 === inspectingMatch.moves.length ? null : idx + 1
+                                )
+                              }
+                              className={`px-1.5 py-0.5 rounded border text-xs transition-colors ${
+                                isCurrent
+                                  ? 'bg-emerald-600 border-emerald-600 text-white font-bold'
+                                  : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-800 dark:text-stone-200 hover:border-emerald-500'
+                              }`}
+                            >
+                              {idx % 2 === 0 ? `${Math.floor(idx / 2) + 1}. ` : ''}
+                              {m}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Live Arcade Singleplayer & Bot Spectator Modal */}
+            {spectatingArcadeSession && (
+              <AdminLiveSpectatorView
+                session={spectatingArcadeSession}
+                nowMs={nowMs}
+                onClose={() => setSpectatingArcadeSession(null)}
+              />
             )}
           </div>
         )}

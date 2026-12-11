@@ -53,11 +53,13 @@ import {
   recordHeistRunResult,
   unlockOrSelectHeistStarterCar,
 } from '../utils/storage';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface HeistGameWorkspaceProps {
   soundEnabled: boolean;
   onBackToHub?: () => void;
   onStatsChange?: () => void;
+  playerNickname?: string;
 }
 
 const INITIAL_HUD: HeistHudSnapshot = {
@@ -152,6 +154,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   soundEnabled,
   onBackToHub,
   onStatsChange,
+  playerNickname,
 }) => {
   const [phase, setPhase] = useState<HeistPhase>('ready');
   const [cameraMode, setCameraMode] = useState<HeistCameraMode>('chase');
@@ -179,6 +182,39 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
     isFullscreen,
     toggleFullscreen,
   } = useFullscreen<HTMLDivElement>();
+
+  const heistHudRef = useRef(hud);
+  heistHudRef.current = hud;
+
+  useLiveArcadeReporter({
+    active: phase === 'playing',
+    gameId: 'heist',
+    nickname: playerNickname,
+    modeLabel: hud.activeHeist ? hud.activeHeist.name.slice(0, 40) : 'Free Roam & Vaults',
+    opponentLabel: `${hud.wantedStars}★ Police Pursuit`,
+    headline: `$${Math.round(hud.cash).toLocaleString()} · ${hud.wantedStars}★ Heat · ${Math.round(hud.hp)} HP`,
+    resetKey: runNonce,
+    getStatePayload: () => {
+      const h = heistHudRef.current;
+      return {
+        score: Math.round(h.score),
+        cash: Math.round(h.cash),
+        loot: Math.round(h.carryingLoot),
+        stars: h.wantedStars,
+        hp: Math.round(h.hp),
+        maxHp: h.maxHp,
+        armor: Math.round(h.armor),
+        copsDown: h.copsDown,
+        heists: h.heistsCompleted,
+        inVeh: h.inVehicle,
+        veh: h.vehicleName.slice(0, 24),
+        px: Math.round(h.playerX),
+        pz: Math.round(h.playerZ),
+        cops: h.minimapCops.slice(0, 10).map((c) => [Math.round(c.x), Math.round(c.z)]),
+        job: h.activeHeist?.name?.slice(0, 40) || '',
+      };
+    },
+  });
 
   const inputRef = useRef<HeistInputState>({
     moveX: 0,

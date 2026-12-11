@@ -1337,6 +1337,82 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "roomId", "drawerUid", "turnSeq", "wordChoices", "chosenWord", "updatedAt"]
+    },
+    "LiveArcadeSession": {
+      "title": "LiveArcadeSession",
+      "description": "Real-time throttled live spectator telemetry for active singleplayer and bot arcade matches across all SquareEight games.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "gameId": {
+          "type": "string",
+          "enum": ["chess", "pool", "brawl", "striker", "drift", "ski", "heist", "referee", "sketch"]
+        },
+        "modeLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "opponentLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["live", "ended"]
+        },
+        "headline": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "stateJson": {
+          "type": "string",
+          "maxLength": 6144
+        },
+        "startedAtMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "nickname",
+        "gameId",
+        "modeLabel",
+        "opponentLabel",
+        "status",
+        "headline",
+        "stateJson",
+        "startedAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1459,6 +1535,12 @@
         "$ref": "#/entities/SketchDrawerSecret"
       },
       "description": "Drawer-only secret word choices and active word isolated from guessers."
+    },
+    "/liveArcadeSessions/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/LiveArcadeSession"
+      },
+      "description": "Live singleplayer and bot game telemetry streams for real-time admin spectating."
     }
   }
 }

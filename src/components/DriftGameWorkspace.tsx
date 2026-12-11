@@ -94,6 +94,7 @@ import {
 
 import { isBanActive } from '../engine/adminService';
 import type { BannedUserRecord } from '../types/admin';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface DriftGameWorkspaceProps {
   soundEnabled: boolean;
@@ -285,6 +286,44 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     isFullscreen,
     toggleFullscreen,
   } = useFullscreen<HTMLDivElement>();
+
+  const driftHudRef = useRef(hud);
+  driftHudRef.current = hud;
+
+  useLiveArcadeReporter({
+    active: (phase === 'running' || phase === 'paused') && !activeOnlineRoom,
+    gameId: 'drift',
+    nickname: adminNicknameOverride || onlineNickname,
+    modeLabel: `${gameMode.toUpperCase()} · ${activeCarClass.name}`,
+    opponentLabel:
+      gameMode === 'time-attack'
+        ? 'Ghost Time Attack'
+        : `AI Pack (${aiDifficulty.toUpperCase()})`,
+    headline: `P${hud.position}/${hud.totalCars} · Lap ${hud.lap}/${hud.totalLaps} · ${Math.round(hud.speedKmh)} km/h`,
+    resetKey: `${runNonce}-${trackId}-${gameMode}`,
+    getStatePayload: () => {
+      const h = driftHudRef.current;
+      return {
+        trackId,
+        mode: gameMode,
+        speed: Math.round(h.speedKmh),
+        lap: h.lap,
+        totalLaps: h.totalLaps,
+        pos: h.position,
+        totalCars: h.totalCars,
+        nitro: Math.round(h.nitroPct),
+        driftPts: Math.round(h.bankedDriftScore + h.activeDriftPts),
+        px: Math.round(h.playerX),
+        pz: Math.round(h.playerZ),
+        rivals: h.rivals.slice(0, 5).map((r) => ({
+          n: (r.name || 'Rival').slice(0, 18),
+          x: Math.round(r.x),
+          z: Math.round(r.z),
+          c: r.color,
+        })),
+      };
+    },
+  });
 
   const inputRef = useRef<DriftInputState>({
     throttle: false,

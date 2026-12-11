@@ -60,6 +60,7 @@ import {
   setSkiEndlessImmortal,
   setSkiGhostEnabled,
 } from '../utils/storage';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface SkiGameWorkspaceProps {
   soundEnabled: boolean;
@@ -70,6 +71,7 @@ interface SkiGameWorkspaceProps {
   featuredMapId?: string;
   onBackToHub?: () => void;
   onStatsChange?: () => void;
+  playerNickname?: string;
 }
 
 const INITIAL_HUD: SkiHudSnapshot = {
@@ -169,6 +171,7 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
   featuredMapId = '',
   onBackToHub,
   onStatsChange,
+  playerNickname,
 }) => {
   const [progress, setProgress] = useState<StoredSkiProgress>(() => loadSkiProgress());
   const [mapId, setMapId] = useState<SkiMapId>(() => {
@@ -200,6 +203,38 @@ export const SkiGameWorkspace: React.FC<SkiGameWorkspaceProps> = ({
     isFullscreen,
     toggleFullscreen,
   } = useFullscreen<HTMLDivElement>();
+
+  const skiHudRef = useRef(hud);
+  skiHudRef.current = hud;
+
+  useLiveArcadeReporter({
+    active: phase === 'playing',
+    gameId: 'ski',
+    nickname: playerNickname,
+    modeLabel: getSkiMapById(mapId).name,
+    opponentLabel: hud.isEndless ? 'Endless Backcountry' : 'Mountain Run',
+    headline: `${Math.round(hud.score).toLocaleString()} pts · ${Math.round(hud.speedKmh)} km/h · ${Math.round(hud.progressPct)}%`,
+    resetKey: `${runSeed}-${mapId}`,
+    getStatePayload: () => {
+      const h = skiHudRef.current;
+      return {
+        mapId,
+        mapName: getSkiMapById(mapId).name,
+        score: Math.round(h.score),
+        speed: Math.round(h.speedKmh),
+        dist: Math.round(h.distanceMeters),
+        len: Math.round(h.lengthMeters),
+        pct: Math.round(h.progressPct),
+        alt: Math.round(h.altitudeMeters),
+        combo: h.comboMultiplier,
+        tricks: h.corksLanded,
+        rails: h.railsHit,
+        air: h.isAirborne,
+        trick: h.liveTrickText.slice(0, 48),
+        medal: h.medalEarned,
+      };
+    },
+  });
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

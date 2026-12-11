@@ -40,6 +40,7 @@ import {
   type FeedbackReportCategory,
   type FeedbackReportRecord,
   type FeedbackReportStatus,
+  type LiveArcadeSessionRecord,
   type OnlinePresenceRecord,
   type PlayerAlertRecord,
 } from '../types/admin';
@@ -95,6 +96,10 @@ function generateRecordId(prefix: string): string {
   const ts = Date.now().toString(36).toUpperCase();
   const rnd = Math.random().toString(36).slice(2, 8).toUpperCase();
   return `${prefix}_${ts}_${rnd}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+}
+
+export function generateLiveSessionId(prefix = 'SP'): string {
+  return generateRecordId(prefix);
 }
 
 function toTimestampMs(val: unknown): number {
@@ -1335,8 +1340,12 @@ export interface SingleplayerMatchRecord {
   updatedAtMs?: number;
 }
 
+const knownLiveSingleplayerIds = new Set<string>();
+const knownLiveArcadeSessionIds = new Set<string>();
+
 export async function syncLiveSingleplayerMatch(user: User, match: {
   id: string;
+  nickname?: string;
   mode: string;
   opponentLabel: string;
   humanColor: string;
@@ -1349,30 +1358,46 @@ export async function syncLiveSingleplayerMatch(user: User, match: {
 }): Promise<void> {
   const safeId = match.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || generateRecordId('SP');
   const docRef = doc(db, 'singleplayerChessGames', safeId);
+  const resolvedNick = sanitizeNickname(
+    match.nickname || user.displayName || user.email || 'Player',
+    'Player'
+  ).slice(0, 40);
+  const payload = {
+    nickname: resolvedNick,
+    mode: String(match.mode || 'stockfish').slice(0, 24),
+    opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
+    humanColor: match.humanColor === 'b' ? 'b' : 'w',
+    status: 'live' as const,
+    winner: '',
+    movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
+    moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
+    startFen: String(match.startFen || '').slice(0, 160),
+    currentFen: String(match.currentFen || match.startFen || '').slice(0, 160),
+    turn: match.turn === 'b' ? ('b' as const) : ('w' as const),
+    lastMoveSan: String(match.lastMoveSan || '').slice(0, 32),
+    playedAt: new Date().toISOString(),
+    updatedAt: serverTimestamp(),
+  };
+
   try {
-    await setDoc(
-      docRef,
-      {
+    if (knownLiveSingleplayerIds.has(safeId)) {
+      await updateDoc(docRef, payload);
+      return;
+    }
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      knownLiveSingleplayerIds.add(safeId);
+      if (existingSnap.data()?.status === 'completed') return;
+      await updateDoc(docRef, payload);
+    } else {
+      await setDoc(docRef, {
         id: safeId,
         uid: user.uid,
-        nickname: sanitizeNickname(user.displayName || user.email || 'Player', 'Player').slice(0, 40),
-        mode: String(match.mode || 'stockfish').slice(0, 24),
-        opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
-        humanColor: match.humanColor === 'b' ? 'b' : 'w',
-        status: 'live',
-        winner: '',
-        movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
-        moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
-        startFen: String(match.startFen || '').slice(0, 160),
-        currentFen: String(match.currentFen || match.startFen || '').slice(0, 160),
-        turn: match.turn === 'b' ? 'b' : 'w',
-        lastMoveSan: String(match.lastMoveSan || '').slice(0, 32),
-        playedAt: new Date().toISOString(),
+        ...payload,
         createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+      });
+      knownLiveSingleplayerIds.add(safeId);
+    }
   } catch (err) {
     console.warn('Could not sync live singleplayer match:', err);
   }
@@ -1380,6 +1405,7 @@ export async function syncLiveSingleplayerMatch(user: User, match: {
 
 export async function publishSingleplayerMatch(user: User, match: {
   id: string;
+  nickname?: string;
   mode: string;
   opponentLabel: string;
   humanColor: string;
@@ -1395,38 +1421,44 @@ export async function publishSingleplayerMatch(user: User, match: {
 }): Promise<void> {
   const safeId =
     match.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || generateRecordId('SP');
-  const path = `singleplayerChessGames/${safeId}`;
   try {
     const docRef = doc(db, 'singleplayerChessGames', safeId);
-    const existingSnap = await getDoc(docRef);
-    const hasExistingCreatedAt = existingSnap.exists() && existingSnap.data()?.createdAt;
+    const resolvedNick = sanitizeNickname(
+      match.nickname || user.displayName || user.email || 'Player',
+      'Player'
+    ).slice(0, 40);
+    const body = {
+      nickname: resolvedNick,
+      mode: String(match.mode || 'stockfish').slice(0, 24),
+      opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
+      humanColor: match.humanColor === 'b' ? 'b' : 'w',
+      status: 'completed' as const,
+      winner:
+        match.winner === 'w' || match.winner === 'b' || match.winner === 'draw'
+          ? match.winner
+          : '',
+      movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
+      moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
+      startFen: String(match.startFen || '').slice(0, 160),
+      currentFen: String(match.currentFen || match.startFen || '').slice(0, 160),
+      turn: match.turn === 'b' ? ('b' as const) : ('w' as const),
+      lastMoveSan: String(match.lastMoveSan || '').slice(0, 32),
+      playedAt: String(match.playedAt || new Date().toISOString()).slice(0, 40),
+      updatedAt: serverTimestamp(),
+    };
 
-    await setDoc(
-      docRef,
-      {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, body);
+    } else {
+      await setDoc(docRef, {
         id: safeId,
         uid: user.uid,
-        nickname: sanitizeNickname(user.displayName || user.email || 'Player', 'Player').slice(0, 40),
-        mode: String(match.mode || 'stockfish').slice(0, 24),
-        opponentLabel: String(match.opponentLabel || 'Opponent').slice(0, 60),
-        humanColor: match.humanColor === 'b' ? 'b' : 'w',
-        status: 'completed',
-        winner:
-          match.winner === 'w' || match.winner === 'b' || match.winner === 'draw'
-            ? match.winner
-            : '',
-        movesCount: Math.min(1000, Math.max(0, Math.round(Number(match.movesCount) || 0))),
-        moves: match.moves.slice(0, 500).map((m) => (typeof m === 'string' ? m : m.san || '').slice(0, 32)),
-        startFen: String(match.startFen || '').slice(0, 160),
-        currentFen: String(match.currentFen || match.startFen || '').slice(0, 160),
-        turn: match.turn === 'b' ? 'b' : 'w',
-        lastMoveSan: String(match.lastMoveSan || '').slice(0, 32),
-        playedAt: String(match.playedAt || new Date().toISOString()).slice(0, 40),
-        ...(hasExistingCreatedAt ? {} : { createdAt: serverTimestamp() }),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+        ...body,
+        createdAt: serverTimestamp(),
+      });
+    }
+    knownLiveSingleplayerIds.delete(safeId);
   } catch (err) {
     console.warn('Could not publish singleplayer match to cloud:', err);
   }
@@ -1514,7 +1546,7 @@ export function subscribeToSingleplayerGameMatch(
         moves: Array.isArray(data.moves) ? data.moves.map(String) : [],
         startFen,
         currentFen,
-        turn: data.turn === 'b' ? 'b' : 'w',
+        turn,
         lastMoveSan: String(data.lastMoveSan ?? ''),
         playedAtMs: toTimestampMs(data.playedAt) || Number(data.playedAt ?? Date.now()),
         updatedAtMs: toTimestampMs(data.updatedAt) || undefined,
@@ -1538,6 +1570,183 @@ export async function adminDeleteSingleplayerMatch(matchId: string, adminUser?: 
         action: 'SINGLEPLAYER_MATCH_DELETE',
         target: cleanId,
         detail: 'Deleted singleplayer chess match record',
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+// ============================================================
+// Live Singleplayer & Bot Arcade Sessions (Real-Time Spectating)
+// ============================================================
+
+function docToLiveArcadeSession(id: string, data: Record<string, unknown>): LiveArcadeSessionRecord {
+  const rawGame = String(data.gameId ?? 'pool') as AdminControlledGameId;
+  const gameId: AdminControlledGameId = VALID_GAME_IDS.has(rawGame) ? rawGame : 'pool';
+  return {
+    id: String(data.id ?? id),
+    uid: String(data.uid ?? ''),
+    nickname: String(data.nickname ?? 'Player'),
+    gameId,
+    modeLabel: String(data.modeLabel ?? 'Solo'),
+    opponentLabel: String(data.opponentLabel ?? 'Bot'),
+    status: data.status === 'ended' ? 'ended' : 'live',
+    headline: String(data.headline ?? ''),
+    stateJson: String(data.stateJson ?? '{}'),
+    startedAtMs: Math.max(0, Number(data.startedAtMs ?? 0)),
+    updatedAtMs: toTimestampMs(data.updatedAt),
+  };
+}
+
+export async function syncLiveArcadeSession(
+  user: User,
+  session: {
+    id: string;
+    nickname?: string;
+    gameId: AdminControlledGameId;
+    modeLabel: string;
+    opponentLabel: string;
+    headline: string;
+    stateJson: string;
+    startedAtMs: number;
+  }
+): Promise<void> {
+  const safeId = session.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!safeId) return;
+  const docRef = doc(db, 'liveArcadeSessions', safeId);
+  const resolvedNick = sanitizeNickname(
+    session.nickname || user.displayName || user.email || 'Player',
+    'Player'
+  ).slice(0, 40);
+  const body = {
+    nickname: resolvedNick,
+    gameId: VALID_GAME_IDS.has(session.gameId) ? session.gameId : 'pool',
+    modeLabel: String(session.modeLabel || 'Solo').slice(0, 48),
+    opponentLabel: String(session.opponentLabel || 'Bot').slice(0, 60),
+    status: 'live' as const,
+    headline: String(session.headline || '').slice(0, 100),
+    stateJson: String(session.stateJson || '{}').slice(0, 6100),
+    startedAtMs: Math.max(0, Math.round(Number(session.startedAtMs) || Date.now())),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (knownLiveArcadeSessionIds.has(safeId)) {
+      await updateDoc(docRef, body);
+      return;
+    }
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      knownLiveArcadeSessionIds.add(safeId);
+      if (existingSnap.data()?.status === 'ended') return;
+      await updateDoc(docRef, body);
+    } else {
+      await setDoc(docRef, {
+        id: safeId,
+        uid: user.uid,
+        ...body,
+        createdAt: serverTimestamp(),
+      });
+      knownLiveArcadeSessionIds.add(safeId);
+    }
+  } catch (err) {
+    console.warn('Could not sync live arcade session:', err);
+  }
+}
+
+export async function endLiveArcadeSession(
+  user: User,
+  sessionId: string,
+  finalPatch?: { headline?: string; stateJson?: string }
+): Promise<void> {
+  const safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!safeId) return;
+  if (!knownLiveArcadeSessionIds.has(safeId)) return;
+  const docRef = doc(db, 'liveArcadeSessions', safeId);
+  try {
+    await updateDoc(docRef, {
+      status: 'ended',
+      ...(finalPatch?.headline !== undefined
+        ? { headline: String(finalPatch.headline).slice(0, 100) }
+        : {}),
+      ...(finalPatch?.stateJson !== undefined
+        ? { stateJson: String(finalPatch.stateJson).slice(0, 6100) }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+    knownLiveArcadeSessionIds.delete(safeId);
+  } catch (err) {
+    // Ignore already-ended or deleted sessions
+    console.warn('Could not end live arcade session:', user.uid, err);
+  }
+}
+
+export function subscribeToAdminLiveArcadeSessions(
+  onData: (sessions: LiveArcadeSessionRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'liveArcadeSessions'), orderBy('updatedAt', 'desc'), limit(60));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rows = snap.docs.map((d) =>
+        docToLiveArcadeSession(d.id, d.data() as Record<string, unknown>)
+      );
+      rows.sort((a, b) => {
+        if (a.status === 'live' && b.status !== 'live') return -1;
+        if (b.status === 'live' && a.status !== 'live') return 1;
+        return b.updatedAtMs - a.updatedAtMs;
+      });
+      onData(rows);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToLiveArcadeSession(
+  sessionId: string,
+  onData: (session: LiveArcadeSessionRecord | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const cleanId = sessionId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanId) {
+    onData(null);
+    return () => {};
+  }
+  const docRef = doc(db, 'liveArcadeSessions', cleanId);
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData(docToLiveArcadeSession(snap.id, snap.data() as Record<string, unknown>));
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function adminDeleteLiveArcadeSession(
+  sessionId: string,
+  adminUser?: User
+): Promise<void> {
+  const cleanId = sessionId.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanId) return;
+  const path = `liveArcadeSessions/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'liveArcadeSessions', cleanId));
+    if (adminUser) {
+      void appendAdminAuditLog({
+        actorUser: adminUser,
+        action: 'LIVE_SESSION_DELETE',
+        target: cleanId,
+        detail: 'Removed live arcade session telemetry record',
       });
     }
   } catch (err) {

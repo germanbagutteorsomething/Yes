@@ -57,12 +57,14 @@ import {
   recordRefereeMatchResult,
   saveRefereeSelection,
 } from '../utils/storage';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface RefereeGameWorkspaceProps {
   soundEnabled: boolean;
   onToggleSound?: () => void;
   onBackToHub: () => void;
   onStatsChange?: () => void;
+  playerNickname?: string;
 }
 
 const INITIAL_HUD: RefereeHudSnapshot = {
@@ -194,6 +196,7 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
   onToggleSound,
   onBackToHub,
   onStatsChange,
+  playerNickname,
 }) => {
   const [progress, setProgress] = useState<StoredRefereeProgress>(() => loadRefereeProgress());
   const [mode, setMode] = useState<RefereeMode>(() => loadRefereeProgress().selectedMode);
@@ -215,6 +218,52 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
 
   const lastIncidentIdRef = useRef<string | null>(null);
   const { containerRef, isFullscreen, toggleFullscreen } = useFullscreen<HTMLDivElement>();
+
+  const refHudRef = useRef(hud);
+  refHudRef.current = hud;
+
+  useLiveArcadeReporter({
+    active: phase === 'playing' || phase === 'halftime',
+    gameId: 'referee',
+    nickname: playerNickname,
+    modeLabel: `${REFEREE_MODE_SPECS.find((m) => m.id === mode)?.title ?? mode} · ${difficulty}`,
+    opponentLabel: '22 AI Players + VAR',
+    headline: `${hud.homeScore}-${hud.awayScore} · ${Math.round(hud.matchMinute)}' · Cred ${Math.round(hud.credibility)}%`,
+    resetKey: runNonce,
+    getStatePayload: () => {
+      const h = refHudRef.current;
+      return {
+        mode: h.mode,
+        diff: h.difficulty,
+        min: Math.round(h.matchMinute),
+        half: h.half,
+        home: h.homeScore,
+        away: h.awayScore,
+        homeRed: h.homeRedCount,
+        awayRed: h.awayRedCount,
+        cred: Math.round(h.credibility),
+        crowd: Math.round(h.crowdRespect),
+        y: h.yellowsIssued,
+        r: h.redsIssued,
+        p: h.penaltiesAwarded,
+        acc: h.decisionsTotal > 0 ? Math.round((h.decisionsCorrect / h.decisionsTotal) * 100) : 100,
+        varOpen: h.varOpen,
+        banner: h.liveBanner.slice(0, 70),
+        radar: h.radarData
+          ? {
+              bx: Number(h.radarData.ballX.toFixed(1)),
+              by: Number(h.radarData.ballY.toFixed(1)),
+              rx: Number(h.radarData.refX.toFixed(1)),
+              ry: Number(h.radarData.refY.toFixed(1)),
+              ix: h.radarData.incX !== undefined ? Number(h.radarData.incX.toFixed(1)) : undefined,
+              iy: h.radarData.incY !== undefined ? Number(h.radarData.incY.toFixed(1)) : undefined,
+              h: h.radarData.homeDots.slice(0, 11).map((d) => [Math.round(d.x), Math.round(d.y)]),
+              a: h.radarData.awayDots.slice(0, 11).map((d) => [Math.round(d.x), Math.round(d.y)]),
+            }
+          : null,
+      };
+    },
+  });
 
   // Reset selected card cleanly whenever a new flashpoint starts
   useEffect(() => {

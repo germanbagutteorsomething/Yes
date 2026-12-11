@@ -767,7 +767,7 @@ service cloud.firestore {
     match /singleplayerChessGames/{matchId} {
       allow get: if (isAuthorizedPlayer() && isValidMatchId(matchId) && resource.data.uid == request.auth.uid)
         || (isAdmin() && isValidMatchId(matchId));
-      allow list: if isEmailAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
       allow create: if isAuthorizedPlayer()
         && isValidMatchId(matchId)
         && isValidSingleplayerChessGame(incoming())
@@ -1769,7 +1769,8 @@ service cloud.firestore {
           isAdmin()
           || (
             isAuthorizedPlayer()
-            && resource.data.drawerUid == request.auth.uid
+            && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+            && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid
           )
         );
       allow list: if false;
@@ -1780,9 +1781,60 @@ service cloud.firestore {
         && incoming().roomId == roomId
         && incoming().drawerUid == request.auth.uid
         && incoming().updatedAt == request.time
-        && existsAfter(/databases/$(database)/documents/sketchRooms/$(roomId))
-        && getAfter(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid;
+        && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
+        && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid;
       allow delete: if isAdmin() && isValidId(roomId) && secretId == 'current';
+    }
+
+    function isValidLiveArcadeSession(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'nickname', 'gameId', 'modeLabel', 'opponentLabel',
+          'status', 'headline', 'stateJson', 'startedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'nickname', 'gameId', 'modeLabel', 'opponentLabel',
+          'status', 'headline', 'stateJson', 'startedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidMatchId(data.id)
+        && isValidUid(data.uid)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
+        && data.gameId in ['chess', 'pool', 'brawl', 'striker', 'drift', 'ski', 'heist', 'referee', 'sketch']
+        && data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 48
+        && data.opponentLabel is string && data.opponentLabel.size() >= 1 && data.opponentLabel.size() <= 60
+        && data.status in ['live', 'ended']
+        && data.headline is string && data.headline.size() <= 100
+        && data.stateJson is string && data.stateJson.size() <= 6144
+        && data.startedAtMs is int && data.startedAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /liveArcadeSessions/{sessionId} {
+      allow get: if (isAuthorizedPlayer() && isValidMatchId(sessionId) && resource.data.uid == request.auth.uid)
+        || (isAdmin() && isValidMatchId(sessionId));
+      allow list: if isAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
+      allow create: if isAuthorizedPlayer()
+        && isValidMatchId(sessionId)
+        && isValidLiveArcadeSession(incoming())
+        && incoming().id == sessionId
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedPlayer()
+        && isValidMatchId(sessionId)
+        && isValidLiveArcadeSession(incoming())
+        && existing().uid == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status != 'ended'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nickname', 'gameId', 'modeLabel', 'opponentLabel',
+          'status', 'headline', 'stateJson', 'startedAtMs', 'updatedAt'
+        ]);
+      allow delete: if (isAuthorizedPlayer() && isValidMatchId(sessionId) && resource.data.uid == request.auth.uid)
+        || (isAdmin() && isValidMatchId(sessionId));
     }
   }
 }

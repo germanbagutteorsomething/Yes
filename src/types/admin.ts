@@ -192,6 +192,22 @@ export interface AdminRoomPreviewData {
   };
 }
 
+export type LiveArcadeSessionStatus = 'live' | 'ended';
+
+export interface LiveArcadeSessionRecord {
+  id: string;
+  uid: string;
+  nickname: string;
+  gameId: AdminControlledGameId;
+  modeLabel: string;
+  opponentLabel: string;
+  status: LiveArcadeSessionStatus;
+  headline: string;
+  stateJson: string;
+  startedAtMs: number;
+  updatedAtMs: number;
+}
+
 export const ADMIN_CONTROLLED_GAMES: {
   id: AdminControlledGameId;
   label: string;

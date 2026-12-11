@@ -60,11 +60,13 @@ import {
   createEmptyBrawlInput,
 } from './BrawlCanvasArena';
 import { BrawlFighterSpriteBadge } from './BrawlFighterSpriteBadge';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface BrawlGameWorkspaceProps {
   soundEnabled: boolean;
   onBackToHub: () => void;
   onStatsChange?: () => void;
+  playerNickname?: string;
 }
 
 type BrawlPhase = 'setup' | 'playing' | 'finished';
@@ -107,6 +109,7 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
   soundEnabled,
   onBackToHub,
   onStatsChange,
+  playerNickname,
 }) => {
   const initialProgress = useMemo(() => loadBrawlProgress(), []);
   const [progress, setProgress] = useState(initialProgress);
@@ -172,6 +175,62 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
     isFullscreen,
     toggleFullscreen,
   } = useFullscreen<HTMLDivElement>();
+
+  const brawlTelemetryRef = useRef({
+    activeConfig,
+    liveHud,
+    timeRemainingSec,
+    selectedStage,
+    selectedMode,
+  });
+  brawlTelemetryRef.current = {
+    activeConfig,
+    liveHud,
+    timeRemainingSec,
+    selectedStage,
+    selectedMode,
+  };
+
+  const activeBrawlBots = (activeConfig?.slots ?? [])
+    .filter((s) => !s.isHuman)
+    .map((s) => s.label)
+    .join(', ');
+  const brawlHumanHud = liveHud.find((f) => f.isHuman);
+  const brawlHeadline = brawlHumanHud
+    ? `${Math.round(brawlHumanHud.damagePercent)}% DMG · ${brawlHumanHud.stocks} stocks · ${brawlHumanHud.kos} KOs`
+    : 'Match Starting';
+
+  useLiveArcadeReporter({
+    active: phase === 'playing',
+    gameId: 'brawl',
+    nickname: playerNickname,
+    modeLabel: `${MODE_OPTIONS.find((m) => m.id === (activeConfig?.mode ?? selectedMode))?.label ?? selectedMode}`,
+    opponentLabel: activeBrawlBots || `${botDifficulty.toUpperCase()} Bots`,
+    headline: brawlHeadline,
+    resetKey: `${matchSeed}-${arcadeStageIndex}`,
+    getStatePayload: () => {
+      const snap = brawlTelemetryRef.current;
+      return {
+        stageId: snap.activeConfig?.stageId ?? snap.selectedStage,
+        mode: snap.activeConfig?.mode ?? snap.selectedMode,
+        timeLeft: snap.timeRemainingSec,
+        fighters: snap.liveHud.map((f) => ({
+          id: f.slotId,
+          name: f.label,
+          fId: f.fighterId,
+          isHuman: f.isHuman,
+          team: f.team,
+          pct: Math.round(f.damagePercent),
+          stocks: f.stocks,
+          kos: f.kos,
+          elim: f.eliminated,
+          hp: f.staminaHp !== undefined ? Math.round(f.staminaHp) : undefined,
+          maxHp: f.staminaMaxHp !== undefined ? Math.round(f.staminaMaxHp) : undefined,
+          ult: Math.round(f.ultimateCharge),
+        })),
+      };
+    },
+  });
 
   const currentFighterDef = BRAWL_FIGHTERS_BY_ID[selectedFighter];
   const currentStageDef = BRAWL_STAGES_BY_ID[selectedStage];

@@ -43,12 +43,14 @@ import {
   recordStrikerMatchResult,
   saveStrikerSelection,
 } from '../utils/storage';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface StrikerGameWorkspaceProps {
   soundEnabled: boolean;
   onToggleSound?: () => void;
   onBackToHub: () => void;
   onStatsChange?: () => void;
+  playerNickname?: string;
 }
 
 const MODE_OPTIONS: {
@@ -128,6 +130,7 @@ export const StrikerGameWorkspace: React.FC<StrikerGameWorkspaceProps> = ({
   onToggleSound,
   onBackToHub,
   onStatsChange,
+  playerNickname,
 }) => {
   const [progress, setProgress] = useState<StoredStrikerProgress>(() => loadStrikerProgress());
   const [mode, setMode] = useState<StrikerMode>(() => loadStrikerProgress().selectedMode);
@@ -150,6 +153,51 @@ export const StrikerGameWorkspace: React.FC<StrikerGameWorkspaceProps> = ({
 
   const { containerRef: arenaRef, isFullscreen, toggleFullscreen } =
     useFullscreen<HTMLDivElement>();
+
+  const strikerHudRef = useRef(hud);
+  strikerHudRef.current = hud;
+
+  const strikerModeLabel =
+    MODE_OPTIONS.find((m) => m.id === mode)?.title ?? mode;
+  const strikerHeadline =
+    mode === 'freekick'
+      ? `${hud.freeKickScore} pts · Lv ${hud.freeKickLevel} · ${hud.freeKickStreak} streak`
+      : mode === 'blitz'
+        ? `${hud.blitzGoals} goals · ${Math.round(hud.blitzTimeLeftSec)}s left`
+        : `You ${hud.p1Score} - ${hud.aiScore} ${mode === 'pass-and-play' ? 'P2' : 'AI'} · Rd ${hud.round}`;
+
+  useLiveArcadeReporter({
+    active: screen === 'playing' && !matchSummary,
+    gameId: 'striker',
+    nickname: playerNickname,
+    modeLabel: `${strikerModeLabel} · ${difficulty}`,
+    opponentLabel: mode === 'pass-and-play' ? 'Local Player 2' : `AI Keeper (${difficulty})`,
+    headline: strikerHeadline,
+    resetKey: `${runNonce}-${mode}`,
+    getStatePayload: () => {
+      const h = strikerHudRef.current;
+      return {
+        mode: h.mode,
+        diff: difficulty,
+        round: h.round,
+        maxRounds: h.maxRounds,
+        sd: h.isSuddenDeath,
+        p1: h.p1Score,
+        ai: h.aiScore,
+        p1Hist: h.p1History,
+        aiHist: h.aiHistory,
+        fkScore: h.freeKickScore,
+        fkLives: h.freeKickLives,
+        fkStreak: h.freeKickStreak,
+        fkLevel: h.freeKickLevel,
+        blitzLeft: Math.round(h.blitzTimeLeftSec),
+        blitzGoals: h.blitzGoals,
+        turnRole: h.turnRole,
+        banner: h.lastBannerText.slice(0, 60),
+        speed: Math.round(h.lastShotSpeedKmh),
+      };
+    },
+  });
 
   // Sync user selections into localStorage
   useEffect(() => {

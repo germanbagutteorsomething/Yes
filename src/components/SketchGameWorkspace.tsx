@@ -76,6 +76,7 @@ import { recordDailyProgress } from '../utils/arcadeProgress';
 import { playSketchSound } from '../utils/sketchAudio';
 import { loadSketchProgress, recordSketchProgress } from '../utils/storage';
 import { SketchCanvasBoard } from './SketchCanvasBoard';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface SketchGameWorkspaceProps {
   soundEnabled: boolean;
@@ -143,6 +144,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   // Coordination refs to guarantee single-fire automatic transitions
   const recentWordsRef = useRef<string[]>([]);
   const choosingTurnSeqRef = useRef<number>(-1);
+  const pickedTurnSeqRef = useRef<number>(-1);
   const endedTurnSeqRef = useRef<number>(-1);
   const advancedTurnSeqRef = useRef<number>(-1);
   const creditedTurnRef = useRef<{ turnSeq: number; count: number }>({ turnSeq: -1, count: 0 });
@@ -164,6 +166,48 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
 
   const bannedActive = isBanActive(activeBan);
   const effectiveMultiplayerBlocked = bannedActive || multiplayerFrozen;
+
+  const soloTelemetryRef = useRef({
+    soloPack,
+    soloPrompt,
+    soloTimed,
+    soloSecondsLeft,
+    soloStrokes,
+  });
+  soloTelemetryRef.current = {
+    soloPack,
+    soloPrompt,
+    soloTimed,
+    soloSecondsLeft,
+    soloStrokes,
+  };
+
+  useLiveArcadeReporter({
+    active: tab === 'solo',
+    gameId: 'sketch',
+    nickname: adminNicknameOverride || nickname,
+    modeLabel: `Solo Studio · ${SKETCH_PACK_LABELS.find((p) => p.id === soloPack)?.label ?? soloPack}`,
+    opponentLabel: soloTimed ? 'Timed Solo Sketch' : 'Free Draw Studio',
+    headline: `"${soloPrompt}" · ${soloStrokes.length} strokes`,
+    resetKey: `${soloClearSeq}-${soloPrompt}`,
+    getStatePayload: () => {
+      const snap = soloTelemetryRef.current;
+      const recentStrokes = snap.soloStrokes.slice(-18).map((s) => ({
+        t: s.tool,
+        c: s.color,
+        sz: s.size,
+        d: s.data.slice(0, 180),
+      }));
+      return {
+        pack: snap.soloPack,
+        word: snap.soloPrompt,
+        timed: snap.soloTimed,
+        secLeft: snap.soloSecondsLeft,
+        count: snap.soloStrokes.length,
+        strokes: recentStrokes,
+      };
+    },
+  });
 
   // Auth listener
   useEffect(() => {
@@ -311,6 +355,18 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     ? Math.max(0, Math.ceil((room.turnEndsAtMs - nowMs) / 1000))
     : 0;
 
+  // Reset coordination refs when switching or leaving rooms
+  useEffect(() => {
+    choosingTurnSeqRef.current = -1;
+    pickedTurnSeqRef.current = -1;
+    endedTurnSeqRef.current = -1;
+    advancedTurnSeqRef.current = -1;
+    recordedDrawnTurnRef.current = -1;
+    creditedTurnRef.current = { turnSeq: -1, count: 0 };
+    lastHintMilestoneRef.current = { turnSeq: -1, stage: 0 };
+    prevPhaseRef.current = '';
+  }, [activeRoomId]);
+
   // Reset turn-local secret state when turnSeq changes
   useEffect(() => {
     setWordChoices([]);
@@ -321,7 +377,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
       creditedTurnRef.current = { turnSeq: room.turnSeq, count: 0 };
       lastHintMilestoneRef.current = { turnSeq: room.turnSeq, stage: 0 };
     }
-  }, [room?.turnSeq]);
+  }, [room?.id, room?.turnSeq]);
 
   // Recover drawer's secret word if page reloaded mid-turn
   useEffect(() => {
@@ -376,7 +432,13 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     if (!room || !user || room.status !== 'active' || room.phase !== 'choosing') return;
     if (nowMs < room.turnEndsAtMs) return;
 
-    if (room.drawerUid === user.uid && wordChoices.length > 0 && endedTurnSeqRef.current !== room.turnSeq) {
+    if (
+      room.drawerUid === user.uid &&
+      wordChoices.length > 0 &&
+      pickedTurnSeqRef.current !== room.turnSeq &&
+      endedTurnSeqRef.current !== room.turnSeq
+    ) {
+      pickedTurnSeqRef.current = room.turnSeq;
       const autoWord = wordChoices[0];
       recentWordsRef.current = [autoWord, ...recentWordsRef.current].slice(0, 24);
       setChosenWord(autoWord);
@@ -385,7 +447,9 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
         user,
         word: autoWord,
         wordChoices,
-      }).catch(() => {});
+      }).catch(() => {
+        pickedTurnSeqRef.current = -1;
+      });
       return;
     }
 
@@ -437,8 +501,11 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   useEffect(() => {
     if (!room || !user || room.status !== 'active' || room.phase !== 'drawing') return;
     if (room.drawerUid !== user.uid || !chosenWord) return;
+    const guesserSlots = Math.max(1, room.playerCount - 1);
+    if (room.guessedUids.length >= guesserSlots) return;
     const totalMs = Math.max(1000, room.drawTimeSec * 1000);
     const msLeft = room.turnEndsAtMs - nowMs;
+    if (msLeft <= 1500) return;
     const fracLeft = msLeft / totalMs;
 
     if (lastHintMilestoneRef.current.turnSeq !== room.turnSeq) {
@@ -660,7 +727,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   };
 
   const handleStartRoom = async () => {
-    if (!room || !isHost || players.length < 2) return;
+    if (!room || !isHost || players.length < 2 || room.playerCount < 2 || room.status !== 'open') return;
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -673,7 +740,9 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   };
 
   const handlePickWord = async (word: string) => {
-    if (!room || !user || !isDrawer) return;
+    if (!room || !user || !isDrawer || room.phase !== 'choosing') return;
+    if (pickedTurnSeqRef.current === room.turnSeq) return;
+    pickedTurnSeqRef.current = room.turnSeq;
     recentWordsRef.current = [word, ...recentWordsRef.current].slice(0, 24);
     setChosenWord(word);
     try {
@@ -684,6 +753,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
         wordChoices,
       });
     } catch (err) {
+      pickedTurnSeqRef.current = -1;
       setErrorMsg(err instanceof Error ? err.message : 'Unable to lock in word.');
     }
   };
@@ -1532,13 +1602,13 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                     {isHost ? (
                       <button
                         type="button"
-                        disabled={busy || players.length < 2}
+                        disabled={busy || players.length < 2 || room.playerCount < 2}
                         onClick={handleStartRoom}
                         className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 py-3 px-4 text-sm font-semibold text-white disabled:opacity-45 transition-colors"
                       >
                         <Play className="w-4 h-4 fill-current" aria-hidden="true" />
                         <span>
-                          {players.length < 2
+                          {players.length < 2 || room.playerCount < 2
                             ? 'Waiting for 2+ Players...'
                             : `Start SketchRush (${players.length} Players)`}
                         </span>

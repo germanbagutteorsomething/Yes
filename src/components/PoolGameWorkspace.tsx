@@ -57,6 +57,7 @@ import {
 import { isBanActive } from '../engine/adminService';
 import type { BannedUserRecord } from '../types/admin';
 import { playPoolSound } from '../utils/poolAudio';
+import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface PoolGameWorkspaceProps {
   soundEnabled: boolean;
@@ -323,6 +324,62 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   const p1PotsRef = useRef<number>(0);
   p1PotsRef.current = player1MatchPots;
   const lastRemoteShotSyncedRef = useRef<number>(-1);
+
+  const poolTelemetryRef = useRef({
+    variant,
+    mode,
+    turn,
+    ballInHand,
+    groups,
+    pottedIds,
+    statusBanner,
+  });
+  poolTelemetryRef.current = {
+    variant,
+    mode,
+    turn,
+    ballInHand,
+    groups,
+    pottedIds,
+    statusBanner,
+  };
+
+  useLiveArcadeReporter({
+    active: mode !== 'online' && !winner,
+    gameId: 'pool',
+    nickname: adminNicknameOverride || onlineNickname,
+    modeLabel:
+      variant === 'trick-shot'
+        ? 'Trick Shot Lab'
+        : `${variant === '9-ball' ? '9-Ball' : '8-Ball'} · ${mode === 'vs-ai' ? 'vs Bot' : '2P Local'}`,
+    opponentLabel:
+      variant === 'trick-shot'
+        ? 'Trick Challenge'
+        : mode === 'vs-ai'
+          ? 'Pool AI Bot'
+          : 'Local Player 2',
+    headline: `${pottedIds.length} potted · ${mode === 'vs-ai' && turn === 2 ? 'Bot Turn' : `P${turn} Turn`}`,
+    resetKey: `${mode}-${variant}-${trickPresetId}`,
+    getStatePayload: () => {
+      const snap = poolTelemetryRef.current;
+      return {
+        variant: snap.variant,
+        mode: snap.mode,
+        turn: snap.turn,
+        ballInHand: snap.ballInHand,
+        g1: snap.groups[1] || '',
+        g2: snap.groups[2] || '',
+        potted: snap.pottedIds,
+        banner: snap.statusBanner.slice(0, 80),
+        balls: ballsRef.current.map((b) => ({
+          id: b.id,
+          x: Math.round(b.x),
+          y: Math.round(b.y),
+          p: b.potted ? 1 : 0,
+        })),
+      };
+    },
+  });
 
   // Firebase Auth & Nickname bootstrap for Online Pool
   useEffect(() => {

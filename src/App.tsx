@@ -82,6 +82,7 @@ import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from 
 import {
   checkIsUserAdmin,
   clearOnlinePresence,
+  generateLiveSessionId,
   isBanActive,
   publishOnlinePresence,
   publishSingleplayerMatch,
@@ -90,6 +91,7 @@ import {
   subscribeToMyBanStatus,
   subscribeToMyPlayerAlerts,
   subscribeToMyPresenceReset,
+  syncLiveSingleplayerMatch,
 } from './engine/adminService';
 import { getBotMove } from './engine/botService';
 import {
@@ -1637,9 +1639,10 @@ export default function App() {
     };
 
     setSavedMatches(saveMatchToHistory(record));
-    if (firebaseUser) {
+    if (firebaseUser && gameMode !== 'online') {
       void publishSingleplayerMatch(firebaseUser, {
         ...record,
+        nickname: onlineNickname,
         id: singleplayerSessionIdRef.current || record.id,
         isExistingLiveGame: Boolean(singleplayerSessionIdRef.current),
         currentFen: chessRef.current.fen(),
@@ -1677,10 +1680,66 @@ export default function App() {
     gameResult,
     humanColor,
     moves,
+    onlineNickname,
     openingInfo,
     opponentKind,
     startFen,
     variant,
+  ]);
+
+  // Real-time live sync of active singleplayer & bot chess games for admin spectating
+  useEffect(() => {
+    if (!firebaseUser) return;
+    if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
+    if (gameMode === 'online' || isLoadedArchiveRef.current || gameResult) return;
+    if (moves.length === 0) return;
+
+    if (!singleplayerSessionIdRef.current) {
+      singleplayerSessionIdRef.current = generateLiveSessionId('SP');
+    }
+
+    const opponentLabel =
+      gameMode === 'two-player'
+        ? '2-Player Local'
+        : opponentKind === 'coach'
+          ? `${currentCoach.name} (Coach ${currentCoach.eloLabel})`
+          : opponentKind === 'bot'
+            ? `${currentBot.name} (${currentBot.eloLabel})`
+            : `Stockfish Lv ${currentLevelConfig.level} · ${currentLevelConfig.name}`;
+
+    void syncLiveSingleplayerMatch(firebaseUser, {
+      id: singleplayerSessionIdRef.current,
+      nickname: onlineNickname,
+      mode: gameMode,
+      opponentLabel,
+      humanColor,
+      startFen,
+      currentFen: fen,
+      turn,
+      movesCount: moves.length,
+      moves,
+      lastMoveSan: moves[moves.length - 1]?.san || '',
+    });
+  }, [
+    activeGame,
+    activeView,
+    chessPlayPhase,
+    currentBot.eloLabel,
+    currentBot.name,
+    currentCoach.eloLabel,
+    currentCoach.name,
+    currentLevelConfig.level,
+    currentLevelConfig.name,
+    fen,
+    firebaseUser,
+    gameMode,
+    gameResult,
+    humanColor,
+    moves,
+    onlineNickname,
+    opponentKind,
+    startFen,
+    turn,
   ]);
 
   // Active move timer / chess clock tick
@@ -1826,6 +1885,7 @@ export default function App() {
       if (overrides?.crazyhouseSetup !== undefined) setCrazyhouseSetup(overrides.crazyhouseSetup);
 
       currentMatchIdRef.current = null;
+      singleplayerSessionIdRef.current = null;
       isLoadedArchiveRef.current = false;
 
       const fresh = new Chess();
@@ -3284,6 +3344,7 @@ export default function App() {
 
       const retryColor: PlayerColor = moves[safePly]?.color ?? replay.turn();
       currentMatchIdRef.current = null;
+      singleplayerSessionIdRef.current = null;
       isLoadedArchiveRef.current = false;
 
       chessRef.current = replay;
@@ -3477,6 +3538,7 @@ export default function App() {
         const loadedFen = fenChess.fen();
 
         currentMatchIdRef.current = null;
+        singleplayerSessionIdRef.current = null;
         isLoadedArchiveRef.current = false;
         chessRef.current = fenChess;
         setStartFen(loadedFen);
@@ -3548,6 +3610,7 @@ export default function App() {
         const hasMoves = importedMoves.length > 0;
 
         currentMatchIdRef.current = null;
+        singleplayerSessionIdRef.current = null;
         isLoadedArchiveRef.current = mode === 'analyze';
         chessRef.current = replay;
         setStartFen(customStart);
@@ -4872,6 +4935,7 @@ export default function App() {
             featuredMapId={globalArcadeConfig.featuredSkiMapId}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+            playerNickname={onlineNickname}
           />
         )}
 
@@ -4895,6 +4959,7 @@ export default function App() {
             soundEnabled={soundEnabled}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+            playerNickname={onlineNickname}
           />
         )}
 
@@ -4919,6 +4984,7 @@ export default function App() {
             soundEnabled={soundEnabled}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+            playerNickname={onlineNickname}
           />
         )}
 
@@ -4928,6 +4994,7 @@ export default function App() {
             onToggleSound={() => setSoundEnabled((s) => !s)}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+            playerNickname={onlineNickname}
           />
         )}
 
@@ -4937,6 +5004,7 @@ export default function App() {
             onToggleSound={() => setSoundEnabled((s) => !s)}
             onBackToHub={handleSelectHub}
             onStatsChange={refreshArchiveData}
+            playerNickname={onlineNickname}
           />
         )}
 

@@ -7,6 +7,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -15,7 +16,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   buildWordBlankMask,
   hashSketchWord,
@@ -617,35 +618,47 @@ export async function leaveSketchRoom(params: {
 }
 
 export async function startSketchGame(room: SketchRoom, players: SketchPlayer[]): Promise<void> {
-  const shuffled = [...room.playerUids];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  const firstDrawerUid = shuffled[0];
-  const firstDrawer = players.find((p) => p.uid === firstDrawerUid);
-  const drawerName = sanitizeNickname(firstDrawer?.nickname || room.hostName, 'Artist').slice(0, 40);
   const path = `sketchRooms/${room.id}`;
+  const roomRef = doc(db, 'sketchRooms', room.id);
 
   try {
-    await updateDoc(doc(db, 'sketchRooms', room.id), {
-      status: 'active',
-      phase: 'choosing',
-      turnOrder: shuffled,
-      turnIndex: 0,
-      turnSeq: 1,
-      currentRound: 1,
-      drawerUid: firstDrawerUid,
-      drawerName,
-      wordHash: '',
-      wordLength: 0,
-      wordHint: '',
-      wordReveal: '',
-      guessedUids: [],
-      clearSeq: room.clearSeq,
-      turnEndsAtMs: Date.now() + 16000,
-      lastStatusText: `Round 1/${room.totalRounds} · ${drawerName} is picking a word`,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToSketchRoom(snap.data() as Record<string, unknown>);
+      const uid = auth.currentUser?.uid;
+      if (fresh.status !== 'open' || fresh.phase !== 'lobby') return;
+      if (fresh.playerCount < 2 || fresh.playerUids.length < 2) return;
+      if (uid && fresh.hostUid !== uid) return;
+
+      const shuffled = [...fresh.playerUids];
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      const firstDrawerUid = shuffled[0];
+      const firstDrawer = players.find((p) => p.uid === firstDrawerUid);
+      const drawerName = sanitizeNickname(firstDrawer?.nickname || fresh.hostName, 'Artist').slice(0, 40);
+
+      tx.update(roomRef, {
+        status: 'active',
+        phase: 'choosing',
+        turnOrder: shuffled,
+        turnIndex: 0,
+        turnSeq: 1,
+        currentRound: 1,
+        drawerUid: firstDrawerUid,
+        drawerName,
+        wordHash: '',
+        wordLength: 0,
+        wordHint: '',
+        wordReveal: '',
+        guessedUids: [],
+        clearSeq: fresh.clearSeq,
+        turnEndsAtMs: Date.now() + 16000,
+        lastStatusText: `Round 1/${fresh.totalRounds} · ${drawerName} is picking a word`.slice(0, 140),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -706,34 +719,41 @@ export async function selectSketchWord(params: {
   const cleanWord = normalizeSketchWord(word).slice(0, 40);
   const wordHash = await hashSketchWord(room.id, cleanWord);
   const wordHint = buildWordBlankMask(cleanWord, []);
-  const nextEndsAt = Date.now() + room.drawTimeSec * 1000;
   const path = `sketchRooms/${room.id}`;
-
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'sketchRooms', room.id, 'drawerSecret', 'current'), {
-    id: 'current',
-    roomId: room.id,
-    drawerUid: user.uid,
-    turnSeq: room.turnSeq,
-    wordChoices: wordChoices.slice(0, 3),
-    chosenWord: cleanWord,
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(doc(db, 'sketchRooms', room.id), {
-    phase: 'drawing',
-    wordHash,
-    wordLength: cleanWord.length,
-    wordHint: wordHint.slice(0, 80),
-    wordReveal: '',
-    guessedUids: [],
-    clearSeq: room.clearSeq + 1,
-    turnEndsAtMs: nextEndsAt,
-    lastStatusText: `${room.drawerName} is drawing!`,
-    updatedAt: serverTimestamp(),
-  });
+  const roomRef = doc(db, 'sketchRooms', room.id);
+  const secretRef = doc(db, 'sketchRooms', room.id, 'drawerSecret', 'current');
 
   try {
-    await batch.commit();
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToSketchRoom(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'active' || fresh.phase !== 'choosing') return;
+      if (fresh.turnSeq !== room.turnSeq) return;
+      if (fresh.drawerUid !== user.uid) return;
+
+      tx.set(secretRef, {
+        id: 'current',
+        roomId: room.id,
+        drawerUid: user.uid,
+        turnSeq: fresh.turnSeq,
+        wordChoices: wordChoices.slice(0, 3),
+        chosenWord: cleanWord,
+        updatedAt: serverTimestamp(),
+      });
+      tx.update(roomRef, {
+        phase: 'drawing',
+        wordHash,
+        wordLength: cleanWord.length,
+        wordHint: wordHint.slice(0, 80),
+        wordReveal: '',
+        guessedUids: [],
+        clearSeq: Math.min(500, fresh.clearSeq + 1),
+        turnEndsAtMs: Date.now() + fresh.drawTimeSec * 1000,
+        lastStatusText: `${fresh.drawerName} is drawing!`.slice(0, 140),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
@@ -782,12 +802,23 @@ export async function deleteSketchStroke(roomId: string, strokeId: string): Prom
 
 export async function clearSketchBoard(room: SketchRoom): Promise<void> {
   const path = `sketchRooms/${room.id}`;
+  const roomRef = doc(db, 'sketchRooms', room.id);
   try {
-    await updateDoc(doc(db, 'sketchRooms', room.id), {
-      wordHint: room.wordHint,
-      clearSeq: Math.min(500, room.clearSeq + 1),
-      lastStatusText: `${room.drawerName} cleared the canvas`,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToSketchRoom(snap.data() as Record<string, unknown>);
+      const uid = auth.currentUser?.uid;
+      if (fresh.status !== 'active' || fresh.phase !== 'drawing') return;
+      if (fresh.turnSeq !== room.turnSeq) return;
+      if (uid && fresh.drawerUid !== uid) return;
+
+      tx.update(roomRef, {
+        wordHint: fresh.wordHint,
+        clearSeq: Math.min(500, fresh.clearSeq + 1),
+        lastStatusText: `${fresh.drawerName} cleared the canvas`.slice(0, 140),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -796,12 +827,23 @@ export async function clearSketchBoard(room: SketchRoom): Promise<void> {
 
 export async function revealSketchHintChar(room: SketchRoom, newHint: string): Promise<void> {
   const path = `sketchRooms/${room.id}`;
+  const roomRef = doc(db, 'sketchRooms', room.id);
   try {
-    await updateDoc(doc(db, 'sketchRooms', room.id), {
-      wordHint: newHint.slice(0, 80),
-      clearSeq: room.clearSeq,
-      lastStatusText: 'A hint letter was revealed!',
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToSketchRoom(snap.data() as Record<string, unknown>);
+      const uid = auth.currentUser?.uid;
+      if (fresh.status !== 'active' || fresh.phase !== 'drawing') return;
+      if (fresh.turnSeq !== room.turnSeq) return;
+      if (uid && fresh.drawerUid !== uid) return;
+
+      tx.update(roomRef, {
+        wordHint: newHint.slice(0, 80),
+        clearSeq: fresh.clearSeq,
+        lastStatusText: 'A hint letter was revealed!',
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -861,49 +903,68 @@ export async function submitSketchGuessOrMessage(params: {
   if (canAttemptGuess) {
     const candidateHash = await hashSketchWord(room.id, trimmed);
     if (candidateHash === room.wordHash) {
-      const msLeft = Math.max(0, room.turnEndsAtMs - Date.now());
-      const ratio = Math.min(1, msLeft / Math.max(1000, room.drawTimeSec * 1000));
-      const orderPenalty = room.guessedUids.length * 40;
-      const points = Math.max(120, Math.round(180 + ratio * 320 - orderPenalty));
-
-      const nextGuessed = [...room.guessedUids, user.uid];
+      const roomRef = doc(db, 'sketchRooms', room.id);
+      const playerRef = doc(db, 'sketchRooms', room.id, 'players', user.uid);
       const msgId = makeItemId('msg');
-      const curScore = player?.score ?? 0;
-      const curStreak = player?.streak ?? 0;
-      const avatarColor = player?.avatarColor || pickAvatarColor(user.uid);
-
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'sketchRooms', room.id), {
-        guessedUids: nextGuessed,
-        lastStatusText: `${cleanNick} guessed the word!`,
-        updatedAt: serverTimestamp(),
-      });
-      batch.update(doc(db, 'sketchRooms', room.id, 'players', user.uid), {
-        nickname: cleanNick,
-        avatarColor,
-        score: Math.min(100000, curScore + points),
-        roundDelta: Math.min(5000, points),
-        streak: Math.min(100, curStreak + 1),
-        guessedTurnSeq: room.turnSeq,
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(doc(db, 'sketchRooms', room.id, 'messages', msgId), {
-        id: msgId,
-        roomId: room.id,
-        senderUid: user.uid,
-        senderName: cleanNick,
-        kind: 'correct',
-        text: `${cleanNick} guessed the word! (+${points} pts)`,
-        turnSeq: room.turnSeq,
-        createdAt: serverTimestamp(),
-      });
+      const msgRef = doc(db, 'sketchRooms', room.id, 'messages', msgId);
+      let matchedResult: { matched: boolean; points: number } | null = null;
 
       try {
-        await batch.commit();
+        await runTransaction(db, async (tx) => {
+          const [roomSnap, playerSnap] = await Promise.all([tx.get(roomRef), tx.get(playerRef)]);
+          if (!roomSnap.exists() || !playerSnap.exists()) return;
+          const fresh = docToSketchRoom(roomSnap.data() as Record<string, unknown>);
+          if (
+            fresh.status !== 'active' ||
+            fresh.phase !== 'drawing' ||
+            fresh.turnSeq !== room.turnSeq ||
+            fresh.drawerUid === user.uid ||
+            fresh.guessedUids.includes(user.uid) ||
+            fresh.wordHash !== candidateHash
+          ) {
+            return;
+          }
+
+          const freshPlayer = docToSketchPlayer(playerSnap.data() as Record<string, unknown>);
+          const msLeft = Math.max(0, fresh.turnEndsAtMs - Date.now());
+          const ratio = Math.min(1, msLeft / Math.max(1000, fresh.drawTimeSec * 1000));
+          const orderPenalty = fresh.guessedUids.length * 40;
+          const points = Math.max(120, Math.round(180 + ratio * 320 - orderPenalty));
+
+          const nextGuessed = [...fresh.guessedUids, user.uid];
+          const avatarColor = freshPlayer.avatarColor || player?.avatarColor || pickAvatarColor(user.uid);
+
+          tx.update(roomRef, {
+            guessedUids: nextGuessed,
+            lastStatusText: `${cleanNick} guessed the word!`.slice(0, 140),
+            updatedAt: serverTimestamp(),
+          });
+          tx.update(playerRef, {
+            nickname: cleanNick,
+            avatarColor,
+            score: Math.min(100000, freshPlayer.score + points),
+            roundDelta: Math.min(5000, points),
+            streak: Math.min(100, freshPlayer.streak + 1),
+            guessedTurnSeq: fresh.turnSeq,
+            updatedAt: serverTimestamp(),
+          });
+          tx.set(msgRef, {
+            id: msgId,
+            roomId: room.id,
+            senderUid: user.uid,
+            senderName: cleanNick,
+            kind: 'correct',
+            text: `${cleanNick} guessed the word! (+${points} pts)`.slice(0, 160),
+            turnSeq: fresh.turnSeq,
+            createdAt: serverTimestamp(),
+          });
+          matchedResult = { matched: true, points };
+        });
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `sketchRooms/${room.id}`);
       }
-      return { matched: true, points };
+      if (matchedResult) return matchedResult;
+      return { matched: false, points: 0 };
     }
   }
 
@@ -954,13 +1015,25 @@ export async function endSketchTurn(params: {
 }): Promise<void> {
   const { room, wordReveal, reasonText } = params;
   const path = `sketchRooms/${room.id}`;
+  const roomRef = doc(db, 'sketchRooms', room.id);
   try {
-    await updateDoc(doc(db, 'sketchRooms', room.id), {
-      phase: 'round-end',
-      wordReveal: wordReveal.slice(0, 40),
-      turnEndsAtMs: Date.now() + 5500,
-      lastStatusText: reasonText.slice(0, 140),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToSketchRoom(snap.data() as Record<string, unknown>);
+      const uid = auth.currentUser?.uid;
+      if (fresh.status !== 'active') return;
+      if (fresh.phase !== 'choosing' && fresh.phase !== 'drawing') return;
+      if (fresh.turnSeq !== room.turnSeq) return;
+      if (uid && uid !== fresh.drawerUid && uid !== fresh.hostUid) return;
+
+      tx.update(roomRef, {
+        phase: 'round-end',
+        wordReveal: wordReveal.slice(0, 40),
+        turnEndsAtMs: Date.now() + 5500,
+        lastStatusText: reasonText.slice(0, 140),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -972,80 +1045,89 @@ export async function advanceSketchTurn(params: {
   players: SketchPlayer[];
 }): Promise<void> {
   const { room, players } = params;
-  const activeSet = new Set(room.playerUids);
-  const activeOrder = room.turnOrder.filter((uid) => activeSet.has(uid));
-  for (const uid of room.playerUids) {
-    if (!activeOrder.includes(uid)) activeOrder.push(uid);
-  }
-
-  let nextTurnIndex = room.turnIndex + 1;
-  let nextRound = room.currentRound;
-  if (nextTurnIndex >= activeOrder.length) {
-    nextTurnIndex = 0;
-    nextRound += 1;
-  }
-
   const path = `sketchRooms/${room.id}`;
-
-  if (nextRound > room.totalRounds || activeOrder.length < 2) {
-    const sorted = [...players].sort((a, b) => b.score - a.score || a.joinedAtMs - b.joinedAtMs);
-    const champ = sorted[0];
-    const winnerUid = champ?.uid || room.hostUid;
-    const winnerName = sanitizeNickname(champ?.nickname || room.hostName, 'Winner').slice(0, 40);
-    try {
-      await updateDoc(doc(db, 'sketchRooms', room.id), {
-        status: 'finished',
-        phase: 'game-over',
-        turnOrder: activeOrder,
-        turnIndex: room.turnIndex,
-        turnSeq: room.turnSeq,
-        currentRound: room.currentRound,
-        drawerUid: room.drawerUid,
-        drawerName: room.drawerName,
-        wordHash: room.wordHash,
-        wordLength: room.wordLength,
-        wordHint: room.wordHint,
-        wordReveal: room.wordReveal,
-        guessedUids: room.guessedUids,
-        clearSeq: room.clearSeq,
-        turnEndsAtMs: Date.now(),
-        winnerUid,
-        winnerName,
-        lastStatusText: `${winnerName} wins SketchRush (${champ?.score ?? 0} pts)!`,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
-    return;
-  }
-
-  const nextDrawerUid = activeOrder[nextTurnIndex];
-  const nextDrawer = players.find((p) => p.uid === nextDrawerUid);
-  const nextDrawerName = sanitizeNickname(nextDrawer?.nickname || 'Artist', 'Artist').slice(0, 40);
-  const nextTurnSeq = room.turnSeq + 1;
+  const roomRef = doc(db, 'sketchRooms', room.id);
 
   try {
-    await updateDoc(doc(db, 'sketchRooms', room.id), {
-      status: 'active',
-      phase: 'choosing',
-      turnOrder: activeOrder,
-      turnIndex: nextTurnIndex,
-      turnSeq: nextTurnSeq,
-      currentRound: nextRound,
-      drawerUid: nextDrawerUid,
-      drawerName: nextDrawerName,
-      wordHash: '',
-      wordLength: 0,
-      wordHint: '',
-      wordReveal: '',
-      guessedUids: [],
-      clearSeq: Math.min(500, room.clearSeq + 1),
-      turnEndsAtMs: Date.now() + 16000,
-      winnerUid: '',
-      winnerName: '',
-      lastStatusText: `Round ${nextRound}/${room.totalRounds} · ${nextDrawerName} is picking a word`,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToSketchRoom(snap.data() as Record<string, unknown>);
+      const uid = auth.currentUser?.uid;
+      if (fresh.status !== 'active' || fresh.phase !== 'round-end') return;
+      if (fresh.turnSeq !== room.turnSeq) return;
+      if (uid && uid !== fresh.drawerUid && uid !== fresh.hostUid) return;
+
+      const activeSet = new Set(fresh.playerUids);
+      const activeOrder = fresh.turnOrder.filter((id) => activeSet.has(id));
+      for (const id of fresh.playerUids) {
+        if (!activeOrder.includes(id)) activeOrder.push(id);
+      }
+
+      let nextTurnIndex = fresh.turnIndex + 1;
+      let nextRound = fresh.currentRound;
+      if (nextTurnIndex >= activeOrder.length) {
+        nextTurnIndex = 0;
+        nextRound += 1;
+      }
+
+      if (nextRound > fresh.totalRounds || activeOrder.length < 2) {
+        const activePlayers = players.filter((p) => activeSet.has(p.uid));
+        const sorted = [...activePlayers].sort((a, b) => b.score - a.score || a.joinedAtMs - b.joinedAtMs);
+        const champ = sorted[0];
+        const winnerUid = champ?.uid || fresh.hostUid;
+        const winnerName = sanitizeNickname(champ?.nickname || fresh.hostName, 'Winner').slice(0, 40);
+
+        tx.update(roomRef, {
+          status: 'finished',
+          phase: 'game-over',
+          turnOrder: activeOrder,
+          turnIndex: fresh.turnIndex,
+          turnSeq: fresh.turnSeq,
+          currentRound: fresh.currentRound,
+          drawerUid: fresh.drawerUid,
+          drawerName: fresh.drawerName,
+          wordHash: fresh.wordHash,
+          wordLength: fresh.wordLength,
+          wordHint: fresh.wordHint,
+          wordReveal: fresh.wordReveal,
+          guessedUids: fresh.guessedUids,
+          clearSeq: fresh.clearSeq,
+          turnEndsAtMs: Date.now(),
+          winnerUid,
+          winnerName,
+          lastStatusText: `${winnerName} wins SketchRush (${champ?.score ?? 0} pts)!`.slice(0, 140),
+          updatedAt: serverTimestamp(),
+        });
+        return;
+      }
+
+      const nextDrawerUid = activeOrder[nextTurnIndex];
+      const nextDrawer = players.find((p) => p.uid === nextDrawerUid);
+      const nextDrawerName = sanitizeNickname(nextDrawer?.nickname || 'Artist', 'Artist').slice(0, 40);
+      const nextTurnSeq = fresh.turnSeq + 1;
+
+      tx.update(roomRef, {
+        status: 'active',
+        phase: 'choosing',
+        turnOrder: activeOrder,
+        turnIndex: nextTurnIndex,
+        turnSeq: nextTurnSeq,
+        currentRound: nextRound,
+        drawerUid: nextDrawerUid,
+        drawerName: nextDrawerName,
+        wordHash: '',
+        wordLength: 0,
+        wordHint: '',
+        wordReveal: '',
+        guessedUids: [],
+        clearSeq: Math.min(500, fresh.clearSeq + 1),
+        turnEndsAtMs: Date.now() + 16000,
+        winnerUid: '',
+        winnerName: '',
+        lastStatusText: `Round ${nextRound}/${fresh.totalRounds} · ${nextDrawerName} is picking a word`.slice(0, 140),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
