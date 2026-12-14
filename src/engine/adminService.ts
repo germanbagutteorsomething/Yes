@@ -1015,6 +1015,8 @@ export function subscribeToAdminChessRooms(
     (snap) => {
       const rooms: AdminRoomSummary[] = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
+        const hostUid = String(data.hostUid ?? '');
+        const guestUid = String(data.guestUid ?? '');
         return {
           gameType: 'chess',
           id: String(data.id ?? d.id),
@@ -1023,6 +1025,7 @@ export function subscribeToAdminChessRooms(
           hostName: String(data.hostName ?? 'Host'),
           guestName: String(data.guestName ?? ''),
           detail: `${String(data.variant ?? 'standard')} · ply ${Number(data.ply ?? 0)}`,
+          playerUids: [hostUid, guestUid].filter(Boolean),
           updatedAtMs: toTimestampMs(data.updatedAt),
         };
       });
@@ -1044,6 +1047,8 @@ export function subscribeToAdminPoolRooms(
     (snap) => {
       const rooms: AdminRoomSummary[] = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
+        const hostUid = String(data.hostUid ?? '');
+        const guestUid = String(data.guestUid ?? '');
         return {
           gameType: 'pool',
           id: String(data.id ?? d.id),
@@ -1052,6 +1057,7 @@ export function subscribeToAdminPoolRooms(
           hostName: String(data.hostName ?? 'Host'),
           guestName: String(data.guestName ?? ''),
           detail: `${String(data.mode ?? '8-ball')} · ${Number(data.shotCount ?? 0)} shots`,
+          playerUids: [hostUid, guestUid].filter(Boolean),
           updatedAtMs: toTimestampMs(data.updatedAt),
         };
       });
@@ -1073,6 +1079,8 @@ export function subscribeToAdminDriftRooms(
     (snap) => {
       const rooms: AdminRoomSummary[] = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
+        const hostUid = String(data.hostUid ?? '');
+        const guestUid = String(data.guestUid ?? '');
         return {
           gameType: 'drift',
           id: String(data.id ?? d.id),
@@ -1081,6 +1089,46 @@ export function subscribeToAdminDriftRooms(
           hostName: String(data.hostName ?? 'Host'),
           guestName: String(data.guestName ?? ''),
           detail: `${String(data.trackId ?? 'circuit')} · ${Number(data.laps ?? 2)} laps`,
+          playerUids: [hostUid, guestUid].filter(Boolean),
+          updatedAtMs: toTimestampMs(data.updatedAt),
+        };
+      });
+      onData(rooms);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeToAdminSketchRooms(
+  onData: (rooms: AdminRoomSummary[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'sketchRooms'), orderBy('updatedAt', 'desc'), limit(35));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const rooms: AdminRoomSummary[] = snap.docs.map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const playerCount = Number(data.playerCount ?? 0);
+        const maxPlayers = Number(data.maxPlayers ?? 6);
+        const drawerName = String(data.drawerName ?? '');
+        const phase = String(data.phase ?? 'lobby');
+        const currentRound = Number(data.currentRound ?? 1);
+        const totalRounds = Number(data.totalRounds ?? 3);
+        const playerUids = Array.isArray(data.playerUids) ? data.playerUids.map(String) : [];
+        return {
+          gameType: 'sketch',
+          id: String(data.id ?? d.id),
+          status: (data.status as AdminRoomSummary['status']) ?? 'open',
+          visibility: (data.visibility as AdminRoomSummary['visibility']) ?? 'link',
+          hostName: String(data.hostName ?? 'Host'),
+          guestName: `${playerCount}/${maxPlayers} players${
+            drawerName && phase !== 'lobby' && phase !== 'game-over' ? ` · Drawing: ${drawerName}` : ''
+          }`,
+          detail: `Round ${currentRound}/${totalRounds} · ${phase} · ${String(data.wordPack ?? 'mixed')}`,
+          playerUids,
           updatedAtMs: toTimestampMs(data.updatedAt),
         };
       });
@@ -1095,6 +1143,7 @@ export function subscribeToAdminDriftRooms(
 function getCollectionForGameType(gameType: AdminRoomGameType): string {
   if (gameType === 'chess') return 'chessGames';
   if (gameType === 'pool') return 'poolGames';
+  if (gameType === 'sketch') return 'sketchRooms';
   return 'driftRooms';
 }
 
@@ -1142,6 +1191,30 @@ export async function adminFetchRoomPreview(
         lastStatusText: String(d.lastStatusText ?? ''),
         winner: String(d.winner ?? ''),
       };
+    } else if (gameType === 'sketch') {
+      const playerCount = Number(d.playerCount ?? 0);
+      const maxPlayers = Number(d.maxPlayers ?? 6);
+      base.guestName = `${playerCount}/${maxPlayers} players`;
+      base.sketch = {
+        wordPack: String(d.wordPack ?? 'mixed'),
+        phase: String(d.phase ?? 'lobby'),
+        currentRound: Number(d.currentRound ?? 1),
+        totalRounds: Number(d.totalRounds ?? 3),
+        drawTimeSec: Number(d.drawTimeSec ?? 75),
+        playerCount,
+        maxPlayers,
+        drawerUid: String(d.drawerUid ?? ''),
+        drawerName: String(d.drawerName ?? ''),
+        turnSeq: Number(d.turnSeq ?? 0),
+        clearSeq: Number(d.clearSeq ?? 0),
+        wordLength: Number(d.wordLength ?? 0),
+        wordHint: String(d.wordHint ?? ''),
+        wordReveal: String(d.wordReveal ?? ''),
+        guessedUids: Array.isArray(d.guessedUids) ? d.guessedUids.map(String) : [],
+        turnEndsAtMs: Number(d.turnEndsAtMs ?? 0),
+        winnerName: String(d.winnerName ?? ''),
+        lastStatusText: String(d.lastStatusText ?? ''),
+      };
     } else {
       base.drift = {
         trackId: String(d.trackId ?? 'coastal-twilight'),
@@ -1180,6 +1253,13 @@ export async function adminAbortRoom(
         status: 'aborted',
         endReason: 'Closed by Admin',
         lastStatusText: 'Table closed by administrator.',
+        updatedAt: serverTimestamp(),
+      });
+    } else if (gameType === 'sketch') {
+      await updateDoc(doc(db, col, roomId), {
+        status: 'aborted',
+        phase: 'game-over',
+        lastStatusText: 'Room closed by administrator.',
         updatedAt: serverTimestamp(),
       });
     } else {

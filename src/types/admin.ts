@@ -64,7 +64,7 @@ export interface AdminMemberRecord {
   updatedAtMs: number;
 }
 
-export type AdminRoomGameType = 'chess' | 'pool' | 'drift';
+export type AdminRoomGameType = 'chess' | 'pool' | 'drift' | 'sketch';
 
 export interface AdminRoomSummary {
   gameType: AdminRoomGameType;
@@ -74,6 +74,7 @@ export interface AdminRoomSummary {
   hostName: string;
   guestName: string;
   detail: string;
+  playerUids?: string[];
   updatedAtMs: number;
 }
 
@@ -189,6 +190,26 @@ export interface AdminRoomPreviewData {
     guestCarClass: string;
     winnerName: string;
     endReason: string;
+  };
+  sketch?: {
+    wordPack: string;
+    phase: string;
+    currentRound: number;
+    totalRounds: number;
+    drawTimeSec: number;
+    playerCount: number;
+    maxPlayers: number;
+    drawerUid: string;
+    drawerName: string;
+    turnSeq: number;
+    clearSeq: number;
+    wordLength: number;
+    wordHint: string;
+    wordReveal: string;
+    guessedUids: string[];
+    turnEndsAtMs: number;
+    winnerName: string;
+    lastStatusText: string;
   };
 }
 

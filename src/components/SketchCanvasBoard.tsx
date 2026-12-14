@@ -69,6 +69,7 @@ interface SketchCanvasBoardProps {
   canUndo?: boolean;
   busy?: boolean;
   statusBanner?: string | null;
+  compactSpectator?: boolean;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -220,7 +221,12 @@ export function encodeStrokePayload(
     pts = downsampled;
     encoded = encodePts(pts);
   }
-  return encoded.slice(0, 4096);
+  if (encoded.length > 4096) {
+    const cut = encoded.slice(0, 4096);
+    const lastSemi = cut.lastIndexOf(';');
+    return lastSemi > prefix.length + 3 ? cut.slice(0, lastSemi) : cut;
+  }
+  return encoded;
 }
 
 function drawDecodedStroke(
@@ -281,11 +287,14 @@ function drawDecodedStroke(
   const rawPts = body.startsWith('p:') ? body.slice(2) : body;
   const pts = rawPts
     .split(';')
-    .filter(Boolean)
+    .filter((pair) => pair.includes(','))
     .map((pair) => {
       const [xs, ys] = pair.split(',');
-      return { x: Number(xs) || 0, y: Number(ys) || 0 };
-    });
+      const x = Number(xs);
+      const y = Number(ys);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    })
+    .filter((pt): pt is Point => pt !== null);
 
   if (pts.length === 0) {
     ctx.restore();
@@ -323,6 +332,7 @@ export const SketchCanvasBoard: React.FC<SketchCanvasBoardProps> = ({
   canUndo = false,
   busy = false,
   statusBanner = null,
+  compactSpectator = false,
 }) => {
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -548,6 +558,7 @@ export const SketchCanvasBoard: React.FC<SketchCanvasBoardProps> = ({
       </div>
 
       {/* Studio Palette & Tool Dock */}
+      {!compactSpectator && (
       <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#161614] p-3 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           {/* Tools */}
@@ -666,6 +677,7 @@ export const SketchCanvasBoard: React.FC<SketchCanvasBoardProps> = ({
           })}
         </div>
       </div>
+      )}
     </div>
   );
 };

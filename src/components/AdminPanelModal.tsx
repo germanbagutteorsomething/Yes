@@ -76,6 +76,7 @@ import {
   subscribeToAdminPms,
   subscribeToAdminPoolRooms,
   subscribeToAdminSingleplayerGames,
+  subscribeToAdminSketchRooms,
   subscribeToBannedUsersAdmin,
   subscribeToFeedbackReportsAdmin,
   subscribeToLiveArcadeSession,
@@ -85,6 +86,13 @@ import {
   type SingleplayerMatchRecord,
   triggerUpdateMode,
 } from '../engine/adminService';
+import {
+  fetchDrawerSecret,
+  subscribeToSketchMessages,
+  subscribeToSketchPlayers,
+  subscribeToSketchRoom,
+  subscribeToSketchStrokes,
+} from '../engine/onlineSketchService';
 import {
   ADMIN_CONTROLLED_GAMES,
   DEFAULT_ARCADE_CONFIG,
@@ -111,8 +119,16 @@ import {
 } from '../types/admin';
 import type { DailyChallengeMetric } from '../types/arcade';
 import { GAME_VARIANTS } from '../types/chess';
+import type {
+  SketchDrawerSecret,
+  SketchMessage,
+  SketchPlayer,
+  SketchRoom,
+  SketchStroke,
+} from '../types/sketch';
 import { AdminLiveSpectatorView } from './AdminLiveSpectatorView';
 import { ChessBoard } from './ChessBoard';
+import { SketchCanvasBoard } from './SketchCanvasBoard';
 
 interface AdminPanelModalProps {
   open: boolean;
@@ -261,10 +277,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [chessRooms, setChessRooms] = useState<AdminRoomSummary[]>([]);
   const [poolRooms, setPoolRooms] = useState<AdminRoomSummary[]>([]);
   const [driftRooms, setDriftRooms] = useState<AdminRoomSummary[]>([]);
+  const [sketchRooms, setSketchRooms] = useState<AdminRoomSummary[]>([]);
   const [roomFilter, setRoomFilter] = useState<'all' | AdminRoomGameType>('all');
   const [roomBusyId, setRoomBusyId] = useState<string | null>(null);
   const [inspectedRoom, setInspectedRoom] = useState<AdminRoomPreviewData | null>(null);
   const [inspectLoadingKey, setInspectLoadingKey] = useState<string | null>(null);
+  const [liveSketchRoom, setLiveSketchRoom] = useState<SketchRoom | null>(null);
+  const [liveSketchPlayers, setLiveSketchPlayers] = useState<SketchPlayer[]>([]);
+  const [liveSketchStrokes, setLiveSketchStrokes] = useState<SketchStroke[]>([]);
+  const [liveSketchMessages, setLiveSketchMessages] = useState<SketchMessage[]>([]);
+  const [liveSketchSecret, setLiveSketchSecret] = useState<SketchDrawerSecret | null>(null);
 
   // Inbox Reports
   const [reportsList, setReportsList] = useState<FeedbackReportRecord[]>([]);
@@ -365,7 +387,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const liveTargetByUid = useMemo(() => {
     const map = new Map<
       string,
-      { type: 'chess'; match: SingleplayerMatchRecord } | { type: 'arcade'; session: LiveArcadeSessionRecord }
+      | { type: 'chess'; match: SingleplayerMatchRecord }
+      | { type: 'arcade'; session: LiveArcadeSessionRecord }
+      | { type: 'room'; room: AdminRoomSummary }
     >();
     for (const s of activeLiveArcadeSessions) {
       if (!s.uid) continue;
@@ -382,8 +406,24 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         map.set(m.uid, { type: 'chess', match: m });
       }
     }
+    const allOnlineRooms = [...sketchRooms, ...chessRooms, ...poolRooms, ...driftRooms];
+    for (const r of allOnlineRooms) {
+      if (r.status !== 'open' && r.status !== 'active') continue;
+      for (const uid of r.playerUids ?? []) {
+        if (!uid || map.has(uid)) continue;
+        map.set(uid, { type: 'room', room: r });
+      }
+    }
     return map;
-  }, [activeLiveArcadeSessions, liveChessMatches, nowMs]);
+  }, [
+    activeLiveArcadeSessions,
+    chessRooms,
+    driftRooms,
+    liveChessMatches,
+    nowMs,
+    poolRooms,
+    sketchRooms,
+  ]);
 
   const inspectedChessState = useMemo(() => {
     if (!inspectingMatch) return null;
@@ -522,6 +562,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     const unsubChess = subscribeToAdminChessRooms(setChessRooms, () => {});
     const unsubPool = subscribeToAdminPoolRooms(setPoolRooms, () => {});
     const unsubDrift = subscribeToAdminDriftRooms(setDriftRooms, () => {});
+    const unsubSketch = subscribeToAdminSketchRooms(setSketchRooms, () => {});
     const unsubReports = subscribeToFeedbackReportsAdmin(setReportsList, () => {});
     const unsubPms = subscribeToAdminPms(setPmThreads, () => {});
     return () => {
@@ -531,10 +572,67 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       unsubChess();
       unsubPool();
       unsubDrift();
+      unsubSketch();
       unsubReports();
       unsubPms();
     };
   }, [adminStatus.isAdmin, adminStatus.isOwner, open]);
+
+  // Real-time SketchRush room, players, chat & secret word subscriptions when inspecting a SketchRush room
+  const inspectedSketchId =
+    open && adminStatus.isAdmin && adminStatus.isOwner && inspectedRoom?.gameType === 'sketch'
+      ? inspectedRoom.id
+      : null;
+
+  useEffect(() => {
+    if (!inspectedSketchId) {
+      setLiveSketchRoom(null);
+      setLiveSketchPlayers([]);
+      setLiveSketchMessages([]);
+      setLiveSketchSecret(null);
+      return;
+    }
+    const unsubRoom = subscribeToSketchRoom(inspectedSketchId, setLiveSketchRoom, () => {});
+    const unsubPlayers = subscribeToSketchPlayers(inspectedSketchId, setLiveSketchPlayers, () => {});
+    const unsubMsgs = subscribeToSketchMessages(inspectedSketchId, setLiveSketchMessages, () => {});
+    return () => {
+      unsubRoom();
+      unsubPlayers();
+      unsubMsgs();
+    };
+  }, [inspectedSketchId]);
+
+  const inspectedSketchTurnSeq = liveSketchRoom?.turnSeq ?? inspectedRoom?.sketch?.turnSeq ?? 0;
+  const inspectedSketchPhase = liveSketchRoom?.phase ?? inspectedRoom?.sketch?.phase ?? '';
+
+  useEffect(() => {
+    if (!inspectedSketchId || inspectedSketchTurnSeq <= 0) {
+      setLiveSketchStrokes([]);
+      return;
+    }
+    return subscribeToSketchStrokes(
+      inspectedSketchId,
+      inspectedSketchTurnSeq,
+      setLiveSketchStrokes,
+      () => {}
+    );
+  }, [inspectedSketchId, inspectedSketchTurnSeq]);
+
+  useEffect(() => {
+    if (!inspectedSketchId || inspectedSketchTurnSeq <= 0) {
+      setLiveSketchSecret(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchDrawerSecret(inspectedSketchId)
+      .then((sec) => {
+        if (!cancelled) setLiveSketchSecret(sec);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [inspectedSketchId, inspectedSketchPhase, inspectedSketchTurnSeq]);
 
   useEffect(() => {
     if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'pms') return;
@@ -587,17 +685,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open]);
 
   const allRooms = useMemo(() => {
-    const merged = [...chessRooms, ...poolRooms, ...driftRooms];
+    const merged = [...chessRooms, ...poolRooms, ...driftRooms, ...sketchRooms];
     merged.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
     if (roomFilter === 'all') return merged;
     return merged.filter((r) => r.gameType === roomFilter);
-  }, [chessRooms, driftRooms, poolRooms, roomFilter]);
+  }, [chessRooms, driftRooms, poolRooms, roomFilter, sketchRooms]);
 
   const activeRoomsCount = useMemo(() => {
-    return [...chessRooms, ...poolRooms, ...driftRooms].filter(
+    return [...chessRooms, ...poolRooms, ...driftRooms, ...sketchRooms].filter(
       (r) => r.status === 'open' || r.status === 'active'
     ).length;
-  }, [chessRooms, driftRooms, poolRooms]);
+  }, [chessRooms, driftRooms, poolRooms, sketchRooms]);
 
   const onlineNowRecords = useMemo(() => {
     return presenceList.filter(
@@ -774,7 +872,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setFeedback({
         tone: 'ok',
         text: nextFrozen
-          ? 'Emergency Multiplayer Freeze ON — new room creation & joining paused across Chess, Pool, and Apex GT.'
+          ? 'Emergency Multiplayer Freeze ON — new room creation & joining paused across Chess, Pool, Apex GT, and SketchRush.'
           : 'Multiplayer Freeze lifted — online matchmaking resumed.',
       });
     } catch (err) {
@@ -2590,8 +2688,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                       onClick={() => {
                                         if (liveTarget.type === 'chess') {
                                           handleOpenChessSpectate(liveTarget.match);
-                                        } else {
+                                        } else if (liveTarget.type === 'arcade') {
                                           setSpectatingArcadeSession(liveTarget.session);
+                                        } else {
+                                          setActiveTab('rooms');
+                                          setRoomFilter(liveTarget.room.gameType);
+                                          void adminFetchRoomPreview(
+                                            liveTarget.room.gameType,
+                                            liveTarget.room.id
+                                          ).then((preview) => {
+                                            if (preview) setInspectedRoom(preview);
+                                          });
                                         }
                                       }}
                                       className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors"
@@ -2731,13 +2838,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="inline-flex items-center gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
+                      <div className="inline-flex items-center gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1 overflow-x-auto">
                         {(
                           [
-                            { id: 'all', label: `All (${chessRooms.length + poolRooms.length + driftRooms.length})` },
+                            {
+                              id: 'all',
+                              label: `All (${chessRooms.length + poolRooms.length + driftRooms.length + sketchRooms.length})`,
+                            },
                             { id: 'chess', label: `Chess (${chessRooms.length})` },
                             { id: 'pool', label: `Pool (${poolRooms.length})` },
                             { id: 'drift', label: `Apex GT (${driftRooms.length})` },
+                            { id: 'sketch', label: `SketchRush (${sketchRooms.length})` },
                           ] as { id: 'all' | AdminRoomGameType; label: string }[]
                         ).map((f) => (
                           <button
@@ -2866,6 +2977,167 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             )}
                           </div>
                         )}
+                        {inspectedRoom.gameType === 'sketch' &&
+                          inspectedRoom.sketch &&
+                          (() => {
+                            const sk = liveSketchRoom ?? {
+                              id: inspectedRoom.id,
+                              status: inspectedRoom.status,
+                              visibility: inspectedRoom.visibility,
+                              hostUid: inspectedRoom.hostUid,
+                              hostName: inspectedRoom.hostName,
+                              ...inspectedRoom.sketch,
+                            };
+                            const secRemaining =
+                              sk.turnEndsAtMs > 0
+                                ? Math.max(0, Math.ceil((sk.turnEndsAtMs - nowMs) / 1000))
+                                : 0;
+                            const secretWord =
+                              liveSketchSecret &&
+                              liveSketchSecret.turnSeq === sk.turnSeq &&
+                              liveSketchSecret.chosenWord
+                                ? liveSketchSecret.chosenWord
+                                : '';
+                            return (
+                              <div className="space-y-3 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="font-semibold text-stone-900 dark:text-stone-100">
+                                    Host: {sk.hostName} · {sk.playerCount}/{sk.maxPlayers} players · Pack:{' '}
+                                    <span className="uppercase font-mono">{sk.wordPack}</span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] tabular-nums">
+                                    <span className="rounded bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-700 dark:text-amber-300">
+                                      Round {sk.currentRound}/{sk.totalRounds} · {sk.phase}
+                                    </span>
+                                    {(sk.phase === 'choosing' ||
+                                      sk.phase === 'drawing' ||
+                                      sk.phase === 'round-end') && (
+                                      <span className="rounded bg-stone-200 dark:bg-stone-800 px-2 py-0.5 font-bold text-stone-800 dark:text-stone-200">
+                                        {secRemaining}s
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {(secretWord || sk.wordHint || sk.wordReveal) && (
+                                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 px-3 py-2 font-mono text-[11px]">
+                                    {secretWord && (
+                                      <span className="text-emerald-700 dark:text-emerald-400 font-bold">
+                                        Secret Word: {secretWord.toUpperCase()}
+                                      </span>
+                                    )}
+                                    {sk.wordHint && (
+                                      <span className="text-stone-600 dark:text-stone-300 tracking-widest">
+                                        Hint: {sk.wordHint}
+                                      </span>
+                                    )}
+                                    {sk.wordReveal && (
+                                      <span className="text-sky-700 dark:text-sky-400 font-bold">
+                                        Revealed: {sk.wordReveal.toUpperCase()}
+                                      </span>
+                                    )}
+                                    {sk.drawerName && (
+                                      <span className="text-stone-500 dark:text-stone-400 ml-auto">
+                                        Drawer: {sk.drawerName}
+                                      </span>
+                                    )}
+                                  </div>
+                                )}
+
+                                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                                  <div className="md:col-span-7">
+                                    <SketchCanvasBoard
+                                      canDraw={false}
+                                      compactSpectator
+                                      strokes={liveSketchStrokes}
+                                      clearSeq={sk.clearSeq}
+                                      turnSeq={sk.turnSeq}
+                                      onCommitStroke={() => {}}
+                                      statusBanner={sk.lastStatusText || null}
+                                    />
+                                  </div>
+
+                                  <div className="md:col-span-5 space-y-2.5">
+                                    <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 overflow-hidden">
+                                      <div className="px-3 py-1.5 border-b border-stone-200/70 dark:border-stone-800/70 font-mono text-[10px] font-bold uppercase text-stone-500 dark:text-stone-400">
+                                        Players ({liveSketchPlayers.length})
+                                      </div>
+                                      <div className="divide-y divide-stone-200/60 dark:divide-stone-800/60 max-h-36 overflow-y-auto">
+                                        {liveSketchPlayers.length === 0 ? (
+                                          <div className="px-3 py-2 text-[11px] text-stone-400">
+                                            No active player seats
+                                          </div>
+                                        ) : (
+                                          liveSketchPlayers.map((p) => {
+                                            const pDraw =
+                                              sk.status === 'active' && sk.drawerUid === p.uid;
+                                            const pSolved = sk.guessedUids.includes(p.uid);
+                                            return (
+                                              <div
+                                                key={p.uid}
+                                                className="flex items-center justify-between gap-2 px-3 py-1.5 text-[11px]"
+                                              >
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                  <span
+                                                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                                                    style={{ backgroundColor: p.avatarColor }}
+                                                  />
+                                                  <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                                    {p.nickname}
+                                                  </span>
+                                                  {pDraw && (
+                                                    <span className="font-mono text-[9px] font-bold text-amber-600 dark:text-amber-400">
+                                                      DRAW
+                                                    </span>
+                                                  )}
+                                                  {pSolved && (
+                                                    <span className="font-mono text-[9px] font-bold text-emerald-600 dark:text-emerald-400">
+                                                      SOLVED
+                                                    </span>
+                                                  )}
+                                                </div>
+                                                <span className="font-mono font-bold text-stone-700 dark:text-stone-300 tabular-nums">
+                                                  {p.score}
+                                                </span>
+                                              </div>
+                                            );
+                                          })
+                                        )}
+                                      </div>
+                                    </div>
+
+                                    <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 overflow-hidden">
+                                      <div className="px-3 py-1.5 border-b border-stone-200/70 dark:border-stone-800/70 font-mono text-[10px] font-bold uppercase text-stone-500 dark:text-stone-400">
+                                        Live Guesses &amp; Chat
+                                      </div>
+                                      <div className="p-2 space-y-1 max-h-36 overflow-y-auto text-[11px]">
+                                        {liveSketchMessages.length === 0 ? (
+                                          <div className="text-stone-400 px-1 py-2 text-center">
+                                            No messages yet
+                                          </div>
+                                        ) : (
+                                          liveSketchMessages.slice(-16).map((m) => (
+                                            <div
+                                              key={m.id}
+                                              className={`rounded px-2 py-0.5 break-words ${
+                                                m.kind === 'correct'
+                                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
+                                                  : m.kind === 'system'
+                                                    ? 'text-stone-400 italic'
+                                                    : 'text-stone-700 dark:text-stone-300'
+                                              }`}
+                                            >
+                                              {m.kind === 'chat' ? `${m.senderName}: ${m.text}` : m.text}
+                                            </div>
+                                          ))
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
                       </div>
                     )}
 
@@ -2907,7 +3179,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   </span>
                                 </div>
                                 <div className="text-[11px] text-stone-600 dark:text-stone-400 truncate">
-                                  {room.hostName} vs {room.guestName || 'Waiting…'} · {room.detail}
+                                  {room.gameType === 'sketch'
+                                    ? `${room.hostName} · ${room.guestName} · ${room.detail}`
+                                    : `${room.hostName} vs ${room.guestName || 'Waiting…'} · ${room.detail}`}
                                 </div>
                               </div>
 

@@ -789,6 +789,24 @@ export const AdminLiveSpectatorView: React.FC<AdminLiveSpectatorViewProps> = ({
                 />
               );
             }
+            if (body.startsWith('f:')) {
+              const nums = body.slice(2).split(',').map(Number);
+              if (nums.length < 2 || nums.some(Number.isNaN)) return null;
+              return (
+                <g key={idx}>
+                  <circle
+                    cx={nums[0]}
+                    cy={nums[1]}
+                    r={28}
+                    fill={color}
+                    fillOpacity={0.28}
+                    stroke={color}
+                    strokeWidth={3}
+                  />
+                  <circle cx={nums[0]} cy={nums[1]} r={6} fill={color} />
+                </g>
+              );
+            }
             return null;
           })}
         </svg>

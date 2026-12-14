@@ -39,7 +39,7 @@ import {
   deleteSketchStroke,
   endSketchTurn,
   ensureDrawerWordChoices,
-  fetchDrawerSecret,
+  fetchDrawerSecretForTurn,
   fetchSketchRoomById,
   joinSketchRoom,
   leaveSketchRoom,
@@ -379,12 +379,26 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     }
   }, [room?.id, room?.turnSeq]);
 
+  // Keep stroke sequence monotonic across mid-turn reloads
+  useEffect(() => {
+    if (!room || strokes.length === 0) return;
+    let maxSeq = strokeSeqRef.current;
+    for (const s of strokes) {
+      if (s.turnSeq === room.turnSeq && s.seq > maxSeq) {
+        maxSeq = s.seq;
+      }
+    }
+    if (maxSeq > strokeSeqRef.current) {
+      strokeSeqRef.current = Math.min(2000, maxSeq);
+    }
+  }, [room, strokes]);
+
   // Recover drawer's secret word if page reloaded mid-turn
   useEffect(() => {
     if (!room || !user || room.status !== 'active' || room.phase !== 'drawing') return;
     if (room.drawerUid !== user.uid || chosenWord) return;
     let cancelled = false;
-    void fetchDrawerSecret(room.id)
+    void fetchDrawerSecretForTurn(room.id, user, room.turnSeq)
       .then((sec) => {
         if (!cancelled && sec && sec.turnSeq === room.turnSeq && sec.chosenWord) {
           setChosenWord(sec.chosenWord);
@@ -412,25 +426,32 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     if (!room || !user || room.status !== 'active' || room.phase !== 'choosing') return;
     if (room.drawerUid !== user.uid) return;
     if (choosingTurnSeqRef.current === room.turnSeq) return;
-    choosingTurnSeqRef.current = room.turnSeq;
+    const expectedTurnSeq = room.turnSeq;
+    choosingTurnSeqRef.current = expectedTurnSeq;
 
+    let cancelled = false;
     void ensureDrawerWordChoices(room, user, recentWordsRef.current)
       .then((secret) => {
+        if (cancelled || !secret || secret.turnSeq !== expectedTurnSeq) return;
         setWordChoices(secret.wordChoices);
         if (secret.chosenWord) {
           setChosenWord(secret.chosenWord);
         }
       })
       .catch((err) => {
-        choosingTurnSeqRef.current = -1;
-        setErrorMsg(err instanceof Error ? err.message : 'Unable to generate word choices.');
+        if (!cancelled && choosingTurnSeqRef.current === expectedTurnSeq) {
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to generate word choices.');
+        }
       });
+    return () => {
+      cancelled = true;
+    };
   }, [room, user]);
 
   // 2. Drawer auto-picks first word if choosing timer hits 0; host skips AFK drawer after grace period
   useEffect(() => {
     if (!room || !user || room.status !== 'active' || room.phase !== 'choosing') return;
-    if (nowMs < room.turnEndsAtMs) return;
+    if (!room.turnEndsAtMs || nowMs < room.turnEndsAtMs) return;
 
     if (
       room.drawerUid === user.uid &&
@@ -533,7 +554,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
 
     const guesserSlots = Math.max(1, room.playerCount - 1);
     const allGuessed = room.guessedUids.length >= guesserSlots;
-    const expired = nowMs >= room.turnEndsAtMs;
+    const expired = room.turnEndsAtMs > 0 && nowMs >= room.turnEndsAtMs;
     if (!allGuessed && !expired) return;
 
     if (room.drawerUid === user.uid) {
@@ -548,7 +569,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
       }).catch(() => {
         endedTurnSeqRef.current = -1;
       });
-    } else if (room.hostUid === user.uid && nowMs >= room.turnEndsAtMs + 2200) {
+    } else if (room.hostUid === user.uid && room.turnEndsAtMs > 0 && nowMs >= room.turnEndsAtMs + 2200) {
       endedTurnSeqRef.current = room.turnSeq;
       void endSketchTurn({
         room,
@@ -560,14 +581,17 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     }
   }, [chosenWord, nowMs, room, user]);
 
-  // 6. Auto-advance from 'round-end' after 5.5s
+  // 6. Auto-advance from 'round-end' after 5.5s (with drawer fallback if host tab lags)
   useEffect(() => {
     if (!room || !user || room.status !== 'active' || room.phase !== 'round-end') return;
-    if (nowMs < room.turnEndsAtMs) return;
+    if (!room.turnEndsAtMs || nowMs < room.turnEndsAtMs) return;
     if (advancedTurnSeqRef.current === room.turnSeq) return;
 
-    const controllerUid = room.playerUids.includes(room.hostUid) ? room.hostUid : room.drawerUid;
-    if (user.uid !== controllerUid) return;
+    const hostInRoom = room.playerUids.includes(room.hostUid);
+    const isController = hostInRoom
+      ? user.uid === room.hostUid || (user.uid === room.drawerUid && nowMs >= room.turnEndsAtMs + 2500)
+      : user.uid === room.drawerUid;
+    if (!isController) return;
 
     advancedTurnSeqRef.current = room.turnSeq;
     void advanceSketchTurn({ room, players }).catch(() => {
@@ -834,13 +858,14 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   const handlePlayAgainNewRoom = async () => {
     if (!user || !room) return;
     const oldSettings = {
-      visibility: room.visibility,
+      visibility: publicLobbiesEnabled ? room.visibility : 'link',
       wordPack: room.wordPack,
       maxPlayers: room.maxPlayers,
       totalRounds: room.totalRounds,
       drawTimeSec: room.drawTimeSec,
     };
     await handleLeaveRoom();
+    if (effectiveMultiplayerBlocked) return;
     setBusy(true);
     try {
       const nextRoom = await createSketchRoom({
