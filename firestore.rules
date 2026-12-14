@@ -1339,10 +1339,10 @@ service cloud.firestore {
     function isSketchJoinAction() {
       return existing().status in ['open', 'active']
         && existing().phase != 'game-over'
-        && isMultiplayerAllowed()
         && hasUnchangedSketchHost()
         && !(request.auth.uid in existing().playerUids)
         && existing().playerCount < existing().maxPlayers
+        && isMultiplayerAllowed()
         && incoming().playerCount == existing().playerCount + 1
         && incoming().playerUids.size() == existing().playerUids.size() + 1
         && incoming().playerUids.hasAll(existing().playerUids)

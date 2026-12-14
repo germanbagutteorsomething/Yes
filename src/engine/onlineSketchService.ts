@@ -720,7 +720,7 @@ export async function startSketchGame(room: SketchRoom, players: SketchPlayer[])
       const uid = auth.currentUser?.uid;
       if (fresh.status !== 'open' || fresh.phase !== 'lobby') return;
       if (fresh.playerCount < 2 || fresh.playerUids.length < 2) return;
-      if (uid && fresh.hostUid !== uid) return;
+      if (!uid || fresh.hostUid !== uid) return;
 
       const shuffled = [...fresh.playerUids];
       for (let i = shuffled.length - 1; i > 0; i--) {
@@ -929,7 +929,7 @@ export async function deleteSketchStroke(roomId: string, strokeId: string): Prom
       const fresh = docToSketchRoom(roomSnap.data() as Record<string, unknown>);
       const uid = auth.currentUser?.uid;
       if (fresh.status !== 'active' || fresh.phase !== 'drawing') return;
-      if (uid && fresh.drawerUid !== uid) return;
+      if (!uid || fresh.drawerUid !== uid) return;
       tx.delete(strokeRef);
     });
   } catch (err) {
@@ -948,7 +948,7 @@ export async function clearSketchBoard(room: SketchRoom): Promise<void> {
       const uid = auth.currentUser?.uid;
       if (fresh.status !== 'active' || fresh.phase !== 'drawing') return;
       if (fresh.turnSeq !== room.turnSeq) return;
-      if (uid && fresh.drawerUid !== uid) return;
+      if (!uid || fresh.drawerUid !== uid) return;
 
       tx.update(roomRef, {
         wordHint: fresh.wordHint,
@@ -973,7 +973,7 @@ export async function revealSketchHintChar(room: SketchRoom, newHint: string): P
       const uid = auth.currentUser?.uid;
       if (fresh.status !== 'active' || fresh.phase !== 'drawing') return;
       if (fresh.turnSeq !== room.turnSeq) return;
-      if (uid && fresh.drawerUid !== uid) return;
+      if (!uid || fresh.drawerUid !== uid) return;
 
       tx.update(roomRef, {
         wordHint: newHint.slice(0, 80),
@@ -1199,7 +1199,7 @@ export async function endSketchTurn(params: {
       if (fresh.status !== 'active') return;
       if (fresh.phase !== 'choosing' && fresh.phase !== 'drawing') return;
       if (fresh.turnSeq !== room.turnSeq) return;
-      if (uid && uid !== fresh.drawerUid && uid !== fresh.hostUid) return;
+      if (!uid || (uid !== fresh.drawerUid && uid !== fresh.hostUid)) return;
 
       tx.update(roomRef, {
         phase: 'round-end',
@@ -1230,7 +1230,7 @@ export async function advanceSketchTurn(params: {
       const uid = auth.currentUser?.uid;
       if (fresh.status !== 'active' || fresh.phase !== 'round-end') return;
       if (fresh.turnSeq !== room.turnSeq) return;
-      if (uid && uid !== fresh.drawerUid && uid !== fresh.hostUid) return;
+      if (!uid || (uid !== fresh.drawerUid && uid !== fresh.hostUid)) return;
 
       const activeSet = new Set(fresh.playerUids);
       const activeOrder = fresh.turnOrder.filter((id) => activeSet.has(id));
