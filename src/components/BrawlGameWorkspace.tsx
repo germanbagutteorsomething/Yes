@@ -48,7 +48,16 @@ import type {
   BrawlTouchConfig,
   BrawlTrainingBotMode,
 } from '../types/brawl';
-import { recordDailyProgress } from '../utils/arcadeProgress';
+import {
+  ARCADE_UNLOCKABLES,
+  type StoredArcadeState,
+} from '../types/arcade';
+import {
+  isItemUnlocked,
+  loadArcadeState,
+  recordDailyProgress,
+  unlockArcadeItem,
+} from '../utils/arcadeProgress';
 import {
   loadBrawlProgress,
   recordBrawlMatchResult,
@@ -163,6 +172,8 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
   const [timeRemainingSec, setTimeRemainingSec] = useState<number | null>(null);
   const [matchResult, setMatchResult] = useState<BrawlMatchResult | null>(null);
   const [lastXpAwarded, setLastXpAwarded] = useState<number>(0);
+  const [arcadeState, setArcadeState] = useState<StoredArcadeState>(() => loadArcadeState());
+  const [paletteNotice, setPaletteNotice] = useState<string>('');
 
   const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -1269,30 +1280,64 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
 
                 {/* Unlockable Pixel Palettes */}
                 <div className="pt-3 border-t border-stone-200/70 dark:border-stone-800 space-y-2">
-                  <div className="text-[11px] font-semibold text-stone-700 dark:text-stone-300">
-                    Pixel Color Palette
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-stone-700 dark:text-stone-300">
+                    <span>Pixel Color Palette</span>
+                    <span className="font-mono text-[11px] text-amber-600 dark:text-amber-400 tabular-nums">
+                      {arcadeState.xp.toLocaleString()} XP
+                    </span>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     {currentPalettes.map((pal) => {
-                      const unlocked = isPaletteUnlocked(selectedFighter, pal, progress);
+                      const xpTarget = `${selectedFighter}:${pal.id}`;
+                      const shopItem = ARCADE_UNLOCKABLES.find(
+                        (u) => u.category === 'brawl-palette' && u.targetId === xpTarget
+                      );
+                      const unlockedByXp = shopItem
+                        ? isItemUnlocked(arcadeState, 'brawl-palette', xpTarget)
+                        : false;
+                      const unlocked =
+                        isPaletteUnlocked(selectedFighter, pal, progress) || unlockedByXp;
                       const isSel = activePaletteId === pal.id;
+                      const canTryXpUnlock = !unlocked && Boolean(shopItem);
                       return (
                         <button
                           key={pal.id}
                           type="button"
-                          disabled={!unlocked}
-                          onClick={() =>
-                            setSelectedPalettes((prev) => ({
-                              ...prev,
-                              [selectedFighter]: pal.id,
-                            }))
-                          }
+                          disabled={!unlocked && !canTryXpUnlock}
+                          onClick={() => {
+                            if (unlocked) {
+                              setSelectedPalettes((prev) => ({
+                                ...prev,
+                                [selectedFighter]: pal.id,
+                              }));
+                              setPaletteNotice('');
+                              return;
+                            }
+                            if (shopItem) {
+                              const res = unlockArcadeItem(shopItem.id);
+                              setArcadeState(res.state);
+                              if (res.ok) {
+                                setSelectedPalettes((prev) => ({
+                                  ...prev,
+                                  [selectedFighter]: pal.id,
+                                }));
+                                setPaletteNotice(`Unlocked & equipped ${pal.name}!`);
+                                onStatsChange?.();
+                              } else {
+                                setPaletteNotice(
+                                  `Need ${shopItem.costXp.toLocaleString()} XP (or ${pal.unlockLabel}) to unlock ${pal.name}.`
+                                );
+                              }
+                            }
+                          }}
                           className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-[11px] transition-colors ${
                             isSel
                               ? 'border-emerald-600 dark:border-emerald-400 bg-white dark:bg-stone-800'
                               : unlocked
                                 ? 'border-stone-200 dark:border-stone-700 bg-white/70 dark:bg-stone-900/70 hover:border-stone-300'
-                                : 'border-stone-200/60 dark:border-stone-800/60 bg-stone-100/60 dark:bg-stone-950/60 opacity-65 cursor-not-allowed'
+                                : canTryXpUnlock
+                                  ? 'border-amber-500/45 bg-amber-50/40 dark:bg-amber-950/20 hover:border-amber-400'
+                                  : 'border-stone-200/60 dark:border-stone-800/60 bg-stone-100/60 dark:bg-stone-950/60 opacity-65 cursor-not-allowed'
                           }`}
                         >
                           <span
@@ -1306,13 +1351,24 @@ export const BrawlGameWorkspace: React.FC<BrawlGameWorkspaceProps> = ({
                               {pal.name}
                             </div>
                             <div className="font-mono text-[10px] text-stone-500 dark:text-stone-400 truncate">
-                              {unlocked ? (isSel ? 'Equipped' : 'Unlocked') : pal.unlockLabel}
+                              {unlocked
+                                ? isSel
+                                  ? 'Equipped'
+                                  : 'Unlocked'
+                                : shopItem
+                                  ? `${shopItem.costXp} XP · ${pal.unlockLabel}`
+                                  : pal.unlockLabel}
                             </div>
                           </div>
                         </button>
                       );
                     })}
                   </div>
+                  {paletteNotice && (
+                    <div className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                      {paletteNotice}
+                    </div>
+                  )}
                 </div>
 
                 {/* Specials + Ultimate Kit */}

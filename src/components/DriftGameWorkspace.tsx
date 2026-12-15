@@ -12,6 +12,7 @@ import {
   Gamepad2,
   Gauge,
   Globe,
+  Lock,
   Maximize2,
   Minimize2,
   Moon,
@@ -63,7 +64,16 @@ import {
   type OnlineDriftRoom,
   type StoredDriftProgress,
 } from '../types/drift';
-import { recordDailyProgress } from '../utils/arcadeProgress';
+import {
+  ARCADE_UNLOCKABLES,
+  type StoredArcadeState,
+} from '../types/arcade';
+import {
+  isItemUnlocked,
+  loadArcadeState,
+  recordDailyProgress,
+  unlockArcadeItem,
+} from '../utils/arcadeProgress';
 import { driftAudio } from '../utils/driftAudio';
 import {
   DEFAULT_DRIFT_TOUCH_CONFIG,
@@ -248,6 +258,8 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const [runNonce, setRunNonce] = useState<number>(0);
   const [hud, setHud] = useState<DriftHudSnapshot>(INITIAL_HUD);
   const [summary, setSummary] = useState<DriftRunSummary | null>(null);
+  const [arcadeState, setArcadeState] = useState<StoredArcadeState>(() => loadArcadeState());
+  const [liveryNotice, setLiveryNotice] = useState<string>('');
   const [touchMode, setTouchMode] = useState<boolean>(() =>
     typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
   );
@@ -1915,33 +1927,75 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
               {/* Car Livery Swatches + AI Pace + Camera */}
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div className="flex-1 space-y-1.5">
-                  <div className="text-xs font-semibold text-stone-300">Team Livery</div>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-stone-300">Team Livery</div>
+                    <div className="font-mono text-[11px] font-semibold text-amber-300 tabular-nums">
+                      {arcadeState.xp.toLocaleString()} XP available
+                    </div>
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {DRIFT_LIVERIES.map((liv) => {
                       const active = liv.id === liveryId;
+                      const unlocked = isItemUnlocked(arcadeState, 'drift-livery', liv.id);
+                      const shopItem = ARCADE_UNLOCKABLES.find(
+                        (u) => u.category === 'drift-livery' && u.targetId === liv.id
+                      );
                       return (
                         <button
                           key={liv.id}
                           type="button"
                           onClick={() => {
-                            setLiveryId(liv.id);
-                            setProgress(saveDriftSelection({ selectedLiveryId: liv.id }));
+                            if (unlocked) {
+                              setLiveryId(liv.id);
+                              setProgress(saveDriftSelection({ selectedLiveryId: liv.id }));
+                              setLiveryNotice('');
+                              return;
+                            }
+                            if (shopItem) {
+                              const res = unlockArcadeItem(shopItem.id);
+                              setArcadeState(res.state);
+                              if (res.ok) {
+                                setLiveryId(liv.id);
+                                setProgress(saveDriftSelection({ selectedLiveryId: liv.id }));
+                                setLiveryNotice(`Unlocked & equipped ${liv.name}!`);
+                                onStatsChange?.();
+                              } else {
+                                setLiveryNotice(
+                                  `Need ${shopItem.costXp.toLocaleString()} XP to unlock ${liv.name} (you have ${res.state.xp.toLocaleString()} XP).`
+                                );
+                              }
+                            }
                           }}
-                          className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                          className={`flex items-center justify-between gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
                             active
                               ? 'border-emerald-500 bg-emerald-950/40 text-white'
-                              : 'border-stone-700 bg-stone-800/60 text-stone-300 hover:bg-stone-800'
+                              : unlocked
+                              ? 'border-stone-700 bg-stone-800/60 text-stone-300 hover:bg-stone-800'
+                              : 'border-amber-500/35 bg-stone-800/45 text-stone-300 hover:border-amber-400/70'
                           }`}
                         >
-                          <span
-                            className="h-3.5 w-3.5 rounded-full border border-white/25 shrink-0"
-                            style={{ backgroundColor: liv.bodyHex }}
-                          />
-                          <span className="truncate">{liv.name}</span>
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="h-3.5 w-3.5 rounded-full border border-white/25 shrink-0"
+                              style={{ backgroundColor: liv.bodyHex }}
+                            />
+                            <span className="truncate">{liv.name}</span>
+                          </div>
+                          {!unlocked && shopItem && (
+                            <span className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-amber-300 shrink-0 tabular-nums">
+                              <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                              {shopItem.costXp}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
                   </div>
+                  {liveryNotice && (
+                    <div className="text-[11px] font-medium text-amber-300">
+                      {liveryNotice}
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5 shrink-0">

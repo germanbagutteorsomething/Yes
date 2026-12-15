@@ -205,9 +205,68 @@ export interface RefereeMatchSummary {
   incidentLog: MatchIncidentLogEntry[];
 }
 
+export type RefereeKitId =
+  | 'fifa-yellow'
+  | 'obsidian-pro'
+  | 'sky-official'
+  | 'crimson-elite'
+  | 'emerald-gold';
+
+export interface RefereeKitSpec {
+  id: RefereeKitId;
+  name: string;
+  subtitle: string;
+  jerseyHex: string;
+  jerseyNum: number;
+  unlockCostXp?: number;
+}
+
+export const REFEREE_KITS: RefereeKitSpec[] = [
+  {
+    id: 'fifa-yellow',
+    name: 'Premier Yellow',
+    subtitle: 'Classic high-vis match official jersey',
+    jerseyHex: '#FACC15',
+    jerseyNum: 0xfacc15,
+  },
+  {
+    id: 'obsidian-pro',
+    name: 'Obsidian Pro',
+    subtitle: 'Stealth slate tournament kit',
+    jerseyHex: '#27272A',
+    jerseyNum: 0x27272a,
+    unlockCostXp: 110,
+  },
+  {
+    id: 'sky-official',
+    name: 'Continental Cyan',
+    subtitle: 'European night floodlight blue kit',
+    jerseyHex: '#0EA5E9',
+    jerseyNum: 0x0ea5e9,
+    unlockCostXp: 170,
+  },
+  {
+    id: 'crimson-elite',
+    name: 'Champions Crimson',
+    subtitle: 'High-stakes derby scarlet jersey',
+    jerseyHex: '#DC2626',
+    jerseyNum: 0xdc2626,
+    unlockCostXp: 230,
+  },
+  {
+    id: 'emerald-gold',
+    name: 'World Final Emerald',
+    subtitle: 'Prestige emerald official kit',
+    jerseyHex: '#059669',
+    jerseyNum: 0x059669,
+    unlockCostXp: 310,
+  },
+];
+
 export interface StoredRefereeProgress {
   selectedMode: RefereeMode;
   selectedDifficulty: RefereeDifficulty;
+  selectedKitId?: RefereeKitId;
   matchesOfficiated: number;
   perfectGradeMatches: number;
   totalDecisions: number;

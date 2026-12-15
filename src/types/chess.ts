@@ -79,7 +79,15 @@ export interface LiveCoachComment {
 }
 export type PlayerColor = 'w' | 'b';
 export type SideChoice = 'w' | 'b' | 'random';
-export type BoardTheme = 'tournament' | 'walnut' | 'slate' | 'midnight' | 'royal';
+export type BoardTheme =
+  | 'tournament'
+  | 'walnut'
+  | 'slate'
+  | 'midnight'
+  | 'royal'
+  | 'coral'
+  | 'amethyst'
+  | 'obsidian';
 export type PieceSet = 'classic' | 'neo' | 'pixel';
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';
 export type StockfishLevelNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;

@@ -12,7 +12,15 @@ export type DriftTrackId =
   | 'amalfi-coast'
   | 'monza-temple';
 
-export type DriftLiveryId = 'emerald-gt' | 'solar-flare' | 'cobalt-carbon' | 'crimson-spec';
+export type DriftLiveryId =
+  | 'emerald-gt'
+  | 'solar-flare'
+  | 'cobalt-carbon'
+  | 'crimson-spec'
+  | 'amethyst-gt'
+  | 'arctic-white'
+  | 'obsidian-gold'
+  | 'neon-hyper';
 
 export type DriftAiDifficulty = 'club' | 'pro' | 'legend';
 
@@ -181,6 +189,7 @@ export interface DriftLiverySpec {
   bodyHex: string;
   accentHex: string;
   trimHex: string;
+  unlockCostXp?: number;
 }
 
 export const DRIFT_LIVERIES: DriftLiverySpec[] = [
@@ -211,6 +220,38 @@ export const DRIFT_LIVERIES: DriftLiverySpec[] = [
     bodyHex: '#DC2626',
     accentHex: '#FCA5A5',
     trimHex: '#18181B',
+  },
+  {
+    id: 'amethyst-gt',
+    name: 'Midnight Amethyst',
+    bodyHex: '#6D28D9',
+    accentHex: '#C4B5FD',
+    trimHex: '#0F172A',
+    unlockCostXp: 130,
+  },
+  {
+    id: 'arctic-white',
+    name: 'Alpine Pearl RS',
+    bodyHex: '#F1F5F9',
+    accentHex: '#0EA5E9',
+    trimHex: '#1E293B',
+    unlockCostXp: 190,
+  },
+  {
+    id: 'obsidian-gold',
+    name: 'Championship Gold',
+    bodyHex: '#18181B',
+    accentHex: '#FACC15',
+    trimHex: '#78350F',
+    unlockCostXp: 270,
+  },
+  {
+    id: 'neon-hyper',
+    name: 'Hyper Magenta',
+    bodyHex: '#BE185D',
+    accentHex: '#22D3EE',
+    trimHex: '#09090B',
+    unlockCostXp: 350,
   },
 ];
 

@@ -72,10 +72,19 @@ import type {
   SketchVisibility,
   SketchWordPack,
 } from '../types/sketch';
-import { recordDailyProgress } from '../utils/arcadeProgress';
+import {
+  ARCADE_UNLOCKABLES,
+  type StoredArcadeState,
+} from '../types/arcade';
+import {
+  isItemUnlocked,
+  loadArcadeState,
+  recordDailyProgress,
+  unlockArcadeItem,
+} from '../utils/arcadeProgress';
 import { playSketchSound } from '../utils/sketchAudio';
 import { loadSketchProgress, recordSketchProgress } from '../utils/storage';
-import { SketchCanvasBoard } from './SketchCanvasBoard';
+import { SketchCanvasBoard, SKETCH_PRO_PACKS } from './SketchCanvasBoard';
 import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
 
 interface SketchGameWorkspaceProps {
@@ -163,6 +172,46 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   const [soloClearSeq, setSoloClearSeq] = useState<number>(0);
   const [soloTimed, setSoloTimed] = useState<boolean>(false);
   const [soloSecondsLeft, setSoloSecondsLeft] = useState<number>(60);
+  const [arcadeState, setArcadeState] = useState<StoredArcadeState>(() => loadArcadeState());
+  const [inkPackNotice, setInkPackNotice] = useState<string>('');
+
+  const { extraSketchColors, lockedSketchPacks } = useMemo(() => {
+    const sketchShopItems = ARCADE_UNLOCKABLES.filter((u) => u.category === 'sketch-palette');
+    const extra: string[] = [];
+    const locked: { unlockId: string; label: string; costXp: number; previewColors: string[] }[] = [];
+    for (const item of sketchShopItems) {
+      const pack = SKETCH_PRO_PACKS[item.targetId];
+      if (!pack) continue;
+      if (isItemUnlocked(arcadeState, 'sketch-palette', item.targetId)) {
+        extra.push(...pack.colors);
+      } else {
+        locked.push({
+          unlockId: item.id,
+          label: pack.label,
+          costXp: item.costXp,
+          previewColors: pack.colors.slice(0, 2),
+        });
+      }
+    }
+    return { extraSketchColors: extra, lockedSketchPacks: locked };
+  }, [arcadeState]);
+
+  const handleUnlockSketchPack = useCallback(
+    (unlockId: string) => {
+      const item = ARCADE_UNLOCKABLES.find((u) => u.id === unlockId);
+      const res = unlockArcadeItem(unlockId);
+      setArcadeState(res.state);
+      if (res.ok && item) {
+        setInkPackNotice(`Unlocked ${item.name}!`);
+        onStatsChange?.();
+      } else if (item) {
+        setInkPackNotice(
+          `Need ${item.costXp.toLocaleString()} XP for ${item.name} (you have ${res.state.xp.toLocaleString()} XP).`
+        );
+      }
+    },
+    [onStatsChange]
+  );
 
   const bannedActive = isBanActive(activeBan);
   const effectiveMultiplayerBlocked = bannedActive || multiplayerFrozen;
@@ -1132,7 +1181,15 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                 onStatsChange?.();
               }}
               canUndo={soloStrokes.some((s) => s.data.startsWith(`@${soloClearSeq}|`))}
+              extraColors={extraSketchColors}
+              lockedPacks={lockedSketchPacks}
+              onUnlockPack={handleUnlockSketchPack}
             />
+            {inkPackNotice && (
+              <div className="text-xs font-medium text-amber-600 dark:text-amber-300">
+                {inkPackNotice}
+              </div>
+            )}
           </div>
 
           <aside className="lg:col-span-3 rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-[#161614] p-4 space-y-4">
@@ -1646,6 +1703,9 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                   onStatsChange?.();
                 }}
                 canUndo={Boolean(myUndoableStroke)}
+                extraColors={extraSketchColors}
+                lockedPacks={lockedSketchPacks}
+                onUnlockPack={handleUnlockSketchPack}
                 statusBanner={
                   room.phase === 'drawing' && !isDrawer
                     ? hasGuessedThisTurn

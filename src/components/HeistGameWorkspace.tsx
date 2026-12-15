@@ -46,7 +46,15 @@ import {
   type HeistWeaponId,
   type StoredHeistProgress,
 } from '../types/heist';
-import { recordDailyProgress } from '../utils/arcadeProgress';
+import {
+  ARCADE_UNLOCKABLES,
+  type StoredArcadeState,
+} from '../types/arcade';
+import {
+  loadArcadeState,
+  recordDailyProgress,
+  unlockArcadeItem,
+} from '../utils/arcadeProgress';
 import {
   loadHeistProgress,
   purchaseHeistUpgrade,
@@ -170,6 +178,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
   const [touchAimActive, setTouchAimActive] = useState(false);
   const [garageOpen, setGarageOpen] = useState<boolean>(false);
   const [garageNotice, setGarageNotice] = useState<string | null>(null);
+  const [arcadeState, setArcadeState] = useState<StoredArcadeState>(() => loadArcadeState());
   const [visibleCallout, setVisibleCallout] = useState<string>('');
   const calloutTimerRef = useRef<number | null>(null);
   const [damageFlash, setDamageFlash] = useState(false);
@@ -1873,7 +1882,7 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
         {/* Garage & Upgrades Shop Modal */}
         {garageOpen && phase !== 'playing' && (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-stone-950/90 p-4">
-            <div className="w-full max-w-lg rounded-xl border border-stone-700 bg-stone-900 p-5 text-white shadow-2xl space-y-4">
+            <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto rounded-xl border border-stone-700 bg-stone-900 p-5 text-white shadow-2xl space-y-4">
               <div className="flex items-center justify-between border-b border-stone-800 pb-3">
                 <div className="flex items-center gap-2">
                   <Wrench className="w-4 h-4 text-amber-400" />
@@ -1996,6 +2005,55 @@ export const HeistGameWorkspace: React.FC<HeistGameWorkspaceProps> = ({
                             <span className="text-stone-300">SELECT</span>
                           ) : (
                             <span className="text-amber-400">${cost.toLocaleString()}</span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-stone-800 pt-3">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                  <span>Black Market XP Drops</span>
+                  <span className="font-mono text-amber-300 tabular-nums">
+                    {arcadeState.xp.toLocaleString()} XP
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {ARCADE_UNLOCKABLES.filter((u) => u.category === 'heist-pack').map((pack) => {
+                    const claimed = arcadeState.unlockedIds.includes(pack.id);
+                    const canAfford = arcadeState.xp >= pack.costXp;
+                    return (
+                      <button
+                        key={pack.id}
+                        type="button"
+                        disabled={claimed}
+                        onClick={() => {
+                          const res = unlockArcadeItem(pack.id);
+                          setArcadeState(res.state);
+                          if (res.ok) {
+                            setProgress(loadHeistProgress());
+                            setGarageNotice(`Claimed ${pack.name}!`);
+                            onStatsChange?.();
+                          } else {
+                            setGarageNotice(res.error ?? 'Not enough Arcade XP.');
+                          }
+                        }}
+                        className={`rounded-lg border p-2.5 text-left transition-colors ${
+                          claimed
+                            ? 'border-emerald-700/60 bg-emerald-950/25 opacity-80'
+                            : canAfford
+                              ? 'border-amber-500/45 bg-stone-950 hover:border-amber-400'
+                              : 'border-stone-800 bg-stone-950/70 hover:border-stone-700'
+                        }`}
+                      >
+                        <div className="text-xs font-bold text-white truncate">{pack.name}</div>
+                        <div className="mt-1 font-mono text-[11px] font-bold">
+                          {claimed ? (
+                            <span className="text-emerald-400">CLAIMED</span>
+                          ) : (
+                            <span className="text-amber-300">{pack.costXp} XP</span>
                           )}
                         </div>
                       </button>

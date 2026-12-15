@@ -151,7 +151,8 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = stadiumTheme === 'night-floodlights' ? 1.08 : 1.0;
+    const isNightLike = stadiumTheme === 'night-floodlights' || stadiumTheme === 'aurora-night';
+    renderer.toneMappingExposure = isNightLike ? 1.08 : 1.0;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -174,7 +175,9 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
     pmrem.dispose();
 
     const fogHex =
-      stadiumTheme === 'night-floodlights'
+      stadiumTheme === 'aurora-night'
+        ? 0x042f2e
+        : stadiumTheme === 'night-floodlights'
         ? 0x0b1526
         : stadiumTheme === 'golden-hour'
         ? 0x7c2d12
@@ -185,19 +188,25 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
 
     // Lighting
     const hemi = new THREE.HemisphereLight(
-      stadiumTheme === 'night-floodlights'
+      stadiumTheme === 'aurora-night'
+        ? 0x5eead4
+        : stadiumTheme === 'night-floodlights'
         ? 0x93c5fd
         : stadiumTheme === 'golden-hour'
         ? 0xfdba74
         : 0xe0f2fe,
       0x14331f,
-      stadiumTheme === 'night-floodlights' ? 0.82 : 0.9
+      isNightLike ? 0.85 : 0.9
     );
     scene.add(hemi);
 
     const sunLight = new THREE.DirectionalLight(
-      stadiumTheme === 'golden-hour' ? 0xffedd5 : 0xffffff,
-      stadiumTheme === 'night-floodlights' ? 1.95 : 2.15
+      stadiumTheme === 'aurora-night'
+        ? 0xccfbf1
+        : stadiumTheme === 'golden-hour'
+        ? 0xffedd5
+        : 0xffffff,
+      isNightLike ? 1.98 : 2.15
     );
     sunLight.position.set(
       stadiumTheme === 'golden-hour' ? 28 : 18,

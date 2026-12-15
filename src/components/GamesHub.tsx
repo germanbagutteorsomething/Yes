@@ -37,6 +37,7 @@ import { SKI_MAPS } from '../data/skiMaps';
 import type { AdminControlledGameId, AdminFeaturedGame } from '../types/admin';
 import {
   ARCADE_UNLOCKABLES,
+  type ArcadeGameId,
   type DailyChallengeMetric,
   type StoredArcadeState,
 } from '../types/arcade';
@@ -157,6 +158,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     sketch: false,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
+  const [lockerFilter, setLockerFilter] = useState<'all' | ArcadeGameId>('all');
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
   const [promoInput, setPromoInput] = useState('');
   const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
@@ -1616,10 +1618,64 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             </div>
           )}
 
-          <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70">
-            {ARCADE_UNLOCKABLES.map((item) => {
+          {/* Category / Game Filter Bar */}
+          <div className="px-6 py-3 border-b border-stone-200/70 dark:border-stone-800/70 bg-stone-50/50 dark:bg-stone-900/30 flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all', label: 'All' },
+                { id: 'chess', label: 'Chess' },
+                { id: 'pool', label: 'Pool 2.0' },
+                { id: 'ski', label: 'Cork7 Ski' },
+                { id: 'drift', label: 'Apex Drift' },
+                { id: 'striker', label: 'Striker 3D' },
+                { id: 'referee', label: 'Referee Sim' },
+                { id: 'brawl', label: 'Brawl' },
+                { id: 'sketch', label: 'SketchRush' },
+                { id: 'heist', label: 'Metro Heist' },
+              ] as const
+            ).map((tab) => {
+              const itemsForTab =
+                tab.id === 'all'
+                  ? ARCADE_UNLOCKABLES
+                  : ARCADE_UNLOCKABLES.filter((u) => u.game === tab.id);
+              const unlockedCount = itemsForTab.filter((u) =>
+                arcade.unlockedIds.includes(u.id)
+              ).length;
+              const active = lockerFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setLockerFilter(tab.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? 'border-emerald-600 bg-emerald-700 text-white dark:bg-emerald-600 dark:border-emerald-500'
+                      : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      active ? 'text-emerald-100' : 'text-stone-400 dark:text-stone-500'
+                    }`}
+                  >
+                    {unlockedCount}/{itemsForTab.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="max-h-[460px] overflow-y-auto divide-y divide-stone-200/70 dark:divide-stone-800/70">
+            {(lockerFilter === 'all'
+              ? ARCADE_UNLOCKABLES
+              : ARCADE_UNLOCKABLES.filter((item) => item.game === lockerFilter)
+            ).map((item) => {
               const unlocked = arcade.unlockedIds.includes(item.id);
               const canAfford = arcade.xp >= item.costXp;
+              const swatchBg = item.previewHex
+                ? `linear-gradient(135deg, ${item.previewHex[0]} 50%, ${item.previewHex[1]} 50%)`
+                : undefined;
               return (
                 <button
                   key={item.id}
@@ -1632,12 +1688,26 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                       : 'hover:bg-stone-50 dark:hover:bg-stone-900/50'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
-                      {item.name}
-                    </div>
-                    <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
-                      {item.subtitle}
+                  <div className="flex items-center gap-3 min-w-0">
+                    {swatchBg && (
+                      <span
+                        className="h-7 w-7 rounded-lg border border-stone-300/80 dark:border-stone-700 shrink-0 shadow-xs"
+                        style={{ background: swatchBg }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                          {item.name}
+                        </span>
+                        <span className="rounded border border-stone-200 dark:border-stone-700 bg-stone-100/80 dark:bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-stone-600 dark:text-stone-300 shrink-0">
+                          {getGameLabel(item.game)}
+                        </span>
+                      </div>
+                      <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                        {item.subtitle}
+                      </div>
                     </div>
                   </div>
                   <div className="shrink-0 font-mono text-xs font-semibold tabular-nums">

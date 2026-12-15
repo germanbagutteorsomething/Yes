@@ -2,13 +2,20 @@ export type StrikerMode = 'duel' | 'freekick' | 'blitz' | 'pass-and-play';
 
 export type StrikerDifficulty = 'amateur' | 'club' | 'pro' | 'world-class';
 
-export type StrikerStadiumTheme = 'night-floodlights' | 'golden-hour' | 'daylight-cup';
+export type StrikerStadiumTheme =
+  | 'night-floodlights'
+  | 'golden-hour'
+  | 'daylight-cup'
+  | 'aurora-night';
 
 export type StrikerBallId =
   | 'classic-telstar'
   | 'hyper-emerald'
   | 'solar-pro'
-  | 'obsidian-gold';
+  | 'obsidian-gold'
+  | 'imperial-ruby'
+  | 'arctic-glacier'
+  | 'neon-prism';
 
 export type StrikerCameraMode = 'striker' | 'broadcast' | 'keeper';
 
@@ -40,6 +47,7 @@ export interface StrikerBallSpec {
   panelHex: string;
   accentHex: string;
   seamHex: string;
+  unlockCostXp?: number;
 }
 
 export const STRIKER_BALLS: StrikerBallSpec[] = [
@@ -79,12 +87,43 @@ export const STRIKER_BALLS: StrikerBallSpec[] = [
     accentHex: '#fde047',
     seamHex: '#f59e0b',
   },
+  {
+    id: 'imperial-ruby',
+    name: 'Imperial Ruby',
+    subtitle: 'Crimson velvet & champagne gold trim',
+    primaryHex: '#fff1f2',
+    panelHex: '#9f1239',
+    accentHex: '#fbbf24',
+    seamHex: '#4c0519',
+    unlockCostXp: 140,
+  },
+  {
+    id: 'arctic-glacier',
+    name: 'Arctic Glacier',
+    subtitle: 'Frosted pearl & ice-blue tracer seams',
+    primaryHex: '#f0f9ff',
+    panelHex: '#0369a1',
+    accentHex: '#38bdf8',
+    seamHex: '#0c4a6e',
+    unlockCostXp: 210,
+  },
+  {
+    id: 'neon-prism',
+    name: 'Cyber Prism Pro',
+    subtitle: 'Stealth carbon & electric cyan-rose rings',
+    primaryHex: '#0f172a',
+    panelHex: '#22d3ee',
+    accentHex: '#f472b6',
+    seamHex: '#38bdf8',
+    unlockCostXp: 300,
+  },
 ];
 
 export const STRIKER_STADIUM_THEMES: {
   id: StrikerStadiumTheme;
   label: string;
   subtitle: string;
+  unlockCostXp?: number;
 }[] = [
   {
     id: 'night-floodlights',
@@ -100,6 +139,12 @@ export const STRIKER_STADIUM_THEMES: {
     id: 'daylight-cup',
     label: 'Daylight Cup',
     subtitle: 'Clear afternoon sky & high contrast',
+  },
+  {
+    id: 'aurora-night',
+    label: 'Aurora Derby Lights',
+    subtitle: 'Polar emerald-teal sky & ice floodlights',
+    unlockCostXp: 220,
   },
 ];
 

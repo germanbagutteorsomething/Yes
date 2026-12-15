@@ -123,6 +123,33 @@ const THEME_PALETTES: Record<
     lastDark: '#B48A2C',
     selected: '#FCD34D',
   },
+  coral: {
+    light: '#F4ECE4',
+    dark: '#B95742',
+    lightCoord: '#943B29',
+    darkCoord: '#F4ECE4',
+    lastLight: '#FCD34D',
+    lastDark: '#D97706',
+    selected: '#FBBF24',
+  },
+  amethyst: {
+    light: '#EFEBF8',
+    dark: '#6D4C9E',
+    lightCoord: '#523480',
+    darkCoord: '#EFEBF8',
+    lastLight: '#DDD6FE',
+    lastDark: '#7C3AED',
+    selected: '#C4B5FD',
+  },
+  obsidian: {
+    light: '#D6D3CD',
+    dark: '#27272A',
+    lightCoord: '#27272A',
+    darkCoord: '#D6D3CD',
+    lastLight: '#FDE047',
+    lastDark: '#B45309',
+    selected: '#FACC15',
+  },
 };
 
 const ANNOTATION_COLORS: Record<

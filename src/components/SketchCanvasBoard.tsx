@@ -3,6 +3,7 @@ import {
   Circle,
   Download,
   Eraser,
+  Lock,
   Minus,
   PaintBucket,
   PenTool,
@@ -36,6 +37,17 @@ export const SKETCH_PALETTE = [
   '#F9A8D4',
 ];
 
+export const SKETCH_PRO_PACKS: Record<string, { label: string; colors: string[] }> = {
+  'neon-glow': {
+    label: 'Neon & Pastel',
+    colors: ['#22D3EE', '#A3E635', '#F472B6', '#C084FC', '#FB7185', '#FBBF24'],
+  },
+  'metallic-earth': {
+    label: 'Gold & Earth',
+    colors: ['#D4AF37', '#B45309', '#065F46', '#1E3A8A', '#881337', '#3F3F46'],
+  },
+};
+
 const BRUSH_SIZES = [
   { size: 4, label: 'Fine' },
   { size: 9, label: 'Medium' },
@@ -57,6 +69,13 @@ export interface LocalDraftStroke {
   clearSeq: number;
 }
 
+export interface SketchLockedPackBadge {
+  unlockId: string;
+  label: string;
+  costXp: number;
+  previewColors: string[];
+}
+
 interface SketchCanvasBoardProps {
   canDraw: boolean;
   strokes: SketchStroke[];
@@ -70,6 +89,9 @@ interface SketchCanvasBoardProps {
   busy?: boolean;
   statusBanner?: string | null;
   compactSpectator?: boolean;
+  extraColors?: string[];
+  lockedPacks?: SketchLockedPackBadge[];
+  onUnlockPack?: (unlockId: string) => void;
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -333,6 +355,9 @@ export const SketchCanvasBoard: React.FC<SketchCanvasBoardProps> = ({
   busy = false,
   statusBanner = null,
   compactSpectator = false,
+  extraColors = [],
+  lockedPacks = [],
+  onUnlockPack,
 }) => {
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -654,7 +679,7 @@ export const SketchCanvasBoard: React.FC<SketchCanvasBoardProps> = ({
 
         {/* Ink Palette */}
         <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-stone-200/70 dark:border-stone-800/70">
-          {SKETCH_PALETTE.map((hex) => {
+          {[...SKETCH_PALETTE, ...extraColors].map((hex) => {
             const active = color.toUpperCase() === hex.toUpperCase() && tool !== 'eraser';
             return (
               <button
@@ -675,6 +700,21 @@ export const SketchCanvasBoard: React.FC<SketchCanvasBoardProps> = ({
               />
             );
           })}
+          {lockedPacks.length > 0 &&
+            onUnlockPack &&
+            lockedPacks.map((pack) => (
+              <button
+                key={pack.unlockId}
+                type="button"
+                onClick={() => onUnlockPack(pack.unlockId)}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 transition-colors"
+                title={`Unlock ${pack.label} (+6 colors) for ${pack.costXp} XP`}
+              >
+                <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                <span>{pack.label}</span>
+                <span className="font-mono">{pack.costXp} XP</span>
+              </button>
+            ))}
         </div>
       </div>
       )}

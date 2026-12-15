@@ -1,11 +1,13 @@
 import type {
   ArcadeGameId,
+  ArcadeUnlockCategory,
   DailyChallengeDefinition,
   DailyChallengeMetric,
   DailyProgressCounters,
   StoredArcadeState,
 } from '../types/arcade';
 import { ARCADE_UNLOCKABLES, POOL_CUE_STYLES } from '../types/arcade';
+import { grantHeistXpReward } from './storage';
 
 const ARCADE_KEY = 'squareeight_arcade_v1';
 
@@ -517,7 +519,7 @@ export function selectPoolCue(cueId: string): StoredArcadeState {
 
 export function isItemUnlocked(
   state: StoredArcadeState,
-  category: 'ski-gear' | 'pool-cue' | 'chess-board',
+  category: ArcadeUnlockCategory,
   targetId: string
 ): boolean {
   const item = ARCADE_UNLOCKABLES.find(
@@ -538,6 +540,9 @@ export function unlockArcadeItem(unlockId: string): {
   if (cur.unlockedIds.includes(item.id)) return { ok: true, state: cur };
   if (cur.xp < item.costXp) {
     return { ok: false, state: cur, error: `Need ${item.costXp - cur.xp} more XP.` };
+  }
+  if (item.category === 'heist-pack') {
+    grantHeistXpReward(item.targetId);
   }
   const next = saveArcadeState({
     ...cur,

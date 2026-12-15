@@ -52,6 +52,9 @@ const VISION_BOARD_COLORS: Record<BoardTheme, { light: string; dark: string }> =
   slate: { light: '#E6E9EE', dark: '#6B7D92' },
   midnight: { light: '#CBD5E1', dark: '#334155' },
   royal: { light: '#F3EFE0', dark: '#1D5C4B' },
+  coral: { light: '#F4ECE4', dark: '#B95742' },
+  amethyst: { light: '#EFEBF8', dark: '#6D4C9E' },
+  obsidian: { light: '#D6D3CD', dark: '#27272A' },
 };
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;

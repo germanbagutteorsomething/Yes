@@ -135,6 +135,10 @@ const AI_DRIVER_PROFILES: Record<DriftLiveryId, AiDriverProfile> = {
   'solar-flare': { name: 'L. Vance', aggression: 0.94, apexSkill: 0.88, defense: 0.74 },
   'cobalt-carbon': { name: 'K. Sato', aggression: 0.72, apexSkill: 0.98, defense: 0.84 },
   'crimson-spec': { name: 'M. Rossi', aggression: 0.88, apexSkill: 0.86, defense: 0.68 },
+  'amethyst-gt': { name: 'N. Vega', aggression: 0.84, apexSkill: 0.94, defense: 0.82 },
+  'arctic-white': { name: 'A. Holm', aggression: 0.76, apexSkill: 0.95, defense: 0.92 },
+  'obsidian-gold': { name: 'V. Navarro', aggression: 0.91, apexSkill: 0.96, defense: 0.86 },
+  'neon-hyper': { name: 'J. Kurosawa', aggression: 0.95, apexSkill: 0.93, defense: 0.79 },
 };
 
 interface RivalState {

@@ -13,6 +13,7 @@ import {
   Flag,
   HeartPulse,
   HelpCircle,
+  Lock,
   Maximize2,
   Minimize2,
   MonitorPlay,
@@ -38,19 +39,30 @@ import {
 import { VarReplayModal } from '../referee/VarReplayModal';
 import {
   REFEREE_DIFFICULTIES,
+  REFEREE_KITS,
   REFEREE_MODE_SPECS,
   type CardSanction,
   type FoulDecision,
   type PitchIncident,
   type RefereeDifficulty,
   type RefereeHudSnapshot,
+  type RefereeKitId,
   type RefereeMatchSummary,
   type RefereeMode,
   type RefereePhase,
   type RefereeWeather,
   type StoredRefereeProgress,
 } from '../types/referee';
-import { recordDailyProgress } from '../utils/arcadeProgress';
+import {
+  ARCADE_UNLOCKABLES,
+  type StoredArcadeState,
+} from '../types/arcade';
+import {
+  isItemUnlocked,
+  loadArcadeState,
+  recordDailyProgress,
+  unlockArcadeItem,
+} from '../utils/arcadeProgress';
 import { refereeAudio } from '../utils/refereeAudio';
 import {
   loadRefereeProgress,
@@ -215,6 +227,11 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
   const [cameraMode, setCameraMode] = useState<RefereeCameraMode>('pov');
   const [povLookAssist, setPovLookAssist] = useState<boolean>(true);
   const [weather, setWeather] = useState<RefereeWeather>('auto');
+  const [kitId, setKitId] = useState<RefereeKitId>(
+    () => loadRefereeProgress().selectedKitId ?? 'fifa-yellow'
+  );
+  const [arcadeState, setArcadeState] = useState<StoredArcadeState>(() => loadArcadeState());
+  const [kitNotice, setKitNotice] = useState<string>('');
 
   const lastIncidentIdRef = useRef<string | null>(null);
   const { containerRef, isFullscreen, toggleFullscreen } = useFullscreen<HTMLDivElement>();
@@ -629,6 +646,79 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
                 </div>
               </div>
 
+              {/* Official Match Kit Selector */}
+              <div className="border-t border-stone-200/70 dark:border-stone-800 pt-4 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-stone-900 dark:text-stone-100">
+                    Official Match Kit
+                  </span>
+                  <span className="font-mono text-[11px] font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                    {arcadeState.xp.toLocaleString()} XP
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {REFEREE_KITS.map((kit) => {
+                    const active = kitId === kit.id;
+                    const unlocked = isItemUnlocked(arcadeState, 'referee-kit', kit.id);
+                    const shopItem = ARCADE_UNLOCKABLES.find(
+                      (u) => u.category === 'referee-kit' && u.targetId === kit.id
+                    );
+                    return (
+                      <button
+                        key={kit.id}
+                        type="button"
+                        onClick={() => {
+                          if (unlocked) {
+                            setKitId(kit.id);
+                            setProgress(saveRefereeSelection({ selectedKitId: kit.id }));
+                            setKitNotice('');
+                            return;
+                          }
+                          if (shopItem) {
+                            const res = unlockArcadeItem(shopItem.id);
+                            setArcadeState(res.state);
+                            if (res.ok) {
+                              setKitId(kit.id);
+                              setProgress(saveRefereeSelection({ selectedKitId: kit.id }));
+                              setKitNotice(`Unlocked & equipped ${kit.name}!`);
+                              onStatsChange?.();
+                            } else {
+                              setKitNotice(
+                                `Need ${shopItem.costXp.toLocaleString()} XP to unlock ${kit.name} (you have ${res.state.xp.toLocaleString()} XP).`
+                              );
+                            }
+                          }
+                        }}
+                        className={`flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+                          active
+                            ? 'border-emerald-600 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
+                            : 'border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/60 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className="h-3.5 w-3.5 rounded-full border border-stone-400/50 shrink-0"
+                            style={{ backgroundColor: kit.jerseyHex }}
+                          />
+                          <span className="truncate">{kit.name}</span>
+                        </div>
+                        {!unlocked && shopItem && (
+                          <span className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-300 shrink-0 tabular-nums">
+                            <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                            {shopItem.costXp}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {kitNotice && (
+                  <div className="text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                    {kitNotice}
+                  </div>
+                )}
+              </div>
+
               <div className="border-t border-stone-200/70 dark:border-stone-800 pt-4 space-y-2.5 text-xs text-stone-600 dark:text-stone-300">
                 <div className="font-bold text-stone-900 dark:text-stone-100">
                   Match Controls &amp; Field Duties
@@ -951,6 +1041,7 @@ export const RefereeGameWorkspace: React.FC<RefereeGameWorkspaceProps> = ({
               mode={mode}
               difficulty={difficulty}
               weather={weather}
+              kitId={kitId}
               cameraMode={cameraMode}
               povLookAssist={povLookAssist}
               selectedCard={selectedCard}

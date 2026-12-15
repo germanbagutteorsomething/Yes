@@ -296,6 +296,17 @@ export const SKI_GEAR_STYLES: SkiGearStyle[] = [
     unlockCostXp: 100,
   },
   {
+    id: 'inferno-carbon',
+    name: 'Inferno Carbon',
+    jacketColor: '#18181B',
+    pantsColor: '#09090B',
+    skiBaseColor: '#27272A',
+    skiAccentColor: '#F97316',
+    helmetColor: '#18181B',
+    visorColor: '#FB923C',
+    unlockCostXp: 140,
+  },
+  {
     id: 'neon-cyber',
     name: 'Hyper Prism',
     jacketColor: '#DB2777',
@@ -307,6 +318,17 @@ export const SKI_GEAR_STYLES: SkiGearStyle[] = [
     unlockCostXp: 180,
   },
   {
+    id: 'arctic-titanium',
+    name: 'Arctic Titanium',
+    jacketColor: '#E2E8F0',
+    pantsColor: '#1E293B',
+    skiBaseColor: '#F8FAFC',
+    skiAccentColor: '#0284C7',
+    helmetColor: '#CBD5E1',
+    visorColor: '#38BDF8',
+    unlockCostXp: 230,
+  },
+  {
     id: 'gold-olympian',
     name: 'Podium Gold Pro',
     jacketColor: '#CA8A04',
@@ -316,6 +338,17 @@ export const SKI_GEAR_STYLES: SkiGearStyle[] = [
     helmetColor: '#FEF08A',
     visorColor: '#F59E0B',
     unlockCostXp: 280,
+  },
+  {
+    id: 'void-ultraviolet',
+    name: 'Ultraviolet Pro',
+    jacketColor: '#5B21B6',
+    pantsColor: '#0F172A',
+    skiBaseColor: '#1E1B4B',
+    skiAccentColor: '#C084FC',
+    helmetColor: '#1E1B4B',
+    visorColor: '#E879F9',
+    unlockCostXp: 340,
   },
 ];
 

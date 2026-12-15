@@ -1472,6 +1472,10 @@ export default function App() {
     setArcadeState(loadArcadeState());
   }, []);
 
+  useEffect(() => {
+    setArcadeState(loadArcadeState());
+  }, [activeGame]);
+
   const effectiveDarkMode =
     globalArcadeConfig.forceTheme === 'dark'
       ? true

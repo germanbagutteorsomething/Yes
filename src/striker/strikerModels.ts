@@ -80,6 +80,12 @@ export function createSkyDomeTexture(theme: StrikerStadiumTheme): THREE.CanvasTe
     grad.addColorStop(0.42, '#0c172e');
     grad.addColorStop(0.68, '#172544');
     grad.addColorStop(1, '#1e293b');
+  } else if (theme === 'aurora-night') {
+    grad.addColorStop(0, '#020617');
+    grad.addColorStop(0.32, '#042f2e');
+    grad.addColorStop(0.56, '#0d9488');
+    grad.addColorStop(0.76, '#38bdf8');
+    grad.addColorStop(1, '#0f172a');
   } else if (theme === 'golden-hour') {
     grad.addColorStop(0, '#1e1b4b');
     grad.addColorStop(0.38, '#581c87');
@@ -947,8 +953,9 @@ export function buildStrikerStadiumWorld(
   // Outer stadium surround apron (so no void is ever visible)
   const surroundGeo = new THREE.PlaneGeometry(240, 240);
   surroundGeo.rotateX(-Math.PI / 2);
+  const isNightStadium = theme === 'night-floodlights' || theme === 'aurora-night';
   const surroundMat = new THREE.MeshStandardMaterial({
-    color: theme === 'night-floodlights' ? 0x0f2419 : 0x183924,
+    color: theme === 'aurora-night' ? 0x0a2521 : isNightStadium ? 0x0f2419 : 0x183924,
     roughness: 0.95,
   });
   const surround = new THREE.Mesh(surroundGeo, surroundMat);
@@ -981,9 +988,9 @@ export function buildStrikerStadiumWorld(
   const adMat = new THREE.MeshStandardMaterial({
     map: adTex,
     roughness: 0.35,
-    emissive: 0xffffff,
+    emissive: theme === 'aurora-night' ? 0x5eead4 : 0xffffff,
     emissiveMap: adTex,
-    emissiveIntensity: theme === 'night-floodlights' ? 0.55 : 0.18,
+    emissiveIntensity: isNightStadium ? 0.58 : 0.18,
   });
   disposables.push(adTex, adMat);
 
@@ -1023,11 +1030,11 @@ export function buildStrikerStadiumWorld(
 
   // Multi-Tiered Stadium Stands (North Behind Goal + West + East Stands)
   const standMat = new THREE.MeshStandardMaterial({
-    color: theme === 'night-floodlights' ? 0x1e293b : 0x334155,
+    color: theme === 'aurora-night' ? 0x132a2e : isNightStadium ? 0x1e293b : 0x334155,
     roughness: 0.85,
   });
   const roofMat = new THREE.MeshStandardMaterial({
-    color: theme === 'night-floodlights' ? 0x0f172a : 0x475569,
+    color: theme === 'aurora-night' ? 0x081c20 : isNightStadium ? 0x0f172a : 0x475569,
     roughness: 0.55,
     metalness: 0.35,
   });
@@ -1120,9 +1127,9 @@ export function buildStrikerStadiumWorld(
   const headGeo = new THREE.BoxGeometry(4.4, 2.2, 0.7);
   const towerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.5 });
   const lampMat = new THREE.MeshStandardMaterial({
-    color: 0xfefce8,
-    emissive: 0xfef08a,
-    emissiveIntensity: theme === 'night-floodlights' ? 1.8 : 0.45,
+    color: theme === 'aurora-night' ? 0xccfbf1 : 0xfefce8,
+    emissive: theme === 'aurora-night' ? 0x2dd4bf : 0xfef08a,
+    emissiveIntensity: isNightStadium ? 1.85 : 0.45,
     roughness: 0.2,
   });
   disposables.push(towerGeo, headGeo, towerMat, lampMat);

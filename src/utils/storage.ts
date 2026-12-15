@@ -44,6 +44,7 @@ import type {
 } from '../types/striker';
 import type {
   RefereeDifficulty,
+  RefereeKitId,
   RefereeMatchSummary,
   RefereeMode,
   StoredRefereeProgress,
@@ -457,6 +458,42 @@ export function unlockOrSelectHeistStarterCar(
   };
   safeWriteJson(HEIST_PROGRESS_KEY, next);
   return { ok: true, progress: next };
+}
+
+export function grantHeistXpReward(rewardId: string): StoredHeistProgress {
+  const cur = loadHeistProgress();
+  if (rewardId === 'cash-3000') {
+    const next: StoredHeistProgress = {
+      ...cur,
+      walletCash: cur.walletCash + 3000,
+    };
+    safeWriteJson(HEIST_PROGRESS_KEY, next);
+    return next;
+  }
+  if (rewardId === 'cash-7500') {
+    const next: StoredHeistProgress = {
+      ...cur,
+      walletCash: cur.walletCash + 7500,
+    };
+    safeWriteJson(HEIST_PROGRESS_KEY, next);
+    return next;
+  }
+  if (rewardId === 'armored-vip') {
+    const unlockedStarterCars = cur.unlockedStarterCars.includes('armored')
+      ? cur.unlockedStarterCars
+      : [...cur.unlockedStarterCars, 'armored' as HeistVehicleId];
+    const next: StoredHeistProgress = {
+      ...cur,
+      unlockedStarterCars,
+      upgrades: {
+        ...cur.upgrades,
+        starterCar: 'armored',
+      },
+    };
+    safeWriteJson(HEIST_PROGRESS_KEY, next);
+    return next;
+  }
+  return cur;
 }
 
 const CHESS_ELO_KEY = 'squareeight_chess_elo_v1';
@@ -929,6 +966,13 @@ export function loadRefereeProgress(): StoredRefereeProgress {
       raw.selectedDifficulty === 'world-final'
         ? raw.selectedDifficulty
         : 'league',
+    selectedKitId:
+      raw.selectedKitId === 'obsidian-pro' ||
+      raw.selectedKitId === 'sky-official' ||
+      raw.selectedKitId === 'crimson-elite' ||
+      raw.selectedKitId === 'emerald-gold'
+        ? raw.selectedKitId
+        : 'fifa-yellow',
     matchesOfficiated: typeof raw.matchesOfficiated === 'number' ? raw.matchesOfficiated : 0,
     perfectGradeMatches: typeof raw.perfectGradeMatches === 'number' ? raw.perfectGradeMatches : 0,
     totalDecisions: typeof raw.totalDecisions === 'number' ? raw.totalDecisions : 0,
@@ -945,12 +989,14 @@ export function loadRefereeProgress(): StoredRefereeProgress {
 export function saveRefereeSelection(updates: {
   selectedMode?: RefereeMode;
   selectedDifficulty?: RefereeDifficulty;
+  selectedKitId?: RefereeKitId;
 }): StoredRefereeProgress {
   const cur = loadRefereeProgress();
   const next: StoredRefereeProgress = {
     ...cur,
     selectedMode: updates.selectedMode ?? cur.selectedMode,
     selectedDifficulty: updates.selectedDifficulty ?? cur.selectedDifficulty,
+    selectedKitId: updates.selectedKitId ?? cur.selectedKitId ?? 'fifa-yellow',
   };
   safeWriteJson(REFEREE_PROGRESS_KEY, next);
   return next;

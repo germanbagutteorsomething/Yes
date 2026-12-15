@@ -7,6 +7,7 @@ import {
   CircleDot,
   Flame,
   HelpCircle,
+  Lock,
   Maximize2,
   Minimize2,
   Play,
@@ -37,7 +38,16 @@ import {
   type StrikerMode,
   type StrikerStadiumTheme,
 } from '../types/striker';
-import { recordDailyProgress } from '../utils/arcadeProgress';
+import {
+  ARCADE_UNLOCKABLES,
+  type StoredArcadeState,
+} from '../types/arcade';
+import {
+  isItemUnlocked,
+  loadArcadeState,
+  recordDailyProgress,
+  unlockArcadeItem,
+} from '../utils/arcadeProgress';
 import {
   loadStrikerProgress,
   recordStrikerMatchResult,
@@ -150,6 +160,8 @@ export const StrikerGameWorkspace: React.FC<StrikerGameWorkspaceProps> = ({
   const [command, setCommand] = useState<StrikerViewportCommand | null>(null);
   const [dockOpen, setDockOpen] = useState(true);
   const [showHelp, setShowHelp] = useState(false);
+  const [arcadeState, setArcadeState] = useState<StoredArcadeState>(() => loadArcadeState());
+  const [unlockNotice, setUnlockNotice] = useState<string>('');
 
   const { containerRef: arenaRef, isFullscreen, toggleFullscreen } =
     useFullscreen<HTMLDivElement>();
@@ -412,17 +424,47 @@ export const StrikerGameWorkspace: React.FC<StrikerGameWorkspaceProps> = ({
           {/* Right: Stadium & Match Ball */}
           <div className="lg:col-span-5 space-y-5 rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-6">
             <div className="space-y-3">
-              <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
-                2. Stadium Atmosphere
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
+                  2. Stadium Atmosphere
+                </h2>
+                <span className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
+                  {arcadeState.xp.toLocaleString()} XP
+                </span>
+              </div>
               <div className="space-y-2">
                 {STRIKER_STADIUM_THEMES.map((t) => {
                   const active = stadiumTheme === t.id;
+                  const unlocked = isItemUnlocked(arcadeState, 'striker-stadium', t.id);
+                  const shopItem = ARCADE_UNLOCKABLES.find(
+                    (u) => u.category === 'striker-stadium' && u.targetId === t.id
+                  );
                   return (
                     <button
                       key={t.id}
                       type="button"
-                      onClick={() => setStadiumTheme(t.id)}
+                      onClick={() => {
+                        if (unlocked) {
+                          setStadiumTheme(t.id);
+                          setProgress(saveStrikerSelection({ selectedTheme: t.id }));
+                          setUnlockNotice('');
+                          return;
+                        }
+                        if (shopItem) {
+                          const res = unlockArcadeItem(shopItem.id);
+                          setArcadeState(res.state);
+                          if (res.ok) {
+                            setStadiumTheme(t.id);
+                            setProgress(saveStrikerSelection({ selectedTheme: t.id }));
+                            setUnlockNotice(`Unlocked & equipped ${t.label}!`);
+                            onStatsChange?.();
+                          } else {
+                            setUnlockNotice(
+                              `Need ${shopItem.costXp.toLocaleString()} XP to unlock ${t.label} (you have ${res.state.xp.toLocaleString()} XP).`
+                            );
+                          }
+                        }
+                      }}
                       className={`w-full flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
                         active
                           ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/25'
@@ -437,12 +479,19 @@ export const StrikerGameWorkspace: React.FC<StrikerGameWorkspaceProps> = ({
                           {t.subtitle}
                         </div>
                       </div>
-                      <Sparkles
-                        className={`w-4 h-4 ${
-                          active ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400 opacity-40'
-                        }`}
-                        aria-hidden="true"
-                      />
+                      {!unlocked && shopItem ? (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-600 dark:text-amber-300 shrink-0 tabular-nums">
+                          <Lock className="w-3 h-3" aria-hidden="true" />
+                          {shopItem.costXp} XP
+                        </span>
+                      ) : (
+                        <Sparkles
+                          className={`w-4 h-4 ${
+                            active ? 'text-emerald-600 dark:text-emerald-400' : 'text-stone-400 opacity-40'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      )}
                     </button>
                   );
                 })}
@@ -456,35 +505,73 @@ export const StrikerGameWorkspace: React.FC<StrikerGameWorkspaceProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 {STRIKER_BALLS.map((b) => {
                   const active = ballId === b.id;
+                  const unlocked = isItemUnlocked(arcadeState, 'striker-ball', b.id);
+                  const shopItem = ARCADE_UNLOCKABLES.find(
+                    (u) => u.category === 'striker-ball' && u.targetId === b.id
+                  );
                   return (
                     <button
                       key={b.id}
                       type="button"
-                      onClick={() => setBallId(b.id)}
-                      className={`flex items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors ${
+                      onClick={() => {
+                        if (unlocked) {
+                          setBallId(b.id);
+                          setProgress(saveStrikerSelection({ selectedBallId: b.id }));
+                          setUnlockNotice('');
+                          return;
+                        }
+                        if (shopItem) {
+                          const res = unlockArcadeItem(shopItem.id);
+                          setArcadeState(res.state);
+                          if (res.ok) {
+                            setBallId(b.id);
+                            setProgress(saveStrikerSelection({ selectedBallId: b.id }));
+                            setUnlockNotice(`Unlocked & equipped ${b.name}!`);
+                            onStatsChange?.();
+                          } else {
+                            setUnlockNotice(
+                              `Need ${shopItem.costXp.toLocaleString()} XP to unlock ${b.name} (you have ${res.state.xp.toLocaleString()} XP).`
+                            );
+                          }
+                        }
+                      }}
+                      className={`flex items-center justify-between gap-2 rounded-xl border p-2.5 text-left transition-colors ${
                         active
                           ? 'border-emerald-600 bg-emerald-50/50 dark:bg-emerald-950/25'
                           : 'border-stone-200 dark:border-stone-800 bg-stone-50/40 dark:bg-stone-900/40 hover:bg-stone-100 dark:hover:bg-stone-900'
                       }`}
                     >
-                      <span
-                        className="h-6 w-6 rounded-full border border-stone-400/50 shrink-0"
-                        style={{
-                          background: `radial-gradient(circle at 35% 35%, ${b.primaryHex} 45%, ${b.panelHex} 100%)`,
-                        }}
-                      />
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
-                          {b.name}
-                        </div>
-                        <div className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
-                          {b.subtitle}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="h-6 w-6 rounded-full border border-stone-400/50 shrink-0"
+                          style={{
+                            background: `radial-gradient(circle at 35% 35%, ${b.primaryHex} 45%, ${b.panelHex} 100%)`,
+                          }}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                            {b.name}
+                          </div>
+                          <div className="text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                            {b.subtitle}
+                          </div>
                         </div>
                       </div>
+                      {!unlocked && shopItem && (
+                        <span className="inline-flex items-center gap-0.5 font-mono text-[10px] font-bold text-amber-600 dark:text-amber-300 shrink-0 tabular-nums">
+                          <Lock className="w-2.5 h-2.5" aria-hidden="true" />
+                          {shopItem.costXp}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
               </div>
+              {unlockNotice && (
+                <div className="text-xs font-medium text-amber-600 dark:text-amber-300">
+                  {unlockNotice}
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-stone-200/70 dark:border-stone-800/70 bg-stone-50 dark:bg-stone-900/60 p-3.5 text-xs text-stone-600 dark:text-stone-300 space-y-1">

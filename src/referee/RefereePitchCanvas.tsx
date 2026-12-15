@@ -3,12 +3,14 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   REFEREE_DIFFICULTIES,
+  REFEREE_KITS,
   type CardSanction,
   type FoulDecision,
   type MatchIncidentLogEntry,
   type PitchIncident,
   type RefereeDifficulty,
   type RefereeHudSnapshot,
+  type RefereeKitId,
   type RefereeMatchSummary,
   type RefereeMode,
   type RefereeWeather,
@@ -64,6 +66,7 @@ interface RefereePitchCanvasProps {
   mode: RefereeMode;
   difficulty: RefereeDifficulty;
   weather?: RefereeWeather;
+  kitId?: RefereeKitId;
   cameraMode?: RefereeCameraMode;
   povLookAssist?: boolean;
   selectedCard?: CardSanction;
@@ -92,6 +95,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
   mode,
   difficulty,
   weather = 'auto',
+  kitId = 'fifa-yellow',
   cameraMode = 'pov',
   povLookAssist = true,
   selectedCard = 'none',
@@ -287,8 +291,9 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
     });
 
     // Build 3rd-Person Center Referee Rig
+    const kitSpec = REFEREE_KITS.find((k) => k.id === kitId) ?? REFEREE_KITS[0];
     const refRig = buildSoccerActorRig({
-      jerseyHex: 0xfacc15,
+      jerseyHex: kitSpec.jerseyNum,
       shortsHex: 0x09090b,
       skinHex: 0xf1c27d,
       hairHex: 0x27272a,
@@ -2381,7 +2386,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [difficulty, mode, runNonce, weather]);
+  }, [difficulty, kitId, mode, runNonce, weather]);
 
   return (
     <div
