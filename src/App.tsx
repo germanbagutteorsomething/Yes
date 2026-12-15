@@ -556,17 +556,26 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
+    let lastUid: string | null = null;
     const unsub = onAuthStateChanged(auth, async (u) => {
       if (!mounted) return;
+      const nextUid = u?.uid ?? null;
+      if (lastUid && nextUid !== lastUid) {
+        singleplayerSessionIdRef.current = null;
+      }
+      lastUid = nextUid;
+
       if (u) {
         setFirebaseUser(u);
         setAuthReady(true);
         const nick = await loadUserNickname(u);
         if (mounted) setOnlineNickname(nick);
       } else {
+        singleplayerSessionIdRef.current = null;
         try {
           const guest = await signInGuestAnonymously();
           if (mounted) {
+            lastUid = guest.uid;
             setFirebaseUser(guest);
             setAuthReady(true);
             const nick = await loadUserNickname(guest);
@@ -932,7 +941,7 @@ export default function App() {
 
   useEffect(() => {
     const roomId = activeOnlineGame?.id;
-    if (!roomId) {
+    if (!roomId || !firebaseUser) {
       lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
       timeoutSubmittedForRoomRef.current = null;
       setOnlineSyncStatus('synced');
@@ -978,7 +987,7 @@ export default function App() {
       }
       unsub();
     };
-  }, [activeOnlineGame?.id, handleSyncOnlineRoomNow, onlineReconnectNonce]);
+  }, [activeOnlineGame?.id, firebaseUser, handleSyncOnlineRoomNow, onlineReconnectNonce]);
 
   useEffect(() => {
     if (gameMode !== 'online' || !activeOnlineGame?.id) return;
@@ -1009,7 +1018,15 @@ export default function App() {
 
   useEffect(() => {
     const roomId = activeOnlineGame?.id;
-    if (!roomId || !firebaseUser || gameMode !== 'online') {
+    const isChessParticipant = Boolean(
+      activeOnlineGame &&
+        firebaseUser &&
+        (activeOnlineGame.hostUid === firebaseUser.uid ||
+          activeOnlineGame.guestUid === firebaseUser.uid ||
+          activeOnlineGame.whiteUid === firebaseUser.uid ||
+          activeOnlineGame.blackUid === firebaseUser.uid)
+    );
+    if (!roomId || !firebaseUser || !isChessParticipant || gameMode !== 'online') {
       setOnlineChatMessages([]);
       setUnreadChatCount(0);
       lastSeenChatCountRef.current = 0;
@@ -1035,7 +1052,16 @@ export default function App() {
       () => {}
     );
     return () => unsub();
-  }, [activeOnlineGame?.id, firebaseUser, gameMode, sidebarTab]);
+  }, [
+    activeOnlineGame?.blackUid,
+    activeOnlineGame?.guestUid,
+    activeOnlineGame?.hostUid,
+    activeOnlineGame?.id,
+    activeOnlineGame?.whiteUid,
+    firebaseUser,
+    gameMode,
+    sidebarTab,
+  ]);
 
   useEffect(() => {
     if (sidebarTab === 'chat') {
@@ -1047,14 +1073,14 @@ export default function App() {
   }, [gameMode, onlineChatMessages.length, sidebarTab]);
 
   useEffect(() => {
-    if (!activeOnlineGame || activeOnlineGame.status !== 'finished') {
+    if (!firebaseUser || !activeOnlineGame || activeOnlineGame.status !== 'finished') {
       setRematchRoom(null);
       return;
     }
     const rematchId = getDeterministicRematchId(activeOnlineGame.id);
     const unsub = subscribeToOnlineGame(rematchId, (rm) => setRematchRoom(rm), () => {});
     return () => unsub();
-  }, [activeOnlineGame]);
+  }, [activeOnlineGame?.id, activeOnlineGame?.status, firebaseUser]);
 
   useEffect(() => {
     if (gameMode !== 'online' || !activeOnlineGame) return;
@@ -1293,10 +1319,21 @@ export default function App() {
 
   const handleCancelOnlineChallenge = async (gameId: string) => {
     setOnlineBusy(true);
+    const wasActiveRoom = activeOnlineGame?.id === gameId;
+    const previousRoom = activeOnlineGame;
+    if (wasActiveRoom) {
+      lastAppliedOnlineBoardRef.current = { id: '', ply: -1, fen: '', status: '' };
+      lastFlippedRoomIdRef.current = null;
+      setActiveOnlineGame(null);
+      setOnlineChatMessages([]);
+      setUnreadChatCount(0);
+    }
     try {
       await cancelOnlineChallenge(gameId);
-      setActiveOnlineGame(null);
     } catch (err) {
+      if (wasActiveRoom && previousRoom) {
+        setActiveOnlineGame(previousRoom);
+      }
       setOnlineError(err instanceof Error ? err.message : 'Failed to cancel.');
     } finally {
       setOnlineBusy(false);

@@ -71,6 +71,7 @@ import {
   recordDriftRunResult,
   saveDriftSelection,
 } from '../utils/storage';
+import { onAuthStateChanged } from 'firebase/auth';
 import { auth, signInGuestAnonymously } from '../firebase';
 import {
   loadUserNickname,
@@ -254,6 +255,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const [steerKnobVisual, setSteerKnobVisual] = useState<number>(0);
 
   // Online Multiplayer State
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
   const [activeOnlineRoom, setActiveOnlineRoom] = useState<OnlineDriftRoom | null>(null);
   const [publicRooms, setPublicRooms] = useState<OnlineDriftRoom[]>([]);
   const [showOnlineModal, setShowOnlineModal] = useState<boolean>(false);
@@ -410,30 +412,29 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     }
   }, []);
 
-  // Load user nickname on mount
+  // Load user auth & nickname on mount
   useEffect(() => {
     let active = true;
-    const initAuthNick = async () => {
-      let user = auth.currentUser;
-      if (!user) {
+    const unsubAuth = onAuthStateChanged(auth, async (u) => {
+      if (!active) return;
+      setFirebaseUid(u?.uid ?? null);
+      if (u) {
         try {
-          user = await signInGuestAnonymously();
+          const nick = await loadUserNickname(u);
+          if (nick && active) setOnlineNickname(nick);
         } catch {
           // Continue
         }
       }
-      if (user && active) {
-        try {
-          const nick = await loadUserNickname(user);
-          if (nick) setOnlineNickname(nick);
-        } catch {
-          // Continue
-        }
-      }
-    };
-    initAuthNick();
+    });
+
+    if (!auth.currentUser) {
+      signInGuestAnonymously().catch(() => {});
+    }
+
     return () => {
       active = false;
+      unsubAuth();
     };
   }, []);
 
@@ -492,77 +493,79 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       });
   }, [carClass, initialDriftRoomCode, liveryId, onClearInitialDriftRoomCode, setupPeerSession, soundEnabled]);
 
-  // Subscribe to public lobbies when modal is open
+  // Subscribe to public lobbies when modal is open & authenticated
   useEffect(() => {
-    if (!showOnlineModal) return;
-    const unsub = subscribePublicDriftRooms((rooms) => {
-      setPublicRooms(rooms);
-    });
+    if (!showOnlineModal || !firebaseUid) {
+      setPublicRooms([]);
+      return;
+    }
+    const unsub = subscribePublicDriftRooms(
+      (rooms) => {
+        setPublicRooms(rooms);
+      },
+      () => {}
+    );
     return () => unsub();
-  }, [showOnlineModal]);
+  }, [firebaseUid, showOnlineModal]);
 
   // Subscribe to active online room
   useEffect(() => {
-    if (!activeOnlineRoom?.id) return;
+    if (!activeOnlineRoom?.id || !firebaseUid) return;
     const currentRoomId = activeOnlineRoom.id;
-    const unsub = subscribeDriftRoom(currentRoomId, async (room) => {
-      setActiveOnlineRoom(room);
-      if (room.trackId && room.trackId !== trackId) {
-        setTrackId(room.trackId);
-      }
-      if (room.laps && room.laps !== multiplayerLaps) {
-        setMultiplayerLaps(room.laps);
-      }
-
-      const currentUser = auth.currentUser;
-      const isHost = currentUser ? room.hostUid === currentUser.uid : true;
-
-      if (isHost && room.webrtcAnswer && peerSessionRef.current) {
-        await peerSessionRef.current.handleGuestAnswer(room.webrtcAnswer);
-      }
-      if (!isHost && room.webrtcOffer && peerSessionRef.current) {
-        const answer = await peerSessionRef.current.handleHostOffer(room.webrtcOffer);
-        if (answer) {
-          await updateDriftRoomSignaling({
-            roomId: room.id,
-            isHost: false,
-            answer,
-          });
+    const unsub = subscribeDriftRoom(
+      currentRoomId,
+      async (room) => {
+        setActiveOnlineRoom(room);
+        if (room.trackId && room.trackId !== trackId) {
+          setTrackId(room.trackId);
         }
-      }
-      if (peerSessionRef.current) {
-        const remoteCandidates = isHost ? room.guestCandidates : room.hostCandidates;
-        if (remoteCandidates && remoteCandidates.length > 0) {
-          await peerSessionRef.current.addRemoteCandidates(remoteCandidates);
+        if (room.laps && room.laps !== multiplayerLaps) {
+          setMultiplayerLaps(room.laps);
         }
-        const fallbackTel = isHost ? room.guestTelemetry : room.hostTelemetry;
-        if (fallbackTel) {
-          peerSessionRef.current.receiveFallbackTelemetry(fallbackTel);
-        }
-      }
 
-      // If room became active and host was waiting, start race countdown!
-      if (room.status === 'active' && phase === 'ready') {
-        setPhase('running');
-        setRunNonce((n) => n + 1);
-        driftAudio.playCountdown(soundEnabled, 3);
-      }
-    });
+        const currentUser = auth.currentUser;
+        const isHost = currentUser ? room.hostUid === currentUser.uid : true;
+
+        if (isHost && room.webrtcAnswer && peerSessionRef.current) {
+          await peerSessionRef.current.handleGuestAnswer(room.webrtcAnswer);
+        }
+        if (!isHost && room.webrtcOffer && peerSessionRef.current) {
+          const answer = await peerSessionRef.current.handleHostOffer(room.webrtcOffer);
+          if (answer) {
+            await updateDriftRoomSignaling({
+              roomId: room.id,
+              isHost: false,
+              answer,
+            });
+          }
+        }
+        if (peerSessionRef.current) {
+          const remoteCandidates = isHost ? room.guestCandidates : room.hostCandidates;
+          if (remoteCandidates && remoteCandidates.length > 0) {
+            await peerSessionRef.current.addRemoteCandidates(remoteCandidates);
+          }
+          const fallbackTel = isHost ? room.guestTelemetry : room.hostTelemetry;
+          if (fallbackTel) {
+            peerSessionRef.current.receiveFallbackTelemetry(fallbackTel);
+          }
+        }
+
+        // If room became active and host was waiting, start race countdown!
+        if (room.status === 'active' && phase === 'ready') {
+          setPhase('running');
+          setRunNonce((n) => n + 1);
+          driftAudio.playCountdown(soundEnabled, 3);
+        }
+      },
+      () => {}
+    );
 
     return () => unsub();
-  }, [activeOnlineRoom?.id, multiplayerLaps, phase, soundEnabled, trackId]);
+  }, [activeOnlineRoom?.id, firebaseUid, multiplayerLaps, phase, soundEnabled, trackId]);
 
   const handleLeaveOnlineRoom = useCallback(async () => {
-    if (activeOnlineRoom) {
-      const currentUser = auth.currentUser;
-      if (
-        currentUser &&
-        activeOnlineRoom.hostUid === currentUser.uid &&
-        activeOnlineRoom.status === 'open'
-      ) {
-        cancelDriftRoom(activeOnlineRoom.id).catch(() => {});
-      }
-    }
+    const leavingRoom = activeOnlineRoom;
+    const currentUser = auth.currentUser;
     if (peerSessionRef.current) {
       peerSessionRef.current.destroy();
       peerSessionRef.current = null;
@@ -573,6 +576,15 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     setWebrtcPingMs(0);
     setGameMode('race');
     setPhase('ready');
+
+    if (
+      leavingRoom &&
+      currentUser &&
+      leavingRoom.hostUid === currentUser.uid &&
+      leavingRoom.status === 'open'
+    ) {
+      await cancelDriftRoom(leavingRoom.id).catch(() => {});
+    }
   }, [activeOnlineRoom]);
 
   const driftBannedNow = isBanActive(activeBan);

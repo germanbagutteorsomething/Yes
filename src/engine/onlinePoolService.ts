@@ -1,19 +1,18 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import {
   generateRoomCode,
   sanitizeNickname,
@@ -185,62 +184,77 @@ export async function joinOnlinePoolRoom(
   nickname: string
 ): Promise<OnlinePoolGame> {
   const gameId = sanitizeRoomCode(rawCode);
+  if (gameId.length < 4) {
+    throw new Error('Enter a valid Pool room code.');
+  }
   const path = `poolGames/${gameId}`;
-  let existingGame: OnlinePoolGame | null = null;
-  try {
-    const snap = await getDoc(doc(db, 'poolGames', gameId));
-    if (!snap.exists()) {
-      throw new Error('Pool room not found or expired.');
-    }
-    existingGame = docToOnlinePoolGame(snap.data() as Record<string, unknown>);
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('Pool room not found')) {
-      throw err;
-    }
-    handleFirestoreError(err, OperationType.GET, path);
-  }
-
-  if (existingGame.hostUid === user.uid || existingGame.guestUid === user.uid) {
-    return existingGame;
-  }
-  if (existingGame.status !== 'open' || existingGame.guestUid !== '') {
-    throw new Error('This pool table already has two players.');
-  }
-
+  const roomRef = doc(db, 'poolGames', gameId);
   const guestName = sanitizeNickname(nickname, user.displayName || 'Challenger').slice(0, 40);
-  const p1Uid = existingGame.hostPlayer === 1 ? existingGame.hostUid : user.uid;
-  const p2Uid = existingGame.hostPlayer === 2 ? existingGame.hostUid : user.uid;
-  const statusText = `${guestName} joined · ${existingGame.hostName} breaks`;
 
   try {
-    await updateDoc(doc(db, 'poolGames', gameId), {
-      guestUid: user.uid,
-      guestName,
-      p1Uid,
-      p2Uid,
-      status: 'active',
-      lastStatusText: statusText.slice(0, 140),
-      updatedAt: serverTimestamp(),
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) {
+        throw new Error('Pool room not found or expired.');
+      }
+      const existingGame = docToOnlinePoolGame(snap.data() as Record<string, unknown>);
+      if (existingGame.hostUid === user.uid || existingGame.guestUid === user.uid) {
+        return existingGame;
+      }
+      if (existingGame.status !== 'open' || existingGame.guestUid !== '') {
+        throw new Error('This pool table already has two players.');
+      }
+
+      const p1Uid = existingGame.hostPlayer === 1 ? existingGame.hostUid : user.uid;
+      const p2Uid = existingGame.hostPlayer === 2 ? existingGame.hostUid : user.uid;
+      const statusText = `${guestName} joined · ${existingGame.hostName} breaks`.slice(0, 140);
+
+      tx.update(roomRef, {
+        guestUid: user.uid,
+        guestName,
+        p1Uid,
+        p2Uid,
+        status: 'active',
+        lastStatusText: statusText,
+        updatedAt: serverTimestamp(),
+      });
+
+      return {
+        ...existingGame,
+        guestUid: user.uid,
+        guestName,
+        p1Uid,
+        p2Uid,
+        status: 'active',
+        lastStatusText: statusText,
+      };
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
+    if (
+      err instanceof Error &&
+      (err.message.includes('Pool room not found') || err.message.includes('already has two players'))
+    ) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
-
-  return {
-    ...existingGame,
-    guestUid: user.uid,
-    guestName,
-    p1Uid,
-    p2Uid,
-    status: 'active',
-    lastStatusText: statusText,
-  };
 }
 
 export async function cancelOnlinePoolRoom(gameId: string): Promise<void> {
-  const path = `poolGames/${gameId}`;
+  const cleanId = sanitizeRoomCode(gameId);
+  if (cleanId.length < 4) return;
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  const path = `poolGames/${cleanId}`;
+  const roomRef = doc(db, 'poolGames', cleanId);
   try {
-    await deleteDoc(doc(db, 'poolGames', gameId));
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToOnlinePoolGame(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'open' || fresh.hostUid !== uid) return;
+      tx.delete(roomRef);
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -257,21 +271,35 @@ export async function submitPoolShotState(params: {
   winner: '' | '1' | '2';
   endReason: string;
 }): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
   const path = `poolGames/${params.game.id}`;
+  const roomRef = doc(db, 'poolGames', params.game.id);
   const isFinished = params.winner === '1' || params.winner === '2';
+
   try {
-    await updateDoc(doc(db, 'poolGames', params.game.id), {
-      turn: params.turn,
-      shotCount: params.game.shotCount + 1,
-      p1Group: params.p1Group,
-      p2Group: params.p2Group,
-      ballInHand: params.ballInHand,
-      balls: params.balls.slice(0, 16).map(encodePoolBallToken),
-      lastStatusText: params.statusText.slice(0, 140),
-      status: isFinished ? 'finished' : 'active',
-      winner: params.winner,
-      endReason: isFinished ? (params.endReason || 'Match complete').slice(0, 140) : '',
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToOnlinePoolGame(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'active') return;
+      if (fresh.shotCount !== params.game.shotCount) return;
+      const expectedShooter = fresh.turn === 1 ? fresh.p1Uid : fresh.p2Uid;
+      if (uid !== expectedShooter) return;
+
+      tx.update(roomRef, {
+        turn: params.turn,
+        shotCount: fresh.shotCount + 1,
+        p1Group: params.p1Group,
+        p2Group: params.p2Group,
+        ballInHand: params.ballInHand,
+        balls: params.balls.slice(0, 16).map(encodePoolBallToken),
+        lastStatusText: params.statusText.slice(0, 140),
+        status: isFinished ? 'finished' : 'active',
+        winner: params.winner,
+        endReason: isFinished ? (params.endReason || 'Match complete').slice(0, 140) : '',
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -283,14 +311,25 @@ export async function forfeitOnlinePoolRoom(params: {
   winner: '1' | '2';
   reason: string;
 }): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
   const path = `poolGames/${params.gameId}`;
+  const roomRef = doc(db, 'poolGames', params.gameId);
   try {
-    await updateDoc(doc(db, 'poolGames', params.gameId), {
-      status: 'finished',
-      winner: params.winner,
-      endReason: params.reason.slice(0, 140),
-      lastStatusText: params.reason.slice(0, 140),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToOnlinePoolGame(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'active') return;
+      if (uid !== fresh.p1Uid && uid !== fresh.p2Uid) return;
+
+      tx.update(roomRef, {
+        status: 'finished',
+        winner: params.winner,
+        endReason: params.reason.slice(0, 140),
+        lastStatusText: params.reason.slice(0, 140),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -302,7 +341,6 @@ export function subscribeToOnlinePoolRoom(
   onData: (game: OnlinePoolGame | null) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  const path = `poolGames/${gameId}`;
   return onSnapshot(
     doc(db, 'poolGames', gameId),
     (snap) => {
@@ -313,8 +351,8 @@ export function subscribeToOnlinePoolRoom(
       onData(docToOnlinePoolGame(snap.data() as Record<string, unknown>));
     },
     (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.GET, path);
+      console.warn(`Online pool room listener notice (${gameId}):`, error.message);
+      onError?.(error);
     }
   );
 }
@@ -338,8 +376,8 @@ export function subscribeToOpenPoolLobby(
       onData(list);
     },
     (error) => {
-      if (onError) onError(error);
-      handleFirestoreError(error, OperationType.LIST, 'poolGames');
+      console.warn('Open pool lobby listener notice:', error.message);
+      onError?.(error);
     }
   );
 }

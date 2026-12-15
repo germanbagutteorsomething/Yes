@@ -448,7 +448,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
 
   // Subscribe to active online pool room and apply remote updates
   useEffect(() => {
-    if (!activeOnlineGame?.id) return;
+    if (!activeOnlineGame?.id || !firebaseUser) return;
     const unsub = subscribeToOnlinePoolRoom(
       activeOnlineGame.id,
       (updated) => {
@@ -492,7 +492,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       () => {}
     );
     return () => unsub();
-  }, [activeOnlineGame?.id]);
+  }, [activeOnlineGame?.id, firebaseUser]);
 
   const myOnlineSeat: 1 | 2 | null = useMemo(() => {
     if (!activeOnlineGame || !firebaseUser) return null;

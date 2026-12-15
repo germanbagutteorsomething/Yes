@@ -209,14 +209,32 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     },
   });
 
-  // Auth listener
+  // Auth listener — reset active room cleanly if user signs out or switches UIDs
+  const prevAuthUidRef = useRef<string | null>(null);
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (u) => {
+      const nextUid = u?.uid ?? null;
+      if (prevAuthUidRef.current && nextUid !== prevAuthUidRef.current) {
+        setActiveRoomId(null);
+        setRoom(null);
+        setPlayers([]);
+        setStrokes([]);
+        setMessages([]);
+        setWordChoices([]);
+        setChosenWord('');
+      }
+      prevAuthUidRef.current = nextUid;
       setUser(u);
       setAuthReady(true);
       if (u) {
         const nick = await loadUserNickname(u);
         setNickname(adminNicknameOverride || nick);
+      } else {
+        setActiveRoomId(null);
+        setRoom(null);
+        setPlayers([]);
+        setStrokes([]);
+        setMessages([]);
       }
     });
     return () => unsub();
@@ -292,7 +310,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     };
   }, [authReady, effectiveMultiplayerBlocked, initialOnlineRoomCode, nickname, onClearInitialRoomCode, user]);
 
-  // Subscribe to active room + players + messages
+  // Subscribe to active room document
   useEffect(() => {
     if (!activeRoomId || !user) return;
     const unsubRoom = subscribeToSketchRoom(
@@ -302,32 +320,61 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
           setErrorMsg('This SketchRush room has been closed.');
           setActiveRoomId(null);
           setRoom(null);
+          setPlayers([]);
+          setStrokes([]);
+          setMessages([]);
           return;
         }
         setRoom(nextRoom);
       },
-      (err) => setErrorMsg(err.message)
+      () => {
+        setErrorMsg('Lost connection to SketchRush room — please rejoin or try again.');
+      }
     );
-    const unsubPlayers = subscribeToSketchPlayers(activeRoomId, setPlayers, () => {});
-    const unsubMsgs = subscribeToSketchMessages(activeRoomId, setMessages, () => {});
 
     return () => {
       unsubRoom();
-      unsubPlayers();
-      unsubMsgs();
     };
   }, [activeRoomId, user]);
 
-  // Subscribe to strokes for current turnSeq
+  // Subscribe to players only once room exists and user is permitted (member or open room)
+  const roomLoadedForActive = Boolean(room && room.id === activeRoomId);
+  const isMemberOfActiveRoom = Boolean(
+    roomLoadedForActive && user && room && room.playerUids.includes(user.uid)
+  );
+  const canListActivePlayers = Boolean(
+    isMemberOfActiveRoom || (roomLoadedForActive && room?.status === 'open')
+  );
+
+  useEffect(() => {
+    if (!activeRoomId || !user || !canListActivePlayers) {
+      setPlayers([]);
+      return;
+    }
+    const unsubPlayers = subscribeToSketchPlayers(activeRoomId, setPlayers, () => {});
+    return () => unsubPlayers();
+  }, [activeRoomId, canListActivePlayers, user]);
+
+  // Subscribe to messages only while authenticated and listed in parent playerUids
+  useEffect(() => {
+    if (!activeRoomId || !user || !isMemberOfActiveRoom) {
+      setMessages([]);
+      return;
+    }
+    const unsubMsgs = subscribeToSketchMessages(activeRoomId, setMessages, () => {});
+    return () => unsubMsgs();
+  }, [activeRoomId, isMemberOfActiveRoom, user]);
+
+  // Subscribe to strokes for current turnSeq only while listed in parent playerUids
   const currentTurnSeq = room?.turnSeq ?? 0;
   useEffect(() => {
-    if (!activeRoomId || !user || currentTurnSeq <= 0) {
+    if (!activeRoomId || !user || !isMemberOfActiveRoom || currentTurnSeq <= 0) {
       setStrokes([]);
       return;
     }
     const unsub = subscribeToSketchStrokes(activeRoomId, currentTurnSeq, setStrokes, () => {});
     return () => unsub();
-  }, [activeRoomId, currentTurnSeq, user]);
+  }, [activeRoomId, currentTurnSeq, isMemberOfActiveRoom, user]);
 
   // Auto-scroll chat feed
   useEffect(() => {
@@ -713,27 +760,37 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
     if (!room || !user) {
       setActiveRoomId(null);
       setRoom(null);
-      return;
-    }
-    setBusy(true);
-    const currentRoom = room;
-    try {
-      await leaveSketchRoom({
-        room: currentRoom,
-        user,
-        players,
-        leavingName: nickname,
-      });
-    } catch {
-      // clean local exit regardless
-    } finally {
-      setActiveRoomId(null);
-      setRoom(null);
       setPlayers([]);
       setStrokes([]);
       setMessages([]);
       setWordChoices([]);
       setChosenWord('');
+      return;
+    }
+    const currentRoom = room;
+    const currentUser = user;
+    const currentPlayers = players;
+    const currentNick = nickname;
+
+    // Detach listeners FIRST so subcollections never emit permission errors when removing our UID
+    setActiveRoomId(null);
+    setRoom(null);
+    setPlayers([]);
+    setStrokes([]);
+    setMessages([]);
+    setWordChoices([]);
+    setChosenWord('');
+    setBusy(true);
+    try {
+      await leaveSketchRoom({
+        room: currentRoom,
+        user: currentUser,
+        players: currentPlayers,
+        leavingName: currentNick,
+      });
+    } catch {
+      // clean local exit regardless
+    } finally {
       setBusy(false);
     }
   };

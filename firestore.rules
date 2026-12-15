@@ -358,7 +358,11 @@ service cloud.firestore {
         || (
           isAuthorizedPlayer()
           && isValidId(alertId)
-          && (resource.data.targetUid == request.auth.uid || resource.data.targetUid == '')
+          && (
+            resource == null
+            || resource.data.targetUid == request.auth.uid
+            || resource.data.targetUid == ''
+          )
         );
       allow list: if isEmailAdmin()
         || (
@@ -380,7 +384,7 @@ service cloud.firestore {
         || (
           isAuthorizedPlayer()
           && isValidId(reportId)
-          && resource.data.reporterUid == request.auth.uid
+          && (resource == null || resource.data.reporterUid == request.auth.uid)
         );
       allow list: if isEmailAdmin()
         || (isAuthorizedPlayer() && resource.data.reporterUid == request.auth.uid);
@@ -615,7 +619,8 @@ service cloud.firestore {
       allow get: if (isAuthorizedPlayer()
         && isValidId(gameId)
         && (
-          resource.data.status == 'open'
+          resource == null
+          || resource.data.status == 'open'
           || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
@@ -765,8 +770,11 @@ service cloud.firestore {
     }
 
     match /singleplayerChessGames/{matchId} {
-      allow get: if (isAuthorizedPlayer() && isValidMatchId(matchId) && resource.data.uid == request.auth.uid)
-        || (isAdmin() && isValidMatchId(matchId));
+      allow get: if (
+          isAuthorizedPlayer()
+          && isValidMatchId(matchId)
+          && (resource == null || resource.data.uid == request.auth.uid)
+        ) || (isAdmin() && isValidMatchId(matchId));
       allow list: if isAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
       allow create: if isAuthorizedPlayer()
         && isValidMatchId(matchId)
@@ -838,7 +846,10 @@ service cloud.firestore {
       allow get: if isValidChatId(chatId)
         && (
           isAdmin()
-          || (isAuthorizedPlayer() && resource.data.playerUid == request.auth.uid)
+          || (
+            isAuthorizedPlayer()
+            && (resource == null || resource.data.playerUid == request.auth.uid)
+          )
         );
       allow list: if isEmailAdmin()
         || (isAuthorizedPlayer() && resource.data.playerUid == request.auth.uid);
@@ -1040,7 +1051,8 @@ service cloud.firestore {
       allow get: if (isAuthorizedPlayer()
         && isValidId(gameId)
         && (
-          resource.data.status == 'open'
+          resource == null
+          || resource.data.status == 'open'
           || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
@@ -1207,7 +1219,8 @@ service cloud.firestore {
       allow get: if (isAuthorizedPlayer()
         && isValidId(roomId)
         && (
-          resource.data.status == 'open'
+          resource == null
+          || resource.data.status == 'open'
           || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
@@ -1475,7 +1488,8 @@ service cloud.firestore {
       allow get: if (isAuthorizedPlayer()
         && isValidId(roomId)
         && (
-          resource.data.status == 'open'
+          resource == null
+          || resource.data.status == 'open'
           || resource.data.visibility in ['public', 'link']
           || (request.auth.uid in resource.data.playerUids)
         )) || (isAdmin() && isValidId(roomId));
@@ -1810,8 +1824,11 @@ service cloud.firestore {
     }
 
     match /liveArcadeSessions/{sessionId} {
-      allow get: if (isAuthorizedPlayer() && isValidMatchId(sessionId) && resource.data.uid == request.auth.uid)
-        || (isAdmin() && isValidMatchId(sessionId));
+      allow get: if (
+          isAuthorizedPlayer()
+          && isValidMatchId(sessionId)
+          && (resource == null || resource.data.uid == request.auth.uid)
+        ) || (isAdmin() && isValidMatchId(sessionId));
       allow list: if isAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
       allow create: if isAuthorizedPlayer()
         && isValidMatchId(sessionId)

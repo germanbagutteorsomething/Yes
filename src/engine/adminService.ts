@@ -1420,8 +1420,10 @@ export interface SingleplayerMatchRecord {
   updatedAtMs?: number;
 }
 
-const knownLiveSingleplayerIds = new Set<string>();
-const knownLiveArcadeSessionIds = new Set<string>();
+const knownLiveSingleplayerOwners = new Map<string, string>();
+const completedSingleplayerIds = new Set<string>();
+const knownLiveArcadeSessionOwners = new Map<string, string>();
+const endedLiveArcadeSessionIds = new Set<string>();
 
 export async function syncLiveSingleplayerMatch(user: User, match: {
   id: string;
@@ -1437,6 +1439,10 @@ export async function syncLiveSingleplayerMatch(user: User, match: {
   lastMoveSan?: string;
 }): Promise<void> {
   const safeId = match.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || generateRecordId('SP');
+  if (completedSingleplayerIds.has(safeId)) return;
+  const knownOwner = knownLiveSingleplayerOwners.get(safeId);
+  if (knownOwner && knownOwner !== user.uid) return;
+
   const docRef = doc(db, 'singleplayerChessGames', safeId);
   const resolvedNick = sanitizeNickname(
     match.nickname || user.displayName || user.email || 'Player',
@@ -1460,25 +1466,19 @@ export async function syncLiveSingleplayerMatch(user: User, match: {
   };
 
   try {
-    if (knownLiveSingleplayerIds.has(safeId)) {
+    if (knownOwner === user.uid) {
       await updateDoc(docRef, payload);
       return;
     }
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      knownLiveSingleplayerIds.add(safeId);
-      if (existingSnap.data()?.status === 'completed') return;
-      await updateDoc(docRef, payload);
-    } else {
-      await setDoc(docRef, {
-        id: safeId,
-        uid: user.uid,
-        ...payload,
-        createdAt: serverTimestamp(),
-      });
-      knownLiveSingleplayerIds.add(safeId);
-    }
+    knownLiveSingleplayerOwners.set(safeId, user.uid);
+    await setDoc(docRef, {
+      id: safeId,
+      uid: user.uid,
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
   } catch (err) {
+    knownLiveSingleplayerOwners.delete(safeId);
     console.warn('Could not sync live singleplayer match:', err);
   }
 }
@@ -1501,6 +1501,10 @@ export async function publishSingleplayerMatch(user: User, match: {
 }): Promise<void> {
   const safeId =
     match.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || generateRecordId('SP');
+  if (completedSingleplayerIds.has(safeId)) return;
+  const knownOwner = knownLiveSingleplayerOwners.get(safeId);
+  if (knownOwner && knownOwner !== user.uid) return;
+
   try {
     const docRef = doc(db, 'singleplayerChessGames', safeId);
     const resolvedNick = sanitizeNickname(
@@ -1527,9 +1531,23 @@ export async function publishSingleplayerMatch(user: User, match: {
       updatedAt: serverTimestamp(),
     };
 
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      await updateDoc(docRef, body);
+    if (knownOwner === user.uid || match.isExistingLiveGame) {
+      const existingSnap = await getDoc(docRef);
+      if (existingSnap.exists()) {
+        const data = existingSnap.data();
+        if (data?.uid !== user.uid || data?.status === 'completed') {
+          completedSingleplayerIds.add(safeId);
+          return;
+        }
+        await updateDoc(docRef, body);
+      } else {
+        await setDoc(docRef, {
+          id: safeId,
+          uid: user.uid,
+          ...body,
+          createdAt: serverTimestamp(),
+        });
+      }
     } else {
       await setDoc(docRef, {
         id: safeId,
@@ -1538,7 +1556,8 @@ export async function publishSingleplayerMatch(user: User, match: {
         createdAt: serverTimestamp(),
       });
     }
-    knownLiveSingleplayerIds.delete(safeId);
+    completedSingleplayerIds.add(safeId);
+    knownLiveSingleplayerOwners.delete(safeId);
   } catch (err) {
     console.warn('Could not publish singleplayer match to cloud:', err);
   }
@@ -1693,7 +1712,10 @@ export async function syncLiveArcadeSession(
   }
 ): Promise<void> {
   const safeId = session.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  if (!safeId) return;
+  if (!safeId || endedLiveArcadeSessionIds.has(safeId)) return;
+  const knownOwner = knownLiveArcadeSessionOwners.get(safeId);
+  if (knownOwner && knownOwner !== user.uid) return;
+
   const docRef = doc(db, 'liveArcadeSessions', safeId);
   const resolvedNick = sanitizeNickname(
     session.nickname || user.displayName || user.email || 'Player',
@@ -1712,25 +1734,19 @@ export async function syncLiveArcadeSession(
   };
 
   try {
-    if (knownLiveArcadeSessionIds.has(safeId)) {
+    if (knownOwner === user.uid) {
       await updateDoc(docRef, body);
       return;
     }
-    const existingSnap = await getDoc(docRef);
-    if (existingSnap.exists()) {
-      knownLiveArcadeSessionIds.add(safeId);
-      if (existingSnap.data()?.status === 'ended') return;
-      await updateDoc(docRef, body);
-    } else {
-      await setDoc(docRef, {
-        id: safeId,
-        uid: user.uid,
-        ...body,
-        createdAt: serverTimestamp(),
-      });
-      knownLiveArcadeSessionIds.add(safeId);
-    }
+    knownLiveArcadeSessionOwners.set(safeId, user.uid);
+    await setDoc(docRef, {
+      id: safeId,
+      uid: user.uid,
+      ...body,
+      createdAt: serverTimestamp(),
+    });
   } catch (err) {
+    knownLiveArcadeSessionOwners.delete(safeId);
     console.warn('Could not sync live arcade session:', err);
   }
 }
@@ -1741,8 +1757,9 @@ export async function endLiveArcadeSession(
   finalPatch?: { headline?: string; stateJson?: string }
 ): Promise<void> {
   const safeId = sessionId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  if (!safeId) return;
-  if (!knownLiveArcadeSessionIds.has(safeId)) return;
+  if (!safeId || endedLiveArcadeSessionIds.has(safeId)) return;
+  if (knownLiveArcadeSessionOwners.get(safeId) !== user.uid) return;
+  endedLiveArcadeSessionIds.add(safeId);
   const docRef = doc(db, 'liveArcadeSessions', safeId);
   try {
     await updateDoc(docRef, {
@@ -1755,7 +1772,7 @@ export async function endLiveArcadeSession(
         : {}),
       updatedAt: serverTimestamp(),
     });
-    knownLiveArcadeSessionIds.delete(safeId);
+    knownLiveArcadeSessionOwners.delete(safeId);
   } catch (err) {
     // Ignore already-ended or deleted sessions
     console.warn('Could not end live arcade session:', user.uid, err);

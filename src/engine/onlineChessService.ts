@@ -1,6 +1,5 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -480,9 +479,28 @@ export async function joinOnlineChallenge(
 
 export async function cancelOnlineChallenge(gameId: string): Promise<void> {
   const path = `chessGames/${gameId}`;
+  const ref = doc(db, 'chessGames', gameId);
+  const callerUid = auth.currentUser?.uid;
   try {
-    await deleteDoc(doc(db, 'chessGames', gameId));
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) return;
+      const serverGame = docToOnlineGame(snap.data() as Record<string, unknown>);
+      if (callerUid && serverGame.hostUid !== callerUid) {
+        throw new OnlineSyncConflictError('Only the host can cancel this challenge.', serverGame);
+      }
+      if (serverGame.status !== 'open') {
+        throw new OnlineSyncConflictError(
+          'An opponent already joined this match — cannot cancel an active challenge.',
+          serverGame
+        );
+      }
+      tx.delete(ref);
+    });
   } catch (err) {
+    if (err instanceof OnlineSyncConflictError) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.DELETE, path);
   }
 }
@@ -883,6 +901,9 @@ export async function sendOnlineChessChatMessage(params: {
   text: string;
 }): Promise<void> {
   const { game, user, nickname, text } = params;
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) {
+    throw new Error('Authentication updated — please try sending again.');
+  }
   const senderColor: PlayerColor | null =
     game.whiteUid === user.uid ? 'w' : game.blackUid === user.uid ? 'b' : null;
   if (!senderColor) {
@@ -899,16 +920,35 @@ export async function sendOnlineChessChatMessage(params: {
   const senderName = sanitizeNickname(nickname, user.displayName || 'Player').slice(0, 40);
   const path = `chessGames/${game.id}/messages/${msgId}`;
   try {
+    const parentSnap = await getDoc(doc(db, 'chessGames', game.id));
+    if (!parentSnap.exists()) {
+      throw new Error('This room is no longer available.');
+    }
+    const fresh = docToOnlineGame(parentSnap.data() as Record<string, unknown>);
+    if (fresh.status === 'aborted') {
+      throw new Error('Chat is closed because this room was aborted.');
+    }
+    if (fresh.whiteUid !== user.uid && fresh.blackUid !== user.uid) {
+      throw new Error('Only match participants can chat in this room.');
+    }
     await setDoc(doc(db, 'chessGames', game.id, 'messages', msgId), {
       id: msgId,
       gameId: game.id,
       senderUid: user.uid,
       senderName,
-      senderColor,
+      senderColor: fresh.whiteUid === user.uid ? 'w' : 'b',
       text: cleanText,
       createdAt: serverTimestamp(),
     });
   } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('no longer available') ||
+        err.message.includes('Chat is closed') ||
+        err.message.includes('Only match participants'))
+    ) {
+      throw err;
+    }
     handleFirestoreError(err, OperationType.CREATE, path);
   }
 }

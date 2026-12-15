@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from '../firebase';
 import {
   endLiveArcadeSession,
@@ -33,6 +34,15 @@ export function useLiveArcadeReporter({
   resetKey = '',
   getStatePayload,
 }: UseLiveArcadeReporterOptions): void {
+  const [authUid, setAuthUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUid(u?.uid ?? null);
+    });
+    return () => unsub();
+  }, []);
+
   const latestRef = useRef({
     nickname,
     gameId,
@@ -51,10 +61,10 @@ export function useLiveArcadeReporter({
   };
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || !authUid) return;
 
-    const user = auth.currentUser;
-    if (!user) return;
+    const currentAtStart = auth.currentUser;
+    if (!currentAtStart || currentAtStart.uid !== authUid) return;
 
     const sessionId = generateLiveSessionId('LAS');
     const startedAtMs = Date.now();
@@ -64,7 +74,7 @@ export function useLiveArcadeReporter({
 
     const pushSnapshot = (force = false) => {
       const currentUser = auth.currentUser;
-      if (!currentUser) return;
+      if (!currentUser || currentUser.uid !== authUid) return;
       const cur = latestRef.current;
       let serialized = '{}';
       try {
@@ -102,7 +112,7 @@ export function useLiveArcadeReporter({
     return () => {
       window.clearInterval(intervalId);
       const currentUser = auth.currentUser;
-      if (currentUser) {
+      if (currentUser && currentUser.uid === authUid) {
         const cur = latestRef.current;
         let finalJson = lastJsonSent;
         try {
@@ -116,5 +126,5 @@ export function useLiveArcadeReporter({
         });
       }
     };
-  }, [active, gameId, resetKey]);
+  }, [active, authUid, gameId, resetKey]);
 }

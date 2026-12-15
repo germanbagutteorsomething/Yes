@@ -1,19 +1,18 @@
 import {
   collection,
-  deleteDoc,
   doc,
   getDoc,
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   DriftCarClassId,
   DriftLiveryId,
@@ -211,61 +210,59 @@ export async function joinDriftRoom(params: {
   guestCandidates?: string[];
 }): Promise<OnlineDriftRoom> {
   const roomId = sanitizeRoomCode(params.roomId);
+  if (roomId.length < 4) {
+    throw new Error('Enter a valid Racing room code.');
+  }
   const path = `driftRooms/${roomId}`;
-  let existingRoom: OnlineDriftRoom | null = null;
-  try {
-    const snap = await getDoc(doc(db, 'driftRooms', roomId));
-    if (!snap.exists()) {
-      throw new Error('Racing room not found or expired.');
-    }
-    existingRoom = docToOnlineDriftRoom(snap.data() as Record<string, unknown>);
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('Racing room not found')) {
-      throw err;
-    }
-    handleFirestoreError(err, OperationType.GET, path);
-    throw err;
-  }
-
-  if (existingRoom.hostUid === params.user.uid) {
-    return existingRoom;
-  }
-  if (existingRoom.guestUid === params.user.uid) {
-    return existingRoom;
-  }
-  if (existingRoom.status !== 'open' || existingRoom.guestUid !== '') {
-    throw new Error('This racing room already has two drivers.');
-  }
-
+  const roomRef = doc(db, 'driftRooms', roomId);
   const guestName = sanitizeNickname(params.nickname, params.user.displayName || 'Rival').slice(0, 40);
 
-  const updatePayload: Record<string, unknown> = {
-    guestUid: params.user.uid,
-    guestName,
-    guestLiveryId: params.liveryId,
-    guestCarClass: params.carClass,
-    status: 'active',
-    webrtcAnswer: params.webrtcAnswer ?? '',
-    guestCandidates: params.guestCandidates ?? [],
-    updatedAt: serverTimestamp(),
-  };
-
   try {
-    await updateDoc(doc(db, 'driftRooms', roomId), updatePayload);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) {
+        throw new Error('Racing room not found or expired.');
+      }
+      const existingRoom = docToOnlineDriftRoom(snap.data() as Record<string, unknown>);
+      if (existingRoom.hostUid === params.user.uid || existingRoom.guestUid === params.user.uid) {
+        return existingRoom;
+      }
+      if (existingRoom.status !== 'open' || existingRoom.guestUid !== '') {
+        throw new Error('This racing room already has two drivers.');
+      }
 
-  return {
-    ...existingRoom,
-    guestUid: params.user.uid,
-    guestName,
-    guestLiveryId: params.liveryId,
-    guestCarClass: params.carClass,
-    status: 'active',
-    webrtcAnswer: params.webrtcAnswer ?? '',
-    guestCandidates: params.guestCandidates ?? [],
-  };
+      const updatePayload: Record<string, unknown> = {
+        guestUid: params.user.uid,
+        guestName,
+        guestLiveryId: params.liveryId,
+        guestCarClass: params.carClass,
+        status: 'active',
+        webrtcAnswer: params.webrtcAnswer ?? '',
+        guestCandidates: (params.guestCandidates ?? []).slice(0, 30),
+        updatedAt: serverTimestamp(),
+      };
+      tx.update(roomRef, updatePayload);
+
+      return {
+        ...existingRoom,
+        guestUid: params.user.uid,
+        guestName,
+        guestLiveryId: params.liveryId,
+        guestCarClass: params.carClass,
+        status: 'active',
+        webrtcAnswer: params.webrtcAnswer ?? '',
+        guestCandidates: (params.guestCandidates ?? []).slice(0, 30),
+      };
+    });
+  } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.includes('Racing room not found') || err.message.includes('already has two drivers'))
+    ) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
 }
 
 export function subscribeDriftRoom(
@@ -274,7 +271,6 @@ export function subscribeDriftRoom(
   onError?: (err: unknown) => void
 ): Unsubscribe {
   const roomId = sanitizeRoomCode(rawCode);
-  const path = `driftRooms/${roomId}`;
   const ref = doc(db, 'driftRooms', roomId);
 
   return onSnapshot(
@@ -284,7 +280,7 @@ export function subscribeDriftRoom(
       onUpdate(docToOnlineDriftRoom(snap.data() as Record<string, unknown>));
     },
     (err) => {
-      handleFirestoreError(err, OperationType.GET, path);
+      console.warn(`Online drift room listener notice (${roomId}):`, err.message);
       onError?.(err);
     }
   );
@@ -294,7 +290,6 @@ export function subscribePublicDriftRooms(
   onUpdate: (rooms: OnlineDriftRoom[]) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  const path = 'driftRooms';
   const q = query(
     collection(db, 'driftRooms'),
     where('visibility', '==', 'public'),
@@ -312,7 +307,7 @@ export function subscribePublicDriftRooms(
       onUpdate(rooms);
     },
     (err) => {
-      handleFirestoreError(err, OperationType.LIST, path);
+      console.warn('Open drift lobby listener notice:', err.message);
       onError?.(err);
     }
   );
@@ -326,23 +321,34 @@ export async function updateDriftRoomSignaling(params: {
   candidates?: string[];
 }): Promise<void> {
   const roomId = sanitizeRoomCode(params.roomId);
-  const path = `driftRooms/${roomId}`;
-  const updateData: Record<string, unknown> = {
-    updatedAt: serverTimestamp(),
-  };
-
-  if (params.isHost) {
-    if (params.offer !== undefined) updateData.webrtcOffer = params.offer;
-    if (params.candidates !== undefined) updateData.hostCandidates = params.candidates.slice(0, 30);
-  } else {
-    if (params.answer !== undefined) updateData.webrtcAnswer = params.answer;
-    if (params.candidates !== undefined) updateData.guestCandidates = params.candidates.slice(0, 30);
-  }
+  const uid = auth.currentUser?.uid;
+  if (roomId.length < 4 || !uid) return;
+  const roomRef = doc(db, 'driftRooms', roomId);
 
   try {
-    await updateDoc(doc(db, 'driftRooms', roomId), updateData);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToOnlineDriftRoom(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'active') return;
+      if (params.isHost && fresh.hostUid !== uid) return;
+      if (!params.isHost && fresh.guestUid !== uid) return;
+
+      const updateData: Record<string, unknown> = {
+        updatedAt: serverTimestamp(),
+      };
+      if (params.isHost) {
+        if (params.offer !== undefined) updateData.webrtcOffer = params.offer.slice(0, 8192);
+        if (params.candidates !== undefined) updateData.hostCandidates = params.candidates.slice(0, 30);
+      } else {
+        if (params.answer !== undefined) updateData.webrtcAnswer = params.answer.slice(0, 8192);
+        if (params.candidates !== undefined) updateData.guestCandidates = params.candidates.slice(0, 30);
+      }
+      tx.update(roomRef, updateData);
+    });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
+    // Non-fatal if room closed or guest not yet joined during WebRTC ICE gathering
+    console.warn(`Drift signaling sync notice (${roomId}):`, err);
   }
 }
 
@@ -352,18 +358,26 @@ export async function syncDriftTelemetryFallback(
   packetStr: string
 ): Promise<void> {
   const cleanId = sanitizeRoomCode(roomId);
-  const path = `driftRooms/${cleanId}`;
-  const updateData: Record<string, unknown> = {
-    updatedAt: serverTimestamp(),
-  };
-  if (isHost) {
-    updateData.hostTelemetry = packetStr.slice(0, 256);
-  } else {
-    updateData.guestTelemetry = packetStr.slice(0, 256);
-  }
+  const uid = auth.currentUser?.uid;
+  if (cleanId.length < 4 || !uid) return;
+  const roomRef = doc(db, 'driftRooms', cleanId);
 
   try {
-    await updateDoc(doc(db, 'driftRooms', cleanId), updateData);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToOnlineDriftRoom(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'active') return;
+      if (isHost && fresh.hostUid !== uid) return;
+      if (!isHost && fresh.guestUid !== uid) return;
+
+      tx.update(roomRef, {
+        ...(isHost
+          ? { hostTelemetry: packetStr.slice(0, 256) }
+          : { guestTelemetry: packetStr.slice(0, 256) }),
+        updatedAt: serverTimestamp(),
+      });
+    });
   } catch {
     // Non-critical fallback packet throttle
   }
@@ -376,14 +390,26 @@ export async function finishDriftRace(params: {
   endReason: string;
 }): Promise<void> {
   const roomId = sanitizeRoomCode(params.roomId);
+  const uid = auth.currentUser?.uid;
+  if (roomId.length < 4 || !uid) return;
+  const roomRef = doc(db, 'driftRooms', roomId);
   const path = `driftRooms/${roomId}`;
+
   try {
-    await updateDoc(doc(db, 'driftRooms', roomId), {
-      status: 'finished',
-      winnerUid: params.winnerUid.slice(0, 128),
-      winnerName: params.winnerName.slice(0, 40),
-      endReason: params.endReason.slice(0, 140),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToOnlineDriftRoom(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'active') return;
+      if (uid !== fresh.hostUid && uid !== fresh.guestUid) return;
+
+      tx.update(roomRef, {
+        status: 'finished',
+        winnerUid: params.winnerUid.slice(0, 128),
+        winnerName: params.winnerName.slice(0, 40),
+        endReason: params.endReason.slice(0, 140),
+        updatedAt: serverTimestamp(),
+      });
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
@@ -392,9 +418,18 @@ export async function finishDriftRace(params: {
 
 export async function cancelDriftRoom(roomId: string): Promise<void> {
   const cleanId = sanitizeRoomCode(roomId);
+  const uid = auth.currentUser?.uid;
+  if (cleanId.length < 4 || !uid) return;
+  const roomRef = doc(db, 'driftRooms', cleanId);
   const path = `driftRooms/${cleanId}`;
   try {
-    await deleteDoc(doc(db, 'driftRooms', cleanId));
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(roomRef);
+      if (!snap.exists()) return;
+      const fresh = docToOnlineDriftRoom(snap.data() as Record<string, unknown>);
+      if (fresh.status !== 'open' || fresh.hostUid !== uid) return;
+      tx.delete(roomRef);
+    });
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

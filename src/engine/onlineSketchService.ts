@@ -390,6 +390,7 @@ export async function fetchDrawerSecretForTurn(
   user: User,
   expectedTurnSeq: number
 ): Promise<SketchDrawerSecret | null> {
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) return null;
   const cleanId = sanitizeRoomCode(roomId);
   const roomRef = doc(db, 'sketchRooms', cleanId);
   const secretRef = doc(db, 'sketchRooms', cleanId, 'drawerSecret', 'current');
@@ -402,6 +403,7 @@ export async function fetchDrawerSecretForTurn(
       const fresh = docToSketchRoom(roomSnap.data() as Record<string, unknown>);
       if (
         fresh.status !== 'active' ||
+        !fresh.playerUids.includes(user.uid) ||
         fresh.drawerUid !== user.uid ||
         fresh.turnSeq !== expectedTurnSeq
       ) {
@@ -684,7 +686,7 @@ export async function leaveSketchRoom(params: {
         fresh.drawerUid === user.uid
       ) {
         nextPhase = 'round-end';
-        nextEndsAt = Date.now() + 3500;
+        nextEndsAt = Math.round(Date.now() + 3500);
         statusText = `${cleanLeavingName} (drawer) left · Turn ended`;
       }
 
@@ -696,7 +698,7 @@ export async function leaveSketchRoom(params: {
         hostName: nextHostName,
         status: nextStatus,
         phase: nextPhase,
-        turnEndsAtMs: nextEndsAt,
+        turnEndsAtMs: Math.max(0, Math.round(nextEndsAt)),
         winnerUid: nextWinnerUid,
         winnerName: nextWinnerName,
         lastStatusText: statusText.slice(0, 140),
@@ -746,7 +748,7 @@ export async function startSketchGame(room: SketchRoom, players: SketchPlayer[])
         wordReveal: '',
         guessedUids: [],
         clearSeq: fresh.clearSeq,
-        turnEndsAtMs: Date.now() + 16000,
+        turnEndsAtMs: Math.round(Date.now() + 16000),
         lastStatusText: `Round 1/${fresh.totalRounds} · ${drawerName} is picking a word`.slice(0, 140),
         updatedAt: serverTimestamp(),
       });
@@ -761,6 +763,7 @@ export async function ensureDrawerWordChoices(
   user: User,
   recentlyUsed: string[] = []
 ): Promise<SketchDrawerSecret | null> {
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) return null;
   const roomRef = doc(db, 'sketchRooms', room.id);
   const secretRef = doc(db, 'sketchRooms', room.id, 'drawerSecret', 'current');
   const path = `sketchRooms/${room.id}/drawerSecret/current`;
@@ -774,6 +777,7 @@ export async function ensureDrawerWordChoices(
         fresh.status !== 'active' ||
         fresh.phase !== 'choosing' ||
         fresh.turnSeq !== room.turnSeq ||
+        !fresh.playerUids.includes(user.uid) ||
         fresh.drawerUid !== user.uid
       ) {
         return null;
@@ -791,7 +795,7 @@ export async function ensureDrawerWordChoices(
         }
       }
 
-      const wordChoices = pickThreeWordChoices(fresh.wordPack, recentlyUsed);
+      const wordChoices = pickThreeWordChoices(fresh.wordPack, recentlyUsed).map((w) => w.slice(0, 40));
       tx.set(secretRef, {
         id: 'current',
         roomId: room.id,
@@ -824,7 +828,9 @@ export async function selectSketchWord(params: {
   wordChoices: string[];
 }): Promise<void> {
   const { room, user, word, wordChoices } = params;
+  if (!auth.currentUser || auth.currentUser.uid !== user.uid) return;
   const cleanWord = normalizeSketchWord(word).slice(0, 40);
+  if (!cleanWord) return;
   const wordHash = await hashSketchWord(room.id, cleanWord);
   const wordHint = buildWordBlankMask(cleanWord, []);
   const path = `sketchRooms/${room.id}`;
@@ -838,14 +844,14 @@ export async function selectSketchWord(params: {
       const fresh = docToSketchRoom(snap.data() as Record<string, unknown>);
       if (fresh.status !== 'active' || fresh.phase !== 'choosing') return;
       if (fresh.turnSeq !== room.turnSeq) return;
-      if (fresh.drawerUid !== user.uid) return;
+      if (!fresh.playerUids.includes(user.uid) || fresh.drawerUid !== user.uid) return;
 
       tx.set(secretRef, {
         id: 'current',
         roomId: room.id,
         drawerUid: user.uid,
         turnSeq: fresh.turnSeq,
-        wordChoices: wordChoices.slice(0, 3),
+        wordChoices: wordChoices.slice(0, 3).map((w) => w.slice(0, 40)),
         chosenWord: cleanWord,
         updatedAt: serverTimestamp(),
       });
@@ -857,7 +863,7 @@ export async function selectSketchWord(params: {
         wordReveal: '',
         guessedUids: [],
         clearSeq: Math.min(500, fresh.clearSeq + 1),
-        turnEndsAtMs: Date.now() + fresh.drawTimeSec * 1000,
+        turnEndsAtMs: Math.round(Date.now() + fresh.drawTimeSec * 1000),
         lastStatusText: `${fresh.drawerName} is drawing!`.slice(0, 140),
         updatedAt: serverTimestamp(),
       });
@@ -1204,7 +1210,7 @@ export async function endSketchTurn(params: {
       tx.update(roomRef, {
         phase: 'round-end',
         wordReveal: wordReveal.slice(0, 40),
-        turnEndsAtMs: Date.now() + 5500,
+        turnEndsAtMs: Math.round(Date.now() + 5500),
         lastStatusText: reasonText.slice(0, 140),
         updatedAt: serverTimestamp(),
       });
@@ -1267,7 +1273,7 @@ export async function advanceSketchTurn(params: {
           wordReveal: fresh.wordReveal,
           guessedUids: fresh.guessedUids,
           clearSeq: fresh.clearSeq,
-          turnEndsAtMs: Date.now(),
+          turnEndsAtMs: Math.round(Date.now()),
           winnerUid,
           winnerName,
           lastStatusText: `${winnerName} wins SketchRush (${champ?.score ?? 0} pts)!`.slice(0, 140),
@@ -1296,7 +1302,7 @@ export async function advanceSketchTurn(params: {
         wordReveal: '',
         guessedUids: [],
         clearSeq: Math.min(500, fresh.clearSeq + 1),
-        turnEndsAtMs: Date.now() + 16000,
+        turnEndsAtMs: Math.round(Date.now() + 16000),
         winnerUid: '',
         winnerName: '',
         lastStatusText: `Round ${nextRound}/${fresh.totalRounds} · ${nextDrawerName} is picking a word`.slice(0, 140),
