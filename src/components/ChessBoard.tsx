@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Chess, type Square, type PieceSymbol } from 'chess.js';
 import type {
   BoardAnnotationColor,
@@ -1306,57 +1307,14 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         )}
         </div>
 
-        {/* TikTok Edit Brilliant Move Visual Overlay */}
+        {/* Board-Square Impact Ring & Emblem */}
         {brilliantEdit && brilliantEditPos && (
           <div
             key={`tiktok-fx-${brilliantEdit.key}`}
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 z-35 overflow-hidden"
           >
-            {/* Beat-cut flash frame */}
             <div className="absolute inset-0 bg-cyan-100 animate-tiktok-flash-cut" />
-
-            {/* Subtle dark vignette for cinema contrast */}
-            <div
-              className="absolute inset-0"
-              style={{
-                background: `radial-gradient(circle at ${brilliantEditPos.leftPct}% ${brilliantEditPos.topPct}%, transparent 14%, rgba(9, 9, 11, 0.52) 78%, rgba(9, 9, 11, 0.82) 100%)`,
-              }}
-            />
-
-            {/* Cinema letterbox bars */}
-            <div className="absolute inset-x-0 top-0 h-[9.5%] bg-stone-950/95 animate-tiktok-letterbox-top" />
-            <div className="absolute inset-x-0 bottom-0 h-[9.5%] bg-stone-950/95 animate-tiktok-letterbox-bottom" />
-
-            {/* Radial speed-lines burst centered on the sacrifice square */}
-            <svg
-              viewBox="0 0 200 200"
-              style={{
-                left: `${brilliantEditPos.leftPct}%`,
-                top: `${brilliantEditPos.topPct}%`,
-              }}
-              className="absolute h-[170%] w-[170%] animate-tiktok-speed-lines"
-            >
-              {Array.from({ length: 24 }, (_, idx) => {
-                const angle = (idx * 15 * Math.PI) / 180;
-                const innerR = idx % 2 === 0 ? 22 : 30;
-                const outerR = 98;
-                return (
-                  <line
-                    key={idx}
-                    x1={100 + Math.cos(angle) * innerR}
-                    y1={100 + Math.sin(angle) * innerR}
-                    x2={100 + Math.cos(angle) * outerR}
-                    y2={100 + Math.sin(angle) * outerR}
-                    stroke={idx % 3 === 0 ? 'rgba(34, 211, 238, 0.55)' : 'rgba(255, 255, 255, 0.42)'}
-                    strokeWidth={idx % 2 === 0 ? 1.8 : 1}
-                    strokeLinecap="round"
-                  />
-                );
-              })}
-            </svg>
-
-            {/* Dual expanding cyan energy shockwaves from target square */}
             <span
               style={{
                 left: `${brilliantEditPos.leftPct}%`,
@@ -1364,16 +1322,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               }}
               className="absolute h-[18%] w-[18%] rounded-full border-[3px] border-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.85)] animate-tiktok-shockwave"
             />
-            <span
-              style={{
-                left: `${brilliantEditPos.leftPct}%`,
-                top: `${brilliantEditPos.topPct}%`,
-                animationDelay: '130ms',
-              }}
-              className="absolute h-[18%] w-[18%] rounded-full border-2 border-white/80 animate-tiktok-shockwave"
-            />
-
-            {/* Brilliant !! emblem slam over the target square */}
             <div
               style={{
                 left: `${brilliantEditPos.leftPct}%`,
@@ -1383,33 +1331,218 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
             >
               !!
             </div>
-
-            {/* Kinetic TikTok caption block */}
-            <div
-              className={`absolute inset-x-4 flex flex-col items-center text-center animate-tiktok-caption-slam ${
-                brilliantEditPos.topPct > 55 ? 'top-[13%]' : 'bottom-[13%]'
-              }`}
-            >
-              <div
-                className="font-display text-2xl sm:text-4xl font-black italic uppercase tracking-tight text-white leading-none"
-                style={{
-                  textShadow:
-                    '-3px 0 0 rgba(34, 211, 238, 0.95), 3px 0 0 rgba(244, 63, 94, 0.92), 0 4px 18px rgba(0, 0, 0, 0.9)',
-                }}
-              >
-                {brilliantEdit.isRookSacrifice ? 'THE ROOK!!' : 'BRILLIANT!!'}
-              </div>
-              <div
-                className="mt-1.5 font-mono text-[11px] sm:text-xs font-bold tracking-[0.2em] uppercase text-cyan-200"
-                style={{
-                  textShadow: '0 2px 10px rgba(0, 0, 0, 0.95)',
-                }}
-              >
-                {brilliantEdit.san} !! · {brilliantEdit.isRookSacrifice ? 'ROOK SACRIFICE' : 'TACTICAL SACRIFICE'}
-              </div>
-            </div>
           </div>
         )}
+
+        {/* Full-Viewport TikTok Edit Takeover */}
+        {brilliantEdit &&
+          typeof document !== 'undefined' &&
+          (() => {
+            const landed = brilliantEdit.square ? gameAtFen.get(brilliantEdit.square) : undefined;
+            const heroPieceType: PieceSymbol =
+              brilliantEdit.pieceType ?? landed?.type ?? (brilliantEdit.isRookSacrifice ? 'r' : 'q');
+            const heroPieceColor: PlayerColor =
+              brilliantEdit.pieceColor ?? landed?.color ?? 'w';
+
+            return createPortal(
+              <div
+                key={`tiktok-fullscreen-${brilliantEdit.key}`}
+                aria-hidden="true"
+                className="pointer-events-none fixed inset-0 z-[120] overflow-hidden select-none"
+              >
+                {/* Full-screen phonk color-grade & contrast backdrop */}
+                <div className="absolute inset-0 animate-tiktok-screen-grade" />
+
+                {/* Full-screen beat-synced camera quake stage */}
+                <div className="relative h-full w-full animate-tiktok-screen-quake">
+                  {/* Deep edge vignette + neon cyan/rose aura */}
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background:
+                        'radial-gradient(circle at 50% 48%, rgba(34,211,238,0.14) 0%, rgba(9,9,11,0.52) 52%, rgba(2,6,14,0.88) 100%)',
+                      boxShadow:
+                        'inset 0 0 110px rgba(34, 211, 238, 0.38), inset 0 0 210px rgba(244, 63, 94, 0.25)',
+                    }}
+                  />
+
+                  {/* Subtle CRT / TikTok edit scanlines */}
+                  <div
+                    className="absolute inset-0 opacity-35"
+                    style={{
+                      backgroundImage:
+                        'repeating-linear-gradient(to bottom, transparent 0px, transparent 3px, rgba(255,255,255,0.06) 4px)',
+                    }}
+                  />
+
+                  {/* Diagonal laser slash streaks */}
+                  <div
+                    className="absolute left-1/2 top-1/2 h-[3px] w-[140vmax] -translate-x-1/2 -translate-y-1/2 -rotate-12 opacity-65"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, transparent 0%, rgba(34,211,238,0.85) 35%, rgba(255,255,255,0.95) 50%, rgba(244,63,94,0.85) 65%, transparent 100%)',
+                    }}
+                  />
+                  <div
+                    className="absolute left-1/2 top-1/2 h-[2px] w-[140vmax] -translate-x-1/2 -translate-y-1/2 rotate-[16deg] opacity-45"
+                    style={{
+                      background:
+                        'linear-gradient(90deg, transparent 0%, rgba(244,63,94,0.8) 38%, rgba(255,255,255,0.9) 50%, rgba(34,211,238,0.8) 62%, transparent 100%)',
+                    }}
+                  />
+
+                  {/* Multi-beat full-screen flash cuts */}
+                  <div className="absolute inset-0 bg-cyan-50 animate-tiktok-flash-cut" />
+
+                  {/* Massive rotating speed-lines starburst across whole screen */}
+                  <svg
+                    viewBox="0 0 200 200"
+                    className="absolute left-1/2 top-1/2 h-[190vmax] w-[190vmax] animate-tiktok-speed-lines"
+                  >
+                    {Array.from({ length: 36 }, (_, idx) => {
+                      const angle = (idx * 10 * Math.PI) / 180;
+                      const innerR = idx % 2 === 0 ? 18 : 26;
+                      const outerR = 100;
+                      return (
+                        <line
+                          key={idx}
+                          x1={100 + Math.cos(angle) * innerR}
+                          y1={100 + Math.sin(angle) * innerR}
+                          x2={100 + Math.cos(angle) * outerR}
+                          y2={100 + Math.sin(angle) * outerR}
+                          stroke={
+                            idx % 4 === 0
+                              ? 'rgba(34, 211, 238, 0.72)'
+                              : idx % 4 === 2
+                                ? 'rgba(244, 63, 94, 0.52)'
+                                : 'rgba(255, 255, 255, 0.45)'
+                          }
+                          strokeWidth={idx % 3 === 0 ? 1.7 : 0.85}
+                          strokeLinecap="round"
+                        />
+                      );
+                    })}
+                  </svg>
+
+                  {/* Fullscreen dual-bar expanding shockwave rings */}
+                  <span
+                    style={{ left: '50%', top: '46%' }}
+                    className="absolute h-28 w-28 sm:h-40 sm:w-40 rounded-full border-[4px] border-cyan-300 shadow-[0_0_45px_rgba(34,211,238,0.95)] animate-tiktok-shockwave"
+                  />
+                  <span
+                    style={{ left: '50%', top: '46%', animationDelay: '160ms' }}
+                    className="absolute h-28 w-28 sm:h-40 sm:w-40 rounded-full border-[3px] border-rose-400/90 shadow-[0_0_36px_rgba(244,63,94,0.8)] animate-tiktok-shockwave"
+                  />
+                  <span
+                    style={{ left: '50%', top: '46%', animationDelay: '1715ms' }}
+                    className="absolute h-28 w-28 sm:h-40 sm:w-40 rounded-full border-[4px] border-white/95 shadow-[0_0_50px_rgba(255,255,255,0.9)] animate-tiktok-shockwave"
+                  />
+
+                  {/* Center-stage Hero Piece + Chromatic RGB Echoes + !! Emblem */}
+                  <div className="absolute inset-0 flex flex-col items-center justify-center px-4 pb-6">
+                    <div className="relative flex items-center justify-center animate-tiktok-hero-piece">
+                      <div className="absolute h-48 w-48 sm:h-72 sm:w-72 rounded-full bg-cyan-400/35 blur-3xl" />
+                      <div className="absolute h-36 w-36 sm:h-56 sm:w-56 rounded-full bg-rose-500/25 blur-2xl" />
+
+                      {/* Cyan RGB ghost */}
+                      <div
+                        className="absolute h-36 w-36 sm:h-52 sm:w-52 md:h-60 md:w-60 animate-tiktok-rgb-cyan"
+                        style={{ filter: 'drop-shadow(0 0 22px rgba(34,211,238,0.95)) opacity(0.65)' }}
+                      >
+                        <ChessPieceSvg
+                          type={heroPieceType}
+                          color={heroPieceColor}
+                          pieceSet={pieceSet}
+                        />
+                      </div>
+
+                      {/* Rose RGB ghost */}
+                      <div
+                        className="absolute h-36 w-36 sm:h-52 sm:w-52 md:h-60 md:w-60 animate-tiktok-rgb-rose"
+                        style={{ filter: 'drop-shadow(0 0 22px rgba(244,63,94,0.95)) opacity(0.65)' }}
+                      >
+                        <ChessPieceSvg
+                          type={heroPieceType}
+                          color={heroPieceColor}
+                          pieceSet={pieceSet}
+                        />
+                      </div>
+
+                      {/* Main crisp hero piece */}
+                      <div
+                        className="relative h-36 w-36 sm:h-52 sm:w-52 md:h-60 md:w-60"
+                        style={{ filter: 'drop-shadow(0 18px 36px rgba(0,0,0,0.85))' }}
+                      >
+                        <ChessPieceSvg
+                          type={heroPieceType}
+                          color={heroPieceColor}
+                          pieceSet={pieceSet}
+                        />
+                      </div>
+
+                      {/* Oversized Brilliant !! badge */}
+                      <div
+                        style={{ left: '84%', top: '14%' }}
+                        className="absolute flex h-14 w-14 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-[#26C2A3] text-white font-mono text-2xl sm:text-4xl font-black tracking-tighter ring-4 ring-white shadow-[0_0_40px_rgba(38,194,163,0.98)] animate-tiktok-badge-slam"
+                      >
+                        !!
+                      </div>
+                    </div>
+
+                    {/* Massive Full-Viewport Kinetic Typography */}
+                    <div className="mt-2 sm:mt-4 flex flex-col items-center text-center animate-tiktok-caption-slam">
+                      <div
+                        className="font-mono text-xs sm:text-sm font-black uppercase tracking-[0.38em] text-cyan-300"
+                        style={{ textShadow: '0 2px 12px rgba(0,0,0,0.95)' }}
+                      >
+                        {brilliantEdit.isRookSacrifice
+                          ? 'AND HE SACRIFICES...'
+                          : 'STOCKFISH BRILLIANT MOVE'}
+                      </div>
+                      <div
+                        className="mt-1 font-display text-5xl sm:text-7xl md:text-8xl font-black italic uppercase tracking-tight text-white leading-[0.92]"
+                        style={{
+                          textShadow:
+                            '-5px 0 0 rgba(34, 211, 238, 0.98), 5px 0 0 rgba(244, 63, 94, 0.95), 0 10px 32px rgba(0, 0, 0, 0.95)',
+                        }}
+                      >
+                        {brilliantEdit.isRookSacrifice ? 'THE ROOK!!' : 'BRILLIANT!!'}
+                      </div>
+                      <div
+                        className="mt-2 sm:mt-3 font-mono text-base sm:text-xl font-extrabold tracking-[0.26em] uppercase text-white"
+                        style={{
+                          textShadow:
+                            '-2px 0 0 rgba(34, 211, 238, 0.9), 2px 0 0 rgba(244, 63, 94, 0.85), 0 3px 16px rgba(0, 0, 0, 0.95)',
+                        }}
+                      >
+                        {brilliantEdit.san} !! ·{' '}
+                        {brilliantEdit.isRookSacrifice ? 'ROOK SACRIFICE' : 'ABSOLUTE CINEMA'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Widescreen Cinema Letterbox Bars */}
+                <div className="fixed inset-x-0 top-0 h-[8vh] sm:h-[10.5vh] border-b border-cyan-400/50 bg-stone-950/96 animate-tiktok-letterbox-top flex items-end justify-between px-4 sm:px-8 pb-2">
+                  <span className="font-mono text-[10px] sm:text-xs font-bold tracking-[0.24em] text-rose-400">
+                    ● REC // BRILLIANT EDIT
+                  </span>
+                  <span className="font-mono text-[10px] sm:text-xs font-bold tracking-[0.24em] text-cyan-300">
+                    140 BPM · !!
+                  </span>
+                </div>
+                <div className="fixed inset-x-0 bottom-0 h-[8vh] sm:h-[10.5vh] border-t border-cyan-400/50 bg-stone-950/96 animate-tiktok-letterbox-bottom flex items-start justify-between px-4 sm:px-8 pt-2">
+                  <span className="font-mono text-[10px] sm:text-xs font-semibold tracking-[0.22em] text-stone-400 uppercase">
+                    SquareEight Cinema
+                  </span>
+                  <span className="font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em] text-cyan-200 uppercase">
+                    {brilliantEdit.san} !!
+                  </span>
+                </div>
+              </div>,
+              document.body
+            );
+          })()}
 
         {/* History Review Notice */}
         {isReviewingHistory && !isPlanningMode && (

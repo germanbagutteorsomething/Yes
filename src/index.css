@@ -214,33 +214,37 @@
     transform: scale(1) translate3d(0, 0, 0) rotate(0deg);
     filter: contrast(1) saturate(1) brightness(1);
   }
-  7% {
-    transform: scale(1.12) translate3d(-4px, 3px, 0) rotate(-1.3deg);
-    filter: contrast(1.65) saturate(0.05) brightness(1.24);
+  4% {
+    transform: scale(1.18) translate3d(-6px, 4px, 0) rotate(-1.8deg);
+    filter: contrast(1.85) saturate(0.05) brightness(1.3);
   }
-  14% {
-    transform: scale(1.07) translate3d(5px, -4px, 0) rotate(1.1deg);
-    filter: contrast(1.45) saturate(0.08) brightness(1.05);
+  12.5% {
+    transform: scale(1.1) translate3d(5px, -4px, 0) rotate(1.3deg);
+    filter: contrast(1.55) saturate(0.1) brightness(1.1);
   }
-  22% {
-    transform: scale(1.13) translate3d(-3px, -2px, 0) rotate(-0.8deg);
-    filter: contrast(1.5) saturate(0.12) brightness(1.12);
+  25% {
+    transform: scale(1.16) translate3d(-4px, -3px, 0) rotate(-1.1deg);
+    filter: contrast(1.6) saturate(0.15) brightness(1.18);
   }
-  32% {
-    transform: scale(1.05) translate3d(3px, 3px, 0) rotate(0.6deg);
-    filter: contrast(1.38) saturate(0.25) brightness(1.06);
+  37.5% {
+    transform: scale(1.08) translate3d(4px, 3px, 0) rotate(0.9deg);
+    filter: contrast(1.45) saturate(1.4) brightness(1.08);
   }
-  44% {
-    transform: scale(1.1) translate3d(-2px, 1px, 0) rotate(-0.35deg);
-    filter: contrast(1.25) saturate(1.3) brightness(1.08);
+  50% {
+    transform: scale(1.2) translate3d(-5px, 2px, 0) rotate(-1.5deg);
+    filter: contrast(1.8) saturate(0.08) brightness(1.25);
   }
-  58% {
-    transform: scale(1.04) translate3d(1px, -1px, 0) rotate(0.2deg);
-    filter: contrast(1.14) saturate(1.18) brightness(1.03);
+  62.5% {
+    transform: scale(1.1) translate3d(3px, -3px, 0) rotate(0.9deg);
+    filter: contrast(1.35) saturate(1.35) brightness(1.08);
   }
-  78% {
-    transform: scale(1.02) translate3d(0, 0, 0) rotate(0deg);
-    filter: contrast(1.06) saturate(1.08) brightness(1);
+  75% {
+    transform: scale(1.13) translate3d(-2px, 2px, 0) rotate(-0.6deg);
+    filter: contrast(1.28) saturate(1.25) brightness(1.06);
+  }
+  87.5% {
+    transform: scale(1.06) translate3d(1px, -1px, 0) rotate(0.3deg);
+    filter: contrast(1.15) saturate(1.12) brightness(1.02);
   }
   100% {
     transform: scale(1) translate3d(0, 0, 0) rotate(0deg);
@@ -248,28 +252,88 @@
   }
 }
 
-@keyframes tiktok-flash-cut {
+@keyframes tiktok-screen-grade {
   0% {
-    opacity: 0.92;
+    backdrop-filter: contrast(1) saturate(1) brightness(1);
+    background-color: rgba(9, 9, 11, 0);
   }
-  8% {
-    opacity: 0;
+  4% {
+    backdrop-filter: contrast(1.9) saturate(0.05) brightness(0.95);
+    background-color: rgba(4, 10, 18, 0.58);
   }
-  18% {
-    opacity: 0.45;
+  12.5% {
+    backdrop-filter: contrast(1.65) saturate(0.15) brightness(0.76);
+    background-color: rgba(4, 10, 18, 0.66);
   }
-  26% {
-    opacity: 0;
+  25% {
+    backdrop-filter: contrast(1.75) saturate(0.1) brightness(0.72);
+    background-color: rgba(4, 10, 18, 0.68);
   }
-  42% {
-    opacity: 0.35;
+  37.5% {
+    backdrop-filter: contrast(1.5) saturate(1.45) brightness(0.78);
+    background-color: rgba(4, 10, 18, 0.62);
   }
-  54% {
-    opacity: 0;
+  50% {
+    backdrop-filter: contrast(1.95) saturate(0.05) brightness(0.92);
+    background-color: rgba(4, 10, 18, 0.66);
+  }
+  62.5% {
+    backdrop-filter: contrast(1.55) saturate(1.4) brightness(0.76);
+    background-color: rgba(4, 10, 18, 0.62);
+  }
+  75% {
+    backdrop-filter: contrast(1.45) saturate(1.25) brightness(0.8);
+    background-color: rgba(4, 10, 18, 0.55);
+  }
+  87.5% {
+    backdrop-filter: contrast(1.2) saturate(1.1) brightness(0.88);
+    background-color: rgba(4, 10, 18, 0.35);
   }
   100% {
-    opacity: 0;
+    backdrop-filter: contrast(1) saturate(1) brightness(1);
+    background-color: rgba(9, 9, 11, 0);
   }
+}
+
+@keyframes tiktok-screen-quake {
+  0% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+  2.5% { transform: translate3d(-12px, 8px, 0) scale(1.06) rotate(-1.4deg); }
+  5% { transform: translate3d(10px, -9px, 0) scale(1.03) rotate(1.1deg); }
+  8% { transform: translate3d(-6px, 4px, 0) scale(1.02) rotate(-0.4deg); }
+  12.5% { transform: translate3d(8px, -6px, 0) scale(1.045) rotate(0.9deg); }
+  16% { transform: translate3d(-4px, 3px, 0) scale(1.01) rotate(-0.3deg); }
+  25% { transform: translate3d(-9px, -6px, 0) scale(1.05) rotate(-1deg); }
+  29% { transform: translate3d(5px, 4px, 0) scale(1.015) rotate(0.4deg); }
+  37.5% { transform: translate3d(7px, 5px, 0) scale(1.04) rotate(0.8deg); }
+  42% { transform: translate3d(0, 0, 0) scale(1.01) rotate(0deg); }
+  50% { transform: translate3d(-14px, 9px, 0) scale(1.075) rotate(-1.6deg); }
+  54% { transform: translate3d(11px, -8px, 0) scale(1.04) rotate(1.2deg); }
+  62.5% { transform: translate3d(8px, -5px, 0) scale(1.04) rotate(0.8deg); }
+  67% { transform: translate3d(-3px, 2px, 0) scale(1.01) rotate(-0.2deg); }
+  75% { transform: translate3d(-7px, 5px, 0) scale(1.045) rotate(-0.8deg); }
+  80% { transform: translate3d(3px, -2px, 0) scale(1.01) rotate(0.2deg); }
+  87.5% { transform: translate3d(5px, -4px, 0) scale(1.025) rotate(0.4deg); }
+  100% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+}
+
+@keyframes tiktok-flash-cut {
+  0% { opacity: 0.96; }
+  5% { opacity: 0; }
+  12.5% { opacity: 0.42; }
+  17% { opacity: 0; }
+  25% { opacity: 0.32; }
+  29% { opacity: 0; }
+  37.5% { opacity: 0.48; }
+  42% { opacity: 0; }
+  50% { opacity: 0.85; }
+  55% { opacity: 0; }
+  62.5% { opacity: 0.36; }
+  67% { opacity: 0; }
+  75% { opacity: 0.3; }
+  80% { opacity: 0; }
+  87.5% { opacity: 0.25; }
+  92% { opacity: 0; }
+  100% { opacity: 0; }
 }
 
 @keyframes tiktok-letterbox-bar {
@@ -277,13 +341,13 @@
     transform: scaleY(0);
     opacity: 0;
   }
-  10% {
+  5% {
+    transform: scaleY(1);
+    opacity: 0.98;
+  }
+  88% {
     transform: scaleY(1);
     opacity: 0.96;
-  }
-  82% {
-    transform: scaleY(1);
-    opacity: 0.94;
   }
   100% {
     transform: scaleY(0);
@@ -293,14 +357,14 @@
 
 @keyframes tiktok-shockwave {
   0% {
-    transform: translate(-50%, -50%) scale(0.25);
-    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.18);
+    opacity: 0.96;
   }
-  55% {
+  50% {
     opacity: 0.72;
   }
   100% {
-    transform: translate(-50%, -50%) scale(5.4);
+    transform: translate(-50%, -50%) scale(9.5);
     opacity: 0;
   }
 }
@@ -310,120 +374,224 @@
     transform: translate(-50%, -50%) scale(0.75) rotate(0deg);
     opacity: 0;
   }
-  12% {
-    transform: translate(-50%, -50%) scale(1.02) rotate(5deg);
-    opacity: 0.85;
+  6% {
+    transform: translate(-50%, -50%) scale(1.04) rotate(6deg);
+    opacity: 0.95;
   }
-  45% {
-    transform: translate(-50%, -50%) scale(1.1) rotate(12deg);
-    opacity: 0.7;
+  50% {
+    transform: translate(-50%, -50%) scale(1.16) rotate(22deg);
+    opacity: 0.82;
   }
-  85% {
-    opacity: 0.28;
+  88% {
+    opacity: 0.4;
   }
   100% {
-    transform: translate(-50%, -50%) scale(1.22) rotate(18deg);
+    transform: translate(-50%, -50%) scale(1.3) rotate(36deg);
     opacity: 0;
   }
 }
 
-@keyframes tiktok-badge-slam {
+@keyframes tiktok-hero-piece {
   0% {
-    transform: translate(-50%, -50%) scale(2.8) rotate(-22deg);
+    transform: scale(2.8) translate3d(0, -40px, 0) rotate(-18deg);
     opacity: 0;
   }
-  14% {
-    transform: translate(-50%, -50%) scale(1.05) rotate(6deg);
+  6% {
+    transform: scale(1.05) translate3d(0, 0, 0) rotate(5deg);
     opacity: 1;
   }
-  26% {
-    transform: translate(-50%, -50%) scale(1.24) rotate(-4deg);
+  12.5% {
+    transform: scale(1.22) translate3d(-4px, -4px, 0) rotate(-5deg);
     opacity: 1;
   }
-  44% {
-    transform: translate(-50%, -50%) scale(1.06) rotate(0deg);
+  25% {
+    transform: scale(1.12) translate3d(4px, 2px, 0) rotate(4deg);
     opacity: 1;
   }
-  82% {
+  37.5% {
+    transform: scale(1.2) translate3d(-3px, 0, 0) rotate(-4deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.32) translate3d(0, -6px, 0) rotate(6deg);
+    opacity: 1;
+  }
+  62.5% {
+    transform: scale(1.14) translate3d(3px, 2px, 0) rotate(-3deg);
+    opacity: 1;
+  }
+  75% {
+    transform: scale(1.2) translate3d(-2px, -2px, 0) rotate(3deg);
+    opacity: 1;
+  }
+  88% {
+    transform: scale(1.06) translate3d(0, 0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.75) translate3d(0, 14px, 0) rotate(0deg);
+    opacity: 0;
+  }
+}
+
+@keyframes tiktok-rgb-ghost-cyan {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0; }
+  6% { transform: translate3d(-18px, -6px, 0) scale(1.08); opacity: 0.78; }
+  12.5% { transform: translate3d(-10px, 4px, 0) scale(1.04); opacity: 0.52; }
+  25% { transform: translate3d(-16px, -3px, 0) scale(1.06); opacity: 0.65; }
+  50% { transform: translate3d(-24px, 6px, 0) scale(1.12); opacity: 0.85; }
+  62.5% { transform: translate3d(-12px, -4px, 0) scale(1.04); opacity: 0.55; }
+  88% { transform: translate3d(-6px, 0, 0) scale(1); opacity: 0.35; }
+}
+
+@keyframes tiktok-rgb-ghost-rose {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0; }
+  6% { transform: translate3d(18px, 6px, 0) scale(1.08); opacity: 0.78; }
+  12.5% { transform: translate3d(10px, -4px, 0) scale(1.04); opacity: 0.52; }
+  25% { transform: translate3d(16px, 3px, 0) scale(1.06); opacity: 0.65; }
+  50% { transform: translate3d(24px, -6px, 0) scale(1.12); opacity: 0.85; }
+  62.5% { transform: translate3d(12px, 4px, 0) scale(1.04); opacity: 0.55; }
+  88% { transform: translate3d(6px, 0, 0) scale(1); opacity: 0.35; }
+}
+
+@keyframes tiktok-badge-slam {
+  0% {
+    transform: translate(-50%, -50%) scale(3.2) rotate(-25deg);
+    opacity: 0;
+  }
+  7% {
+    transform: translate(-50%, -50%) scale(1.05) rotate(8deg);
+    opacity: 1;
+  }
+  12.5% {
+    transform: translate(-50%, -50%) scale(1.28) rotate(-5deg);
+    opacity: 1;
+  }
+  25% {
+    transform: translate(-50%, -50%) scale(1.12) rotate(3deg);
+    opacity: 1;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.3) rotate(-6deg);
+    opacity: 1;
+  }
+  88% {
     transform: translate(-50%, -50%) scale(1) rotate(0deg);
     opacity: 1;
   }
   100% {
-    transform: translate(-50%, -50%) scale(0.85) rotate(0deg);
+    transform: translate(-50%, -50%) scale(0.8) rotate(0deg);
     opacity: 0;
   }
 }
 
 @keyframes tiktok-caption-slam {
   0% {
-    transform: translate3d(0, 18px, 0) scale(1.45) skewX(-8deg);
+    transform: translate3d(0, 32px, 0) scale(1.65) skewX(-9deg);
     opacity: 0;
   }
-  12% {
+  7% {
     transform: translate3d(0, 0, 0) scale(1) skewX(-6deg);
     opacity: 1;
   }
-  24% {
-    transform: translate3d(-3px, 0, 0) scale(1.07) skewX(-6deg);
+  12.5% {
+    transform: translate3d(-6px, 0, 0) scale(1.1) skewX(-6deg);
     opacity: 1;
   }
-  36% {
-    transform: translate3d(3px, 0, 0) scale(0.98) skewX(-6deg);
+  25% {
+    transform: translate3d(5px, -2px, 0) scale(1.04) skewX(-6deg);
     opacity: 1;
   }
-  48% {
-    transform: translate3d(0, -2px, 0) scale(1.05) skewX(-6deg);
+  37.5% {
+    transform: translate3d(-4px, 2px, 0) scale(1.09) skewX(-6deg);
     opacity: 1;
   }
-  84% {
+  50% {
+    transform: translate3d(0, -4px, 0) scale(1.14) skewX(-6deg);
+    opacity: 1;
+  }
+  62.5% {
+    transform: translate3d(4px, 0, 0) scale(1.05) skewX(-6deg);
+    opacity: 1;
+  }
+  75% {
+    transform: translate3d(-3px, 0, 0) scale(1.08) skewX(-6deg);
+    opacity: 1;
+  }
+  88% {
     transform: translate3d(0, 0, 0) scale(1) skewX(-6deg);
     opacity: 1;
   }
   100% {
-    transform: translate3d(0, -10px, 0) scale(0.94) skewX(-6deg);
+    transform: translate3d(0, -14px, 0) scale(0.92) skewX(-6deg);
     opacity: 0;
   }
 }
 
 .animate-tiktok-board-edit {
-  animation: tiktok-board-edit 2100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tiktok-board-edit 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, filter;
 }
 
+.animate-tiktok-screen-grade {
+  animation: tiktok-screen-grade 3430ms linear both;
+  will-change: backdrop-filter, background-color;
+}
+
+.animate-tiktok-screen-quake {
+  animation: tiktok-screen-quake 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform;
+}
+
 .animate-tiktok-flash-cut {
-  animation: tiktok-flash-cut 2100ms linear both;
+  animation: tiktok-flash-cut 3430ms linear both;
   will-change: opacity;
 }
 
 .animate-tiktok-letterbox-top {
   transform-origin: top center;
-  animation: tiktok-letterbox-bar 2100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tiktok-letterbox-bar 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
 .animate-tiktok-letterbox-bottom {
   transform-origin: bottom center;
-  animation: tiktok-letterbox-bar 2100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tiktok-letterbox-bar 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
 .animate-tiktok-shockwave {
-  animation: tiktok-shockwave 1350ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tiktok-shockwave 1715ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
 .animate-tiktok-speed-lines {
-  animation: tiktok-speed-lines 2000ms ease-out both;
+  animation: tiktok-speed-lines 3430ms ease-out both;
+  will-change: transform, opacity;
+}
+
+.animate-tiktok-hero-piece {
+  animation: tiktok-hero-piece 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-tiktok-rgb-cyan {
+  animation: tiktok-rgb-ghost-cyan 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.animate-tiktok-rgb-rose {
+  animation: tiktok-rgb-ghost-rose 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
 .animate-tiktok-badge-slam {
-  animation: tiktok-badge-slam 2100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tiktok-badge-slam 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 
 .animate-tiktok-caption-slam {
-  animation: tiktok-caption-slam 2100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tiktok-caption-slam 3430ms cubic-bezier(0.16, 1, 0.3, 1) both;
   will-change: transform, opacity;
 }
 

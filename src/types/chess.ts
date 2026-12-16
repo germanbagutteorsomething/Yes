@@ -1,4 +1,4 @@
-import type { Square } from 'chess.js';
+import type { PieceSymbol, Square } from 'chess.js';
 
 export type AppView = 'play' | 'puzzles' | 'endgames' | 'learn' | 'archive';
 export type GameMode = 'stockfish' | 'two-player' | 'online';
@@ -98,6 +98,8 @@ export interface BrilliantEditEffect {
   square: Square;
   san: string;
   isRookSacrifice: boolean;
+  pieceType?: PieceSymbol;
+  pieceColor?: PlayerColor;
 }
 export type PieceSet = 'classic' | 'neo' | 'pixel';
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';

@@ -204,7 +204,7 @@ import {
   buildCoachReplyComment,
   buildHumanMoveCoachComment,
 } from './utils/liveCoachEngine';
-import { playChessSound } from './utils/sound';
+import { playChessSound, stopBrilliantEditMusic } from './utils/sound';
 import {
   clearSavedMatches,
   deleteSavedMatch,
@@ -518,7 +518,13 @@ export default function App() {
   const brilliantEditTimerRef = useRef<number | null>(null);
 
   const triggerBrilliantEdit = useCallback(
-    (payload: { square: Square; san: string; isRookSac: boolean }) => {
+    (payload: {
+      square: Square;
+      san: string;
+      isRookSac: boolean;
+      pieceType?: PieceSymbol;
+      pieceColor?: PlayerColor;
+    }) => {
       if (brilliantEditTimerRef.current !== null) {
         window.clearTimeout(brilliantEditTimerRef.current);
       }
@@ -527,11 +533,13 @@ export default function App() {
         square: payload.square,
         san: payload.san,
         isRookSacrifice: payload.isRookSac,
+        pieceType: payload.pieceType,
+        pieceColor: payload.pieceColor,
       });
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
-      }, 2150);
+      }, 3480);
     },
     []
   );
@@ -541,6 +549,7 @@ export default function App() {
       if (brilliantEditTimerRef.current !== null) {
         window.clearTimeout(brilliantEditTimerRef.current);
       }
+      stopBrilliantEditMusic();
     };
   }, []);
 
@@ -2060,6 +2069,7 @@ export default function App() {
       setLiveEval(null);
       setPendingRookSacCheck(null);
       setBrilliantEdit(null);
+      stopBrilliantEditMusic();
       setCoachFeed([]);
       setIsCoachEvaluating(false);
       setIsCoachFetchingPlan(false);
@@ -2837,11 +2847,21 @@ export default function App() {
               })
             ) {
               const rookSac = isRookSacrifice(fenBeforeHuman, lastHumanMove.lan);
+              let landedPiece: { type: PieceSymbol; color: PlayerColor } | undefined;
+              try {
+                const afterBoard = new Chess();
+                afterBoard.load(fenAfterHuman, { skipValidation: true });
+                landedPiece = afterBoard.get(lastHumanMove.to as Square);
+              } catch {
+                // Ignore FEN parse fallback
+              }
               playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
               triggerBrilliantEdit({
                 square: lastHumanMove.to as Square,
                 san: lastHumanMove.san,
                 isRookSac: rookSac,
+                pieceType: landedPiece?.type,
+                pieceColor: landedPiece?.color ?? lastHumanMove.color,
               });
             }
 
@@ -3438,11 +3458,21 @@ export default function App() {
         const analyzedMove = analysisResult?.moves[targetIdx];
         if (analyzedMove?.classification === 'brilliant') {
           const rookSac = isRookSacrifice(fenBefore, move.lan);
+          let landedPiece: { type: PieceSymbol; color: PlayerColor } | undefined;
+          try {
+            const afterBoard = new Chess();
+            afterBoard.load(move.fen, { skipValidation: true });
+            landedPiece = afterBoard.get(move.to as Square);
+          } catch {
+            // Ignore
+          }
           playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
           triggerBrilliantEdit({
             square: move.to as Square,
             san: move.san,
             isRookSac: rookSac,
+            pieceType: landedPiece?.type,
+            pieceColor: landedPiece?.color ?? move.color,
           });
         }
         if (variant === 'bomb' && move.isCapture) playChessSound('explosion', soundEnabled);
@@ -4115,11 +4145,22 @@ export default function App() {
           })
         ) {
           const rookSac = isRookSacrifice(target.fenBefore, target.lan);
+          const toSq = target.lan.slice(2, 4) as Square;
+          let landedPiece: { type: PieceSymbol; color: PlayerColor } | undefined;
+          try {
+            const afterBoard = new Chess();
+            afterBoard.load(target.fenAfter, { skipValidation: true });
+            landedPiece = afterBoard.get(toSq);
+          } catch {
+            // Ignore
+          }
           playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
           triggerBrilliantEdit({
-            square: target.lan.slice(2, 4) as Square,
+            square: toSq,
             san: target.san,
             isRookSac: rookSac,
+            pieceType: landedPiece?.type,
+            pieceColor: landedPiece?.color ?? target.color,
           });
         }
       } catch {

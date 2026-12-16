@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Chess, type Square } from 'chess.js';
+import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import {
   CheckCircle2,
   ChevronRight,
@@ -31,7 +31,7 @@ import {
   recordDailyProgress,
   recordPuzzleRushResult,
 } from '../utils/arcadeProgress';
-import { playChessSound } from '../utils/sound';
+import { playChessSound, stopBrilliantEditMusic } from '../utils/sound';
 import { loadPuzzleState, savePuzzleState, type StoredPuzzleState } from '../utils/storage';
 import { ChessBoard } from './ChessBoard';
 
@@ -118,7 +118,13 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
   const brilliantEditTimerRef = useRef<number | null>(null);
 
   const triggerBrilliantEdit = useCallback(
-    (payload: { square: string; san: string; isRookSac: boolean }) => {
+    (payload: {
+      square: string;
+      san: string;
+      isRookSac: boolean;
+      pieceType?: PieceSymbol;
+      pieceColor?: PlayerColor;
+    }) => {
       if (brilliantEditTimerRef.current !== null) {
         window.clearTimeout(brilliantEditTimerRef.current);
       }
@@ -127,11 +133,13 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
         square: payload.square as BrilliantEditEffect['square'],
         san: payload.san,
         isRookSacrifice: payload.isRookSac,
+        pieceType: payload.pieceType,
+        pieceColor: payload.pieceColor,
       });
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
-      }, 2150);
+      }, 3480);
     },
     []
   );
@@ -141,6 +149,7 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
       if (brilliantEditTimerRef.current !== null) {
         window.clearTimeout(brilliantEditTimerRef.current);
       }
+      stopBrilliantEditMusic();
     };
   }, []);
 
@@ -344,10 +353,22 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
       const rookSac = isRookSacrifice(fen, played.lan);
       if (rookSac) {
         playChessSound('rookSacrifice', soundEnabled);
-        triggerBrilliantEdit({ square: played.to, san: played.san, isRookSac: true });
+        triggerBrilliantEdit({
+          square: played.to,
+          san: played.san,
+          isRookSac: true,
+          pieceType: played.piece,
+          pieceColor: played.color,
+        });
       } else if (isTacticalSacrifice(fen, played.lan)) {
         playChessSound('brilliantEdit', soundEnabled);
-        triggerBrilliantEdit({ square: played.to, san: played.san, isRookSac: false });
+        triggerBrilliantEdit({
+          square: played.to,
+          san: played.san,
+          isRookSac: false,
+          pieceType: played.piece,
+          pieceColor: played.color,
+        });
       }
       if (temp.isCheck()) playChessSound('check', soundEnabled);
       else if (played.isCapture()) playChessSound('capture', soundEnabled);
