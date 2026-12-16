@@ -117,13 +117,25 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
   const [brilliantEdit, setBrilliantEdit] = useState<BrilliantEditEffect | null>(null);
   const brilliantEditTimerRef = useRef<number | null>(null);
 
+  const dismissBrilliantEdit = useCallback(() => {
+    if (brilliantEditTimerRef.current !== null) {
+      window.clearTimeout(brilliantEditTimerRef.current);
+      brilliantEditTimerRef.current = null;
+    }
+    setBrilliantEdit(null);
+    stopBrilliantEditMusic();
+  }, []);
+
   const triggerBrilliantEdit = useCallback(
     (payload: {
       square: string;
+      from?: string;
       san: string;
       isRookSac: boolean;
       pieceType?: PieceSymbol;
       pieceColor?: PlayerColor;
+      fenBefore?: string;
+      fenAfter?: string;
     }) => {
       if (brilliantEditTimerRef.current !== null) {
         window.clearTimeout(brilliantEditTimerRef.current);
@@ -131,15 +143,18 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
       setBrilliantEdit({
         key: Date.now() + Math.random(),
         square: payload.square as BrilliantEditEffect['square'],
+        from: payload.from as BrilliantEditEffect['from'],
         san: payload.san,
         isRookSacrifice: payload.isRookSac,
         pieceType: payload.pieceType,
         pieceColor: payload.pieceColor,
+        fenBefore: payload.fenBefore,
+        fenAfter: payload.fenAfter,
       });
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
-      }, 3480);
+      }, 4320);
     },
     []
   );
@@ -350,24 +365,31 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
       setLastMove({ from: played.from, to: played.to, isCapture: played.isCapture() });
       setHintTier(0);
 
+      const afterFen = temp.fen();
       const rookSac = isRookSacrifice(fen, played.lan);
       if (rookSac) {
         playChessSound('rookSacrifice', soundEnabled);
         triggerBrilliantEdit({
           square: played.to,
+          from: played.from,
           san: played.san,
           isRookSac: true,
           pieceType: played.piece,
           pieceColor: played.color,
+          fenBefore: fen,
+          fenAfter: afterFen,
         });
       } else if (isTacticalSacrifice(fen, played.lan)) {
         playChessSound('brilliantEdit', soundEnabled);
         triggerBrilliantEdit({
           square: played.to,
+          from: played.from,
           san: played.san,
           isRookSac: false,
           pieceType: played.piece,
           pieceColor: played.color,
+          fenBefore: fen,
+          fenAfter: afterFen,
         });
       }
       if (temp.isCheck()) playChessSound('check', soundEnabled);
@@ -593,6 +615,7 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
               hintArrow={hintArrow}
               highlights={hintHighlight}
               brilliantEdit={brilliantEdit}
+              onDismissBrilliantEdit={dismissBrilliantEdit}
             />
 
             {subMode === 'rush' && rushPhase !== 'active' && (

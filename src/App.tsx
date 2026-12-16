@@ -517,13 +517,25 @@ export default function App() {
   const [brilliantEdit, setBrilliantEdit] = useState<BrilliantEditEffect | null>(null);
   const brilliantEditTimerRef = useRef<number | null>(null);
 
+  const dismissBrilliantEdit = useCallback(() => {
+    if (brilliantEditTimerRef.current !== null) {
+      window.clearTimeout(brilliantEditTimerRef.current);
+      brilliantEditTimerRef.current = null;
+    }
+    setBrilliantEdit(null);
+    stopBrilliantEditMusic();
+  }, []);
+
   const triggerBrilliantEdit = useCallback(
     (payload: {
       square: Square;
+      from?: Square;
       san: string;
       isRookSac: boolean;
       pieceType?: PieceSymbol;
       pieceColor?: PlayerColor;
+      fenBefore?: string;
+      fenAfter?: string;
     }) => {
       if (brilliantEditTimerRef.current !== null) {
         window.clearTimeout(brilliantEditTimerRef.current);
@@ -531,15 +543,18 @@ export default function App() {
       setBrilliantEdit({
         key: Date.now() + Math.random(),
         square: payload.square,
+        from: payload.from,
         san: payload.san,
         isRookSacrifice: payload.isRookSac,
         pieceType: payload.pieceType,
         pieceColor: payload.pieceColor,
+        fenBefore: payload.fenBefore,
+        fenAfter: payload.fenAfter,
       });
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
-      }, 3480);
+      }, 4320);
     },
     []
   );
@@ -2858,10 +2873,13 @@ export default function App() {
               playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
               triggerBrilliantEdit({
                 square: lastHumanMove.to as Square,
+                from: lastHumanMove.from as Square,
                 san: lastHumanMove.san,
                 isRookSac: rookSac,
                 pieceType: landedPiece?.type,
                 pieceColor: landedPiece?.color ?? lastHumanMove.color,
+                fenBefore: fenBeforeHuman,
+                fenAfter: fenAfterHuman,
               });
             }
 
@@ -3469,10 +3487,13 @@ export default function App() {
           playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
           triggerBrilliantEdit({
             square: move.to as Square,
+            from: move.from as Square,
             san: move.san,
             isRookSac: rookSac,
             pieceType: landedPiece?.type,
             pieceColor: landedPiece?.color ?? move.color,
+            fenBefore,
+            fenAfter: move.fen,
           });
         }
         if (variant === 'bomb' && move.isCapture) playChessSound('explosion', soundEnabled);
@@ -4145,6 +4166,7 @@ export default function App() {
           })
         ) {
           const rookSac = isRookSacrifice(target.fenBefore, target.lan);
+          const fromSq = target.lan.slice(0, 2) as Square;
           const toSq = target.lan.slice(2, 4) as Square;
           let landedPiece: { type: PieceSymbol; color: PlayerColor } | undefined;
           try {
@@ -4157,10 +4179,13 @@ export default function App() {
           playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
           triggerBrilliantEdit({
             square: toSq,
+            from: fromSq,
             san: target.san,
             isRookSac: rookSac,
             pieceType: landedPiece?.type,
             pieceColor: landedPiece?.color ?? target.color,
+            fenBefore: target.fenBefore,
+            fenAfter: target.fenAfter,
           });
         }
       } catch {
@@ -5516,6 +5541,7 @@ export default function App() {
                       onCancelDrop={() => setSelectedDropPiece(null)}
                       hintDropSquare={isPlanningMode ? null : hintDrop?.to ?? null}
                       brilliantEdit={brilliantEdit}
+                      onDismissBrilliantEdit={dismissBrilliantEdit}
                     />
                   </div>
                 </div>

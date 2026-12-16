@@ -96,10 +96,13 @@ export type BoardTheme =
 export interface BrilliantEditEffect {
   key: number;
   square: Square;
+  from?: Square;
   san: string;
   isRookSacrifice: boolean;
   pieceType?: PieceSymbol;
   pieceColor?: PlayerColor;
+  fenBefore?: string;
+  fenAfter?: string;
 }
 export type PieceSet = 'classic' | 'neo' | 'pixel';
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';

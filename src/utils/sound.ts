@@ -126,20 +126,22 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
   const bpm = 140;
   const beat = 60 / bpm; // ~0.42857s
   const step = beat / 4; // ~0.10714s (16th note)
-  const totalSteps = 32; // 2 bars = ~3.43s
+  const introSteps = 8; // 2 beats pre-drop buildup (~0.857s)
+  const dropTime = startTime + introSteps * step;
+  const totalSteps = 32; // 2 bars drop (~3.43s) -> total ~4.29s
   const duckForVoice = Boolean(options?.duckForVoice);
 
   const master = ctx.createGain();
   if (duckForVoice) {
-    master.gain.setValueAtTime(0.42, startTime);
-    master.gain.setValueAtTime(0.42, startTime + 1.1);
-    master.gain.linearRampToValueAtTime(0.86, startTime + 1.55);
-    master.gain.setValueAtTime(0.86, startTime + totalSteps * step);
-    master.gain.linearRampToValueAtTime(0.001, startTime + totalSteps * step + 0.52);
+    master.gain.setValueAtTime(0.45, startTime);
+    master.gain.setValueAtTime(0.45, dropTime - 0.06);
+    master.gain.linearRampToValueAtTime(0.9, dropTime + 0.04);
+    master.gain.setValueAtTime(0.9, dropTime + totalSteps * step);
+    master.gain.linearRampToValueAtTime(0.001, dropTime + totalSteps * step + 0.45);
   } else {
-    master.gain.setValueAtTime(0.84, startTime);
-    master.gain.setValueAtTime(0.84, startTime + totalSteps * step);
-    master.gain.linearRampToValueAtTime(0.001, startTime + totalSteps * step + 0.52);
+    master.gain.setValueAtTime(0.86, startTime);
+    master.gain.setValueAtTime(0.86, dropTime + totalSteps * step);
+    master.gain.linearRampToValueAtTime(0.001, dropTime + totalSteps * step + 0.45);
   }
 
   const compressor = ctx.createDynamicsCompressor();
@@ -163,7 +165,7 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     if (activeMusicStopFn === stopNow) {
       activeMusicStopFn = null;
     }
-  }, (totalSteps * step + 0.7) * 1000);
+  }, ((introSteps + totalSteps) * step + 0.65) * 1000);
 
   const stopNow = () => {
     window.clearTimeout(cleanupTimer);
@@ -423,6 +425,49 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     }
   };
 
+  // 0. Pre-Drop Tension Buildup (0.00s -> 0.80s, followed by 50ms silence breath before Drop)
+  const riserNoise = track(ctx.createBufferSource());
+  riserNoise.buffer = getLongNoiseBuffer(ctx);
+  const riserFilter = ctx.createBiquadFilter();
+  riserFilter.type = 'bandpass';
+  riserFilter.Q.setValueAtTime(2.6, startTime);
+  riserFilter.frequency.setValueAtTime(280, startTime);
+  riserFilter.frequency.exponentialRampToValueAtTime(3400, dropTime - 0.055);
+  const riserGain = ctx.createGain();
+  riserGain.gain.setValueAtTime(0.01, startTime);
+  riserGain.gain.exponentialRampToValueAtTime(0.24, dropTime - 0.06);
+  riserGain.gain.linearRampToValueAtTime(0.0001, dropTime - 0.03);
+  riserNoise.connect(riserFilter);
+  riserFilter.connect(riserGain);
+  riserGain.connect(master);
+  riserNoise.start(startTime);
+  riserNoise.stop(dropTime - 0.02);
+
+  const riserPitch = track(ctx.createOscillator());
+  const riserPitchGain = ctx.createGain();
+  riserPitch.type = 'sawtooth';
+  riserPitch.frequency.setValueAtTime(73.42, startTime);
+  riserPitch.frequency.exponentialRampToValueAtTime(293.66, dropTime - 0.055);
+  const riserLp = ctx.createBiquadFilter();
+  riserLp.type = 'lowpass';
+  riserLp.frequency.setValueAtTime(420, startTime);
+  riserLp.frequency.exponentialRampToValueAtTime(1900, dropTime - 0.055);
+  riserPitchGain.gain.setValueAtTime(0.02, startTime);
+  riserPitchGain.gain.linearRampToValueAtTime(0.14, dropTime - 0.06);
+  riserPitchGain.gain.linearRampToValueAtTime(0.0001, dropTime - 0.03);
+  riserPitch.connect(riserLp);
+  riserLp.connect(riserPitchGain);
+  riserPitchGain.connect(master);
+  riserPitch.start(startTime);
+  riserPitch.stop(dropTime - 0.02);
+
+  // Accelerating trap snare buildup
+  const buildupSnares = [0, 2, 4, 5, 6, 6.5, 7, 7.25, 7.5];
+  buildupSnares.forEach((s, idx) => {
+    const scale = 0.32 + (idx / buildupSnares.length) * 0.58;
+    triggerSnareClap(startTime + s * step, scale);
+  });
+
   // 1. Epic Sidechained Chord Progression (Dm -> Bb -> Gm -> A)
   const chords: Array<{ stepIdx: number; freqs: number[]; stepsDur: number }> = [
     { stepIdx: 0, freqs: [146.83, 220.0, 293.66, 349.23], stepsDur: 8 },
@@ -431,12 +476,12 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     { stepIdx: 24, freqs: [110.0, 164.81, 220.0, 277.18], stepsDur: 8 },
   ];
   for (const ch of chords) {
-    triggerBrassChord(startTime + ch.stepIdx * step, ch.freqs, ch.stepsDur * step);
+    triggerBrassChord(dropTime + ch.stepIdx * step, ch.freqs, ch.stepsDur * step);
   }
 
   // 2. Crashes on Bar 1 Beat 1 & Bar 2 Beat 1
-  triggerCrash(startTime);
-  triggerCrash(startTime + 16 * step);
+  triggerCrash(dropTime);
+  triggerCrash(dropTime + 16 * step);
 
   // 3. 808 Bassline & Kick Pattern
   const bassPattern: Array<{ s: number; freq: number; durSteps: number; kick: boolean }> = [
@@ -455,23 +500,23 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     { s: 30, freq: 110.0, durSteps: 2.5, kick: true }, // A2 octave punch!
   ];
   for (const b of bassPattern) {
-    trigger808(startTime + b.s * step, b.freq, b.durSteps * step, b.kick);
+    trigger808(dropTime + b.s * step, b.freq, b.durSteps * step, b.kick);
   }
 
   // 4. Snare / Clap Backbeats (2 & 4 + turnaround fill)
   for (const s of [4, 12, 20, 28]) {
-    triggerSnareClap(startTime + s * step, 1);
+    triggerSnareClap(dropTime + s * step, 1);
   }
-  triggerSnareClap(startTime + 30.5 * step, 0.7);
+  triggerSnareClap(dropTime + 30.5 * step, 0.7);
 
   // 5. Rolling Trap Hi-Hats (with 32nd-note trap rolls!)
   for (let s = 0; s < totalSteps; s += 2) {
-    triggerHat(startTime + s * step, s % 4 === 0 ? 0.12 : 0.085, 0.038);
+    triggerHat(dropTime + s * step, s % 4 === 0 ? 0.12 : 0.085, 0.038);
   }
   // Trap roll triplets / 32nds leading into Bar 2 and Outro
   for (const rollStep of [10, 11, 22, 23, 30, 31]) {
-    triggerHat(startTime + rollStep * step, 0.095, 0.025);
-    triggerHat(startTime + (rollStep + 0.5) * step, 0.075, 0.022);
+    triggerHat(dropTime + rollStep * step, 0.095, 0.025);
+    triggerHat(dropTime + (rollStep + 0.5) * step, 0.075, 0.022);
   }
 
   // 6. Signature Memphis Phonk Cowbell Hook in D Harmonic Minor
@@ -497,7 +542,7 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     { s: 31, freq: 554.37, dur: 0.38, accent: 1.15 }, // C#5 tension resolve!
   ];
   for (const note of hook) {
-    triggerCowbell(startTime + note.s * step, note.freq, note.dur, note.accent ?? 1);
+    triggerCowbell(dropTime + note.s * step, note.freq, note.dur, note.accent ?? 1);
   }
 }
 
