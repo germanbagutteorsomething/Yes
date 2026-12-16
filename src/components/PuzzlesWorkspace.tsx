@@ -154,7 +154,7 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
-      }, 4320);
+      }, 7750);
     },
     []
   );

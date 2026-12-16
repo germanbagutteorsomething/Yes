@@ -554,7 +554,7 @@ export default function App() {
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
-      }, 4320);
+      }, 7750);
     },
     []
   );

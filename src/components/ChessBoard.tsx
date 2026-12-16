@@ -940,19 +940,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         rightDragOrigin.currentSquare !== rightDragOrigin.from)
   );
 
-  const brilliantEditPos = useMemo(() => {
-    if (!brilliantEdit?.square || brilliantEdit.square.length < 2) return null;
-    const fIdx = FILES.indexOf(brilliantEdit.square[0] as (typeof FILES)[number]);
-    const rIdx = RANKS.indexOf(brilliantEdit.square[1] as (typeof RANKS)[number]);
-    if (fIdx < 0 || rIdx < 0) return null;
-    const col = flipped ? 7 - fIdx : fIdx;
-    const row = flipped ? 7 - rIdx : rIdx;
-    return {
-      leftPct: (col + 0.5) * 12.5,
-      topPct: (row + 0.5) * 12.5,
-    };
-  }, [brilliantEdit, flipped]);
-
   return (
     <div className="relative w-full select-none">
       <div
@@ -968,17 +955,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               : 'border-stone-300 dark:border-stone-700'
         }`}
       >
-        <div
-          key={brilliantEdit ? `tiktok-board-${brilliantEdit.key}` : 'tiktok-board-idle'}
-          style={
-            brilliantEditPos
-              ? { transformOrigin: `${brilliantEditPos.leftPct}% ${brilliantEditPos.topPct}%` }
-              : undefined
-          }
-          className={`relative h-full w-full ${
-            brilliantEdit ? 'animate-tiktok-board-edit' : ''
-          }`}
-        >
+        <div className="relative h-full w-full">
         <div className="grid h-full w-full grid-cols-8 grid-rows-8">
           {displayRanks.map((rank, rowIdx) =>
             displayFiles.map((file, colIdx) => {
@@ -1308,33 +1285,6 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           </svg>
         )}
         </div>
-
-        {/* Board-Square Impact Ring & Emblem */}
-        {brilliantEdit && brilliantEditPos && (
-          <div
-            key={`tiktok-fx-${brilliantEdit.key}`}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-35 overflow-hidden"
-          >
-            <div className="absolute inset-0 bg-cyan-100 animate-tiktok-flash-cut" />
-            <span
-              style={{
-                left: `${brilliantEditPos.leftPct}%`,
-                top: `${brilliantEditPos.topPct}%`,
-              }}
-              className="absolute h-[18%] w-[18%] rounded-full border-[3px] border-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.85)] animate-tiktok-shockwave"
-            />
-            <div
-              style={{
-                left: `${brilliantEditPos.leftPct}%`,
-                top: `${brilliantEditPos.topPct}%`,
-              }}
-              className="absolute flex h-[14%] w-[14%] items-center justify-center rounded-full bg-[#26C2A3] text-white font-mono text-lg sm:text-2xl font-black tracking-tighter ring-4 ring-white shadow-[0_0_28px_rgba(38,194,163,0.95)] animate-tiktok-badge-slam"
-            >
-              !!
-            </div>
-          </div>
-        )}
 
         {/* Full-Viewport Multi-Scene Video Montage Overlay */}
         {brilliantEdit && (

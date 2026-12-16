@@ -128,7 +128,7 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
   const step = beat / 4; // ~0.10714s (16th note)
   const introSteps = 8; // 2 beats pre-drop buildup (~0.857s)
   const dropTime = startTime + introSteps * step;
-  const totalSteps = 32; // 2 bars drop (~3.43s) -> total ~4.29s
+  const totalSteps = 64; // 4 bars drop (~6.857s) -> total ~7.714s
   const duckForVoice = Boolean(options?.duckForVoice);
 
   const master = ctx.createGain();
@@ -468,23 +468,29 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     triggerSnareClap(startTime + s * step, scale);
   });
 
-  // 1. Epic Sidechained Chord Progression (Dm -> Bb -> Gm -> A)
+  // 1. Epic Sidechained Chord Progression (4 Bars: Dm -> Bb -> Gm -> A, repeated with higher intensity)
   const chords: Array<{ stepIdx: number; freqs: number[]; stepsDur: number }> = [
     { stepIdx: 0, freqs: [146.83, 220.0, 293.66, 349.23], stepsDur: 8 },
     { stepIdx: 8, freqs: [116.54, 174.61, 233.08, 293.66], stepsDur: 8 },
     { stepIdx: 16, freqs: [98.0, 146.83, 196.0, 233.08], stepsDur: 8 },
     { stepIdx: 24, freqs: [110.0, 164.81, 220.0, 277.18], stepsDur: 8 },
+    { stepIdx: 32, freqs: [146.83, 220.0, 293.66, 440.0], stepsDur: 8 },
+    { stepIdx: 40, freqs: [116.54, 174.61, 233.08, 349.23], stepsDur: 8 },
+    { stepIdx: 48, freqs: [98.0, 146.83, 196.0, 293.66], stepsDur: 8 },
+    { stepIdx: 56, freqs: [110.0, 164.81, 220.0, 329.63], stepsDur: 8 },
   ];
   for (const ch of chords) {
     triggerBrassChord(dropTime + ch.stepIdx * step, ch.freqs, ch.stepsDur * step);
   }
 
-  // 2. Crashes on Bar 1 Beat 1 & Bar 2 Beat 1
-  triggerCrash(dropTime);
-  triggerCrash(dropTime + 16 * step);
+  // 2. Crashes on Drop 1 (Bar 1), Bar 2, Drop 2 (Bar 3), and Bar 4 Climax
+  for (const crashStep of [0, 16, 32, 48]) {
+    triggerCrash(dropTime + crashStep * step);
+  }
 
-  // 3. 808 Bassline & Kick Pattern
+  // 3. 808 Bassline & Kick Pattern (Bars 1-4)
   const bassPattern: Array<{ s: number; freq: number; durSteps: number; kick: boolean }> = [
+    // Bars 1-2
     { s: 0, freq: 73.42, durSteps: 3, kick: true }, // D2
     { s: 3, freq: 73.42, durSteps: 3, kick: true },
     { s: 6, freq: 87.31, durSteps: 2, kick: false }, // F2 pickup
@@ -498,29 +504,46 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     { s: 26, freq: 55.0, durSteps: 2, kick: true },
     { s: 28, freq: 55.0, durSteps: 2, kick: true },
     { s: 30, freq: 110.0, durSteps: 2.5, kick: true }, // A2 octave punch!
+    // Bars 3-4 (Drop 2 double-energy bounce)
+    { s: 32, freq: 73.42, durSteps: 2.5, kick: true },
+    { s: 35, freq: 73.42, durSteps: 2.5, kick: true },
+    { s: 38, freq: 146.83, durSteps: 2, kick: false }, // D3 octave glide!
+    { s: 40, freq: 58.27, durSteps: 2.5, kick: true },
+    { s: 42, freq: 58.27, durSteps: 2, kick: true },
+    { s: 44, freq: 116.54, durSteps: 2, kick: true }, // Bb2
+    { s: 46, freq: 65.41, durSteps: 2, kick: false },
+    { s: 48, freq: 49.0, durSteps: 2.5, kick: true },
+    { s: 51, freq: 49.0, durSteps: 2.5, kick: true },
+    { s: 54, freq: 98.0, durSteps: 2, kick: false },
+    { s: 56, freq: 55.0, durSteps: 2, kick: true },
+    { s: 58, freq: 55.0, durSteps: 2, kick: true },
+    { s: 60, freq: 55.0, durSteps: 2, kick: true },
+    { s: 62, freq: 110.0, durSteps: 3, kick: true },
   ];
   for (const b of bassPattern) {
     trigger808(dropTime + b.s * step, b.freq, b.durSteps * step, b.kick);
   }
 
-  // 4. Snare / Clap Backbeats (2 & 4 + turnaround fill)
-  for (const s of [4, 12, 20, 28]) {
+  // 4. Snare / Clap Backbeats across 4 bars + fill hits
+  for (const s of [4, 12, 20, 28, 36, 44, 52, 60]) {
     triggerSnareClap(dropTime + s * step, 1);
   }
-  triggerSnareClap(dropTime + 30.5 * step, 0.7);
+  triggerSnareClap(dropTime + 30.5 * step, 0.72);
+  triggerSnareClap(dropTime + 62 * step, 0.8);
+  triggerSnareClap(dropTime + 63 * step, 0.9);
 
-  // 5. Rolling Trap Hi-Hats (with 32nd-note trap rolls!)
+  // 5. Rolling Trap Hi-Hats across all 4 bars (with 32nd-note trap rolls!)
   for (let s = 0; s < totalSteps; s += 2) {
     triggerHat(dropTime + s * step, s % 4 === 0 ? 0.12 : 0.085, 0.038);
   }
-  // Trap roll triplets / 32nds leading into Bar 2 and Outro
-  for (const rollStep of [10, 11, 22, 23, 30, 31]) {
+  for (const rollStep of [10, 11, 22, 23, 30, 31, 42, 43, 54, 55, 62, 63]) {
     triggerHat(dropTime + rollStep * step, 0.095, 0.025);
     triggerHat(dropTime + (rollStep + 0.5) * step, 0.075, 0.022);
   }
 
-  // 6. Signature Memphis Phonk Cowbell Hook in D Harmonic Minor
+  // 6. Signature Memphis Phonk Cowbell Hook (Bars 1-2 Main + Bars 3-4 High-Energy Octave Variation)
   const hook: Array<{ s: number; freq: number; dur: number; accent?: number }> = [
+    // Bar 1
     { s: 0, freq: 587.33, dur: 0.22, accent: 1.05 }, // D5
     { s: 2, freq: 587.33, dur: 0.16, accent: 0.85 }, // D5
     { s: 3, freq: 698.46, dur: 0.28, accent: 1.05 }, // F5
@@ -529,7 +552,7 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     { s: 10, freq: 698.46, dur: 0.22, accent: 0.95 }, // F5
     { s: 12, freq: 659.25, dur: 0.22, accent: 1.0 }, // E5
     { s: 14, freq: 698.46, dur: 0.22, accent: 0.95 }, // F5
-
+    // Bar 2
     { s: 16, freq: 587.33, dur: 0.22, accent: 1.1 }, // D5
     { s: 18, freq: 587.33, dur: 0.16, accent: 0.9 }, // D5
     { s: 19, freq: 698.46, dur: 0.28, accent: 1.08 }, // F5
@@ -539,7 +562,24 @@ function playPhonkEditMusic(ctx: AudioContext, options?: { duckForVoice?: boolea
     { s: 28, freq: 783.99, dur: 0.18, accent: 1.0 }, // G5
     { s: 29, freq: 698.46, dur: 0.18, accent: 0.95 }, // F5
     { s: 30, freq: 659.25, dur: 0.18, accent: 1.0 }, // E5
-    { s: 31, freq: 554.37, dur: 0.38, accent: 1.15 }, // C#5 tension resolve!
+    { s: 31, freq: 554.37, dur: 0.34, accent: 1.15 }, // C#5
+    // Bar 3 (Drop 2 Escalation — octave jumps!)
+    { s: 32, freq: 1174.66, dur: 0.24, accent: 1.15 }, // D6
+    { s: 34, freq: 587.33, dur: 0.16, accent: 0.88 },  // D5
+    { s: 35, freq: 1396.91, dur: 0.26, accent: 1.12 }, // F6
+    { s: 38, freq: 880.0, dur: 0.24, accent: 1.08 },   // A5
+    { s: 40, freq: 1046.5, dur: 0.22, accent: 1.05 },  // C6
+    { s: 42, freq: 932.33, dur: 0.22, accent: 1.02 },  // Bb5
+    { s: 44, freq: 880.0, dur: 0.22, accent: 1.05 },   // A5
+    { s: 46, freq: 783.99, dur: 0.22, accent: 0.98 },  // G5
+    // Bar 4 (Grand Finale Riff!)
+    { s: 48, freq: 1174.66, dur: 0.22, accent: 1.15 }, // D6
+    { s: 50, freq: 1046.5, dur: 0.18, accent: 1.0 },   // C6
+    { s: 51, freq: 932.33, dur: 0.26, accent: 1.1 },   // Bb5
+    { s: 54, freq: 880.0, dur: 0.24, accent: 1.12 },   // A5
+    { s: 56, freq: 932.33, dur: 0.22, accent: 1.15 },  // Bb5
+    { s: 58, freq: 1108.73, dur: 0.24, accent: 1.15 }, // C#6
+    { s: 60, freq: 1174.66, dur: 0.48, accent: 1.25 }, // D6 final slam!
   ];
   for (const note of hook) {
     triggerCowbell(dropTime + note.s * step, note.freq, note.dur, note.accent ?? 1);
