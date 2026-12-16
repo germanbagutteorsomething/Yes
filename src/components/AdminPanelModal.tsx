@@ -55,6 +55,8 @@ import {
   adminFetchRoomPreview,
   adminPruneStalePresence,
   adminRemovePresence,
+  adminResetAllPlayersXp,
+  adminResetPlayerXp,
   adminResetUserNickname,
   adminSendPlayerAlert,
   adminSetPmStatus,
@@ -143,6 +145,7 @@ interface AdminPanelModalProps {
   updateRemainingSeconds: number | null;
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
+  onResetLocalXp?: (alsoResetUnlocks: boolean) => void;
 }
 
 type AdminTab =
@@ -242,6 +245,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   updateRemainingSeconds,
   onSignInGoogle,
   onSignOut,
+  onResetLocalXp,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('controls');
   const [draft, setDraft] = useState<ArcadeGlobalConfig>(globalConfig);
@@ -252,6 +256,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [saveBusy, setSaveBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+
+  // Arcade XP & Unlock Reset State
+  const [alsoResetUnlocks, setAlsoResetUnlocks] = useState(false);
+  const [xpResetBusy, setXpResetBusy] = useState(false);
+  const [confirmGlobalReset, setConfirmGlobalReset] = useState(false);
+  const [directResetUid, setDirectResetUid] = useState('');
 
   // Online Users & Bans
   const [presenceList, setPresenceList] = useState<OnlinePresenceRecord[]>([]);
@@ -953,7 +963,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         };
         msg = 'Switched matchmaking to invite-only friend links.';
       } else {
-        next = DEFAULT_ARCADE_CONFIG;
+        next = {
+          ...DEFAULT_ARCADE_CONFIG,
+          xpResetEpoch: draft.xpResetEpoch || globalConfig.xpResetEpoch || 0,
+          xpResetUnlocks: draft.xpResetUnlocks || false,
+        };
         setBlockedWordsInput('');
         msg = 'Restored all default cross-site settings.';
       }
@@ -967,6 +981,81 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       });
     } finally {
       setSaveBusy(false);
+    }
+  };
+
+  const handleResetLocalXp = () => {
+    if (!onResetLocalXp) return;
+    try {
+      onResetLocalXp(alsoResetUnlocks);
+      setFeedback({
+        tone: 'ok',
+        text: `Reset own local browser Arcade XP to 0${alsoResetUnlocks ? ' and cleared Locker unlocks' : ''}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to reset local XP.',
+      });
+    }
+  };
+
+  const handleResetAllPlayersXp = async () => {
+    if (!user || !adminStatus.isAdmin) return;
+    if (!confirmGlobalReset) {
+      setConfirmGlobalReset(true);
+      return;
+    }
+    setXpResetBusy(true);
+    setFeedback(null);
+    try {
+      await adminResetAllPlayersXp({
+        adminUser: user,
+        currentConfig: globalConfig,
+        resetUnlocks: alsoResetUnlocks,
+      });
+      setConfirmGlobalReset(false);
+      setFeedback({
+        tone: 'ok',
+        text: `Globally reset XP for all connected players${alsoResetUnlocks ? ' and wiped unlockable items' : ''}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Global XP reset failed.',
+      });
+    } finally {
+      setXpResetBusy(false);
+    }
+  };
+
+  const handleResetPlayerXp = async (targetUid: string) => {
+    if (!user || !adminStatus.isAdmin) return;
+    const cleanUid = targetUid.trim();
+    if (!cleanUid) {
+      setFeedback({ tone: 'err', text: 'Please enter a valid player UID.' });
+      return;
+    }
+    setXpResetBusy(true);
+    setFeedback(null);
+    try {
+      await adminResetPlayerXp({
+        adminUser: user,
+        targetUid: cleanUid,
+        resetUnlocks: alsoResetUnlocks,
+      });
+      setDirectResetUid('');
+      setFeedback({
+        tone: 'ok',
+        text: `Dispatched XP reset to player ${cleanUid}${alsoResetUnlocks ? ' (wiped unlocks)' : ''}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to reset player XP.',
+      });
+    } finally {
+      setXpResetBusy(false);
     }
   };
 
@@ -2446,6 +2535,81 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 </section>
 
+                {/* Arcade XP & Unlock Reset Controls */}
+                <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                      <RotateCcw className="w-4 h-4 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" aria-hidden="true" />
+                      <div>
+                        <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                          <span>Arcade XP & Unlock Management</span>
+                          <span className="font-mono text-[10px] px-2 py-0.5 rounded-full bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300">
+                            Season Epoch: {globalConfig.xpResetEpoch || 0}
+                          </span>
+                        </h3>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          Reset your local XP for testing, dispatch resets to specific player accounts, or trigger a global cross-site reset synced in real time.
+                        </p>
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 cursor-pointer text-xs select-none bg-white dark:bg-stone-800 border border-stone-200 dark:border-stone-700 px-3 py-1.5 rounded-lg">
+                      <input
+                        type="checkbox"
+                        checked={alsoResetUnlocks}
+                        onChange={(e) => setAlsoResetUnlocks(e.target.checked)}
+                        className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className="font-medium text-stone-800 dark:text-stone-200 text-[11px]">
+                        Also wipe unlocked Locker cosmetics (themes, felts, cues, liveries)
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleResetLocalXp}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-800 px-3.5 py-1.5 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-stone-500" />
+                      <span>Reset My Local Browser XP</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={xpResetBusy}
+                      onClick={() => void handleResetAllPlayersXp()}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        confirmGlobalReset
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
+                          : 'border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40'
+                      }`}
+                    >
+                      {xpResetBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {confirmGlobalReset
+                          ? 'Confirm: Wipe All Players XP Globally?'
+                          : 'Trigger Global XP Reset (All Players)'}
+                      </span>
+                    </button>
+
+                    {confirmGlobalReset && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmGlobalReset(false)}
+                        className="text-stone-500 dark:text-stone-400 hover:underline text-xs"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </section>
+
                 {/* Save Footer */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
                   <button
@@ -2561,6 +2725,34 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         </div>
                       </form>
                     )}
+
+                    {/* Direct Player XP Reset Bar */}
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 text-xs">
+                      <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 shrink-0 font-medium text-[11px]">
+                        <RotateCcw className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                        <span>Reset Player by UID:</span>
+                      </div>
+                      <input
+                        type="text"
+                        value={directResetUid}
+                        onChange={(e) => setDirectResetUid(e.target.value)}
+                        placeholder="Paste UID to reset XP..."
+                        className="flex-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                      />
+                      <button
+                        type="button"
+                        disabled={xpResetBusy || !directResetUid.trim()}
+                        onClick={() => void handleResetPlayerXp(directResetUid)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-stone-800 dark:bg-stone-700 hover:bg-stone-900 dark:hover:bg-stone-600 px-3.5 py-1.5 font-semibold text-white text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
+                      >
+                        {xpResetBusy ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        )}
+                        <span>Reset Player XP</span>
+                      </button>
+                    </div>
 
                     {/* Search + Active Game Filter */}
                     <div className="flex flex-col sm:flex-row gap-2.5">
@@ -2737,6 +2929,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 >
                                   <UserX className="w-3 h-3" />
                                   <span>Reset Name</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy || xpResetBusy}
+                                  onClick={() => void handleResetPlayerXp(rec.uid)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40"
+                                  title="Reset XP for this user"
+                                >
+                                  <RotateCcw className="w-3 h-3" />
+                                  <span>Reset XP</span>
                                 </button>
                                 {!isSelf && (
                                   <button

@@ -86,6 +86,18 @@ export function createSkyDomeTexture(theme: StrikerStadiumTheme): THREE.CanvasTe
     grad.addColorStop(0.56, '#0d9488');
     grad.addColorStop(0.76, '#38bdf8');
     grad.addColorStop(1, '#0f172a');
+  } else if (theme === 'midnight-violet') {
+    grad.addColorStop(0, '#0f051d');
+    grad.addColorStop(0.35, '#2e1065');
+    grad.addColorStop(0.62, '#581c87');
+    grad.addColorStop(0.82, '#9333ea');
+    grad.addColorStop(1, '#180828');
+  } else if (theme === 'winter-frost') {
+    grad.addColorStop(0, '#030712');
+    grad.addColorStop(0.36, '#082f49');
+    grad.addColorStop(0.65, '#0284c7');
+    grad.addColorStop(0.85, '#bae6fd');
+    grad.addColorStop(1, '#0f172a');
   } else if (theme === 'golden-hour') {
     grad.addColorStop(0, '#1e1b4b');
     grad.addColorStop(0.38, '#581c87');
@@ -953,9 +965,22 @@ export function buildStrikerStadiumWorld(
   // Outer stadium surround apron (so no void is ever visible)
   const surroundGeo = new THREE.PlaneGeometry(240, 240);
   surroundGeo.rotateX(-Math.PI / 2);
-  const isNightStadium = theme === 'night-floodlights' || theme === 'aurora-night';
+  const isNightStadium =
+    theme === 'night-floodlights' ||
+    theme === 'aurora-night' ||
+    theme === 'midnight-violet' ||
+    theme === 'winter-frost';
   const surroundMat = new THREE.MeshStandardMaterial({
-    color: theme === 'aurora-night' ? 0x0a2521 : isNightStadium ? 0x0f2419 : 0x183924,
+    color:
+      theme === 'aurora-night'
+        ? 0x0a2521
+        : theme === 'midnight-violet'
+        ? 0x160826
+        : theme === 'winter-frost'
+        ? 0x0a1c2a
+        : isNightStadium
+        ? 0x0f2419
+        : 0x183924,
     roughness: 0.95,
   });
   const surround = new THREE.Mesh(surroundGeo, surroundMat);
@@ -988,7 +1013,14 @@ export function buildStrikerStadiumWorld(
   const adMat = new THREE.MeshStandardMaterial({
     map: adTex,
     roughness: 0.35,
-    emissive: theme === 'aurora-night' ? 0x5eead4 : 0xffffff,
+    emissive:
+      theme === 'aurora-night'
+        ? 0x5eead4
+        : theme === 'midnight-violet'
+        ? 0xa855f7
+        : theme === 'winter-frost'
+        ? 0x7dd3fc
+        : 0xffffff,
     emissiveMap: adTex,
     emissiveIntensity: isNightStadium ? 0.58 : 0.18,
   });
@@ -1030,11 +1062,29 @@ export function buildStrikerStadiumWorld(
 
   // Multi-Tiered Stadium Stands (North Behind Goal + West + East Stands)
   const standMat = new THREE.MeshStandardMaterial({
-    color: theme === 'aurora-night' ? 0x132a2e : isNightStadium ? 0x1e293b : 0x334155,
+    color:
+      theme === 'aurora-night'
+        ? 0x132a2e
+        : theme === 'midnight-violet'
+        ? 0x1f1435
+        : theme === 'winter-frost'
+        ? 0x132030
+        : isNightStadium
+        ? 0x1e293b
+        : 0x334155,
     roughness: 0.85,
   });
   const roofMat = new THREE.MeshStandardMaterial({
-    color: theme === 'aurora-night' ? 0x081c20 : isNightStadium ? 0x0f172a : 0x475569,
+    color:
+      theme === 'aurora-night'
+        ? 0x081c20
+        : theme === 'midnight-violet'
+        ? 0x120a22
+        : theme === 'winter-frost'
+        ? 0x091420
+        : isNightStadium
+        ? 0x0f172a
+        : 0x475569,
     roughness: 0.55,
     metalness: 0.35,
   });
@@ -1127,8 +1177,22 @@ export function buildStrikerStadiumWorld(
   const headGeo = new THREE.BoxGeometry(4.4, 2.2, 0.7);
   const towerMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5, metalness: 0.5 });
   const lampMat = new THREE.MeshStandardMaterial({
-    color: theme === 'aurora-night' ? 0xccfbf1 : 0xfefce8,
-    emissive: theme === 'aurora-night' ? 0x2dd4bf : 0xfef08a,
+    color:
+      theme === 'aurora-night'
+        ? 0xccfbf1
+        : theme === 'midnight-violet'
+        ? 0xf3e8ff
+        : theme === 'winter-frost'
+        ? 0xe0f2fe
+        : 0xfefce8,
+    emissive:
+      theme === 'aurora-night'
+        ? 0x2dd4bf
+        : theme === 'midnight-violet'
+        ? 0xc084fc
+        : theme === 'winter-frost'
+        ? 0x38bdf8
+        : 0xfef08a,
     emissiveIntensity: isNightStadium ? 1.85 : 0.45,
     roughness: 0.2,
   });

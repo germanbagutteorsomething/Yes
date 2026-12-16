@@ -56,6 +56,10 @@ const BOARD_SWATCHES: { id: BoardTheme; label: string; light: string; dark: stri
   { id: 'amethyst', label: 'Amethyst', light: '#EFEBF8', dark: '#6D4C9E' },
   { id: 'royal', label: 'Royal', light: '#F5EED6', dark: '#1B5E3F' },
   { id: 'obsidian', label: 'Carbon Gold', light: '#D6D3CD', dark: '#27272A' },
+  { id: 'nordic', label: 'Nordic Frost', light: '#EBF4FA', dark: '#3B6E8C' },
+  { id: 'sage', label: 'Matcha Sage', light: '#F2F6EE', dark: '#5B7F5E' },
+  { id: 'mahogany', label: 'Mahogany', light: '#F4E6D3', dark: '#7C2D12' },
+  { id: 'goldleaf', label: 'Goldleaf', light: '#FAF5E4', dark: '#9A7422' },
 ];
 
 interface ChessStartScreenProps {

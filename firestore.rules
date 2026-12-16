@@ -128,6 +128,7 @@ service cloud.firestore {
           'bonusQuestEnabled', 'bonusQuestTitle', 'bonusQuestDescription',
           'bonusQuestGame', 'bonusQuestMetric', 'bonusQuestTarget', 'bonusQuestRewardXp',
           'promoActive', 'promoCode', 'promoRewardXp',
+          'xpResetEpoch', 'xpResetUnlocks',
           'updatedByUid', 'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -141,6 +142,7 @@ service cloud.firestore {
           'bonusQuestEnabled', 'bonusQuestTitle', 'bonusQuestDescription',
           'bonusQuestGame', 'bonusQuestMetric', 'bonusQuestTarget', 'bonusQuestRewardXp',
           'promoActive', 'promoCode', 'promoRewardXp',
+          'xpResetEpoch', 'xpResetUnlocks',
           'updatedByUid', 'updatedAt'
         ])
         && data.id == 'global'
@@ -184,6 +186,8 @@ service cloud.firestore {
         && data.promoActive is bool
         && data.promoCode is string && data.promoCode.size() <= 24 && data.promoCode.matches('^[A-Z0-9_\\-]*$')
         && data.promoRewardXp is int && data.promoRewardXp >= 0 && data.promoRewardXp <= 2000
+        && data.xpResetEpoch is int && data.xpResetEpoch >= 0
+        && data.xpResetUnlocks is bool
         && isValidUid(data.updatedByUid)
         && data.updatedAt is timestamp;
     }
@@ -1852,6 +1856,29 @@ service cloud.firestore {
         ]);
       allow delete: if (isAuthorizedPlayer() && isValidMatchId(sessionId) && resource.data.uid == request.auth.uid)
         || (isAdmin() && isValidMatchId(sessionId));
+    }
+
+    function isValidXpResetCommand(data) {
+      return data.keys().hasAll(['uid', 'resetNonceMs', 'resetUnlocks', 'resetByUid', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'resetNonceMs', 'resetUnlocks', 'resetByUid', 'updatedAt'])
+        && isValidUid(data.uid)
+        && data.resetNonceMs is int && data.resetNonceMs >= 1
+        && data.resetUnlocks is bool
+        && isValidUid(data.resetByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    match /xpResets/{userId} {
+      allow get: if (isAdmin() && isValidUid(userId))
+        || (isAuthorizedPlayer() && isValidUid(userId) && request.auth.uid == userId);
+      allow list: if isEmailAdmin();
+      allow create, update: if isAdmin()
+        && isValidUid(userId)
+        && isValidXpResetCommand(incoming())
+        && incoming().uid == userId
+        && incoming().resetByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidUid(userId);
     }
   }
 }

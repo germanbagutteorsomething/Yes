@@ -151,7 +151,11 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    const isNightLike = stadiumTheme === 'night-floodlights' || stadiumTheme === 'aurora-night';
+    const isNightLike =
+      stadiumTheme === 'night-floodlights' ||
+      stadiumTheme === 'aurora-night' ||
+      stadiumTheme === 'midnight-violet' ||
+      stadiumTheme === 'winter-frost';
     renderer.toneMappingExposure = isNightLike ? 1.08 : 1.0;
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = !isSoftwareGl;
@@ -177,6 +181,10 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
     const fogHex =
       stadiumTheme === 'aurora-night'
         ? 0x042f2e
+        : stadiumTheme === 'midnight-violet'
+        ? 0x140728
+        : stadiumTheme === 'winter-frost'
+        ? 0x071e33
         : stadiumTheme === 'night-floodlights'
         ? 0x0b1526
         : stadiumTheme === 'golden-hour'
@@ -190,6 +198,10 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
     const hemi = new THREE.HemisphereLight(
       stadiumTheme === 'aurora-night'
         ? 0x5eead4
+        : stadiumTheme === 'midnight-violet'
+        ? 0xc084fc
+        : stadiumTheme === 'winter-frost'
+        ? 0x7dd3fc
         : stadiumTheme === 'night-floodlights'
         ? 0x93c5fd
         : stadiumTheme === 'golden-hour'
@@ -203,6 +215,10 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
     const sunLight = new THREE.DirectionalLight(
       stadiumTheme === 'aurora-night'
         ? 0xccfbf1
+        : stadiumTheme === 'midnight-violet'
+        ? 0xf3e8ff
+        : stadiumTheme === 'winter-frost'
+        ? 0xe0f2fe
         : stadiumTheme === 'golden-hour'
         ? 0xffedd5
         : 0xffffff,

@@ -5,6 +5,7 @@ import type {
   BoardArrow,
   BoardHighlight,
   BoardTheme,
+  BrilliantEditEffect,
   DroppablePiece,
   GameVariant,
   MoveClassification,
@@ -61,6 +62,7 @@ interface ChessBoardProps {
   onDropPiece?: (piece: DroppablePiece, to: Square) => void;
   onCancelDrop?: () => void;
   hintDropSquare?: Square | null;
+  brilliantEdit?: BrilliantEditEffect | null;
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -149,6 +151,42 @@ const THEME_PALETTES: Record<
     lastLight: '#FDE047',
     lastDark: '#B45309',
     selected: '#FACC15',
+  },
+  nordic: {
+    light: '#EBF4FA',
+    dark: '#3B6E8C',
+    lightCoord: '#284B60',
+    darkCoord: '#EBF4FA',
+    lastLight: '#BAE6FD',
+    lastDark: '#0284C7',
+    selected: '#38BDF8',
+  },
+  sage: {
+    light: '#F2F6EE',
+    dark: '#5B7F5E',
+    lightCoord: '#3F5841',
+    darkCoord: '#F2F6EE',
+    lastLight: '#D9F99D',
+    lastDark: '#84CC16',
+    selected: '#A3E635',
+  },
+  mahogany: {
+    light: '#F4E6D3',
+    dark: '#7C2D12',
+    lightCoord: '#5C1D08',
+    darkCoord: '#F4E6D3',
+    lastLight: '#FED7AA',
+    lastDark: '#EA580C',
+    selected: '#F97316',
+  },
+  goldleaf: {
+    light: '#FAF5E4',
+    dark: '#9A7422',
+    lightCoord: '#664D12',
+    darkCoord: '#FAF5E4',
+    lastLight: '#FEF08A',
+    lastDark: '#CA8A04',
+    selected: '#EAB308',
   },
 };
 
@@ -345,6 +383,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   onDropPiece,
   onCancelDrop,
   hintDropSquare = null,
+  brilliantEdit = null,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const lastDraggedMoveRef = useRef<string | null>(null);
@@ -898,6 +937,19 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         rightDragOrigin.currentSquare !== rightDragOrigin.from)
   );
 
+  const brilliantEditPos = useMemo(() => {
+    if (!brilliantEdit?.square || brilliantEdit.square.length < 2) return null;
+    const fIdx = FILES.indexOf(brilliantEdit.square[0] as (typeof FILES)[number]);
+    const rIdx = RANKS.indexOf(brilliantEdit.square[1] as (typeof RANKS)[number]);
+    if (fIdx < 0 || rIdx < 0) return null;
+    const col = flipped ? 7 - fIdx : fIdx;
+    const row = flipped ? 7 - rIdx : rIdx;
+    return {
+      leftPct: (col + 0.5) * 12.5,
+      topPct: (row + 0.5) * 12.5,
+    };
+  }, [brilliantEdit, flipped]);
+
   return (
     <div className="relative w-full select-none">
       <div
@@ -906,11 +958,24 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         aria-label="Chessboard"
         onContextMenu={(e) => e.preventDefault()}
         className={`relative aspect-square w-full overflow-hidden rounded-xl border shadow-sm touch-none ${
-          isPlanningMode
-            ? 'border-amber-500 ring-2 ring-amber-500/45'
-            : 'border-stone-300 dark:border-stone-700'
+          brilliantEdit
+            ? 'border-cyan-400 ring-2 ring-cyan-400/70'
+            : isPlanningMode
+              ? 'border-amber-500 ring-2 ring-amber-500/45'
+              : 'border-stone-300 dark:border-stone-700'
         }`}
       >
+        <div
+          key={brilliantEdit ? `tiktok-board-${brilliantEdit.key}` : 'tiktok-board-idle'}
+          style={
+            brilliantEditPos
+              ? { transformOrigin: `${brilliantEditPos.leftPct}% ${brilliantEditPos.topPct}%` }
+              : undefined
+          }
+          className={`relative h-full w-full ${
+            brilliantEdit ? 'animate-tiktok-board-edit' : ''
+          }`}
+        >
         <div className="grid h-full w-full grid-cols-8 grid-rows-8">
           {displayRanks.map((rank, rowIdx) =>
             displayFiles.map((file, colIdx) => {
@@ -1238,6 +1303,112 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                 `preview-${rightDragOrigin.from}-${rightDragOrigin.currentSquare}`
               )}
           </svg>
+        )}
+        </div>
+
+        {/* TikTok Edit Brilliant Move Visual Overlay */}
+        {brilliantEdit && brilliantEditPos && (
+          <div
+            key={`tiktok-fx-${brilliantEdit.key}`}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-35 overflow-hidden"
+          >
+            {/* Beat-cut flash frame */}
+            <div className="absolute inset-0 bg-cyan-100 animate-tiktok-flash-cut" />
+
+            {/* Subtle dark vignette for cinema contrast */}
+            <div
+              className="absolute inset-0"
+              style={{
+                background: `radial-gradient(circle at ${brilliantEditPos.leftPct}% ${brilliantEditPos.topPct}%, transparent 14%, rgba(9, 9, 11, 0.52) 78%, rgba(9, 9, 11, 0.82) 100%)`,
+              }}
+            />
+
+            {/* Cinema letterbox bars */}
+            <div className="absolute inset-x-0 top-0 h-[9.5%] bg-stone-950/95 animate-tiktok-letterbox-top" />
+            <div className="absolute inset-x-0 bottom-0 h-[9.5%] bg-stone-950/95 animate-tiktok-letterbox-bottom" />
+
+            {/* Radial speed-lines burst centered on the sacrifice square */}
+            <svg
+              viewBox="0 0 200 200"
+              style={{
+                left: `${brilliantEditPos.leftPct}%`,
+                top: `${brilliantEditPos.topPct}%`,
+              }}
+              className="absolute h-[170%] w-[170%] animate-tiktok-speed-lines"
+            >
+              {Array.from({ length: 24 }, (_, idx) => {
+                const angle = (idx * 15 * Math.PI) / 180;
+                const innerR = idx % 2 === 0 ? 22 : 30;
+                const outerR = 98;
+                return (
+                  <line
+                    key={idx}
+                    x1={100 + Math.cos(angle) * innerR}
+                    y1={100 + Math.sin(angle) * innerR}
+                    x2={100 + Math.cos(angle) * outerR}
+                    y2={100 + Math.sin(angle) * outerR}
+                    stroke={idx % 3 === 0 ? 'rgba(34, 211, 238, 0.55)' : 'rgba(255, 255, 255, 0.42)'}
+                    strokeWidth={idx % 2 === 0 ? 1.8 : 1}
+                    strokeLinecap="round"
+                  />
+                );
+              })}
+            </svg>
+
+            {/* Dual expanding cyan energy shockwaves from target square */}
+            <span
+              style={{
+                left: `${brilliantEditPos.leftPct}%`,
+                top: `${brilliantEditPos.topPct}%`,
+              }}
+              className="absolute h-[18%] w-[18%] rounded-full border-[3px] border-cyan-300 shadow-[0_0_24px_rgba(34,211,238,0.85)] animate-tiktok-shockwave"
+            />
+            <span
+              style={{
+                left: `${brilliantEditPos.leftPct}%`,
+                top: `${brilliantEditPos.topPct}%`,
+                animationDelay: '130ms',
+              }}
+              className="absolute h-[18%] w-[18%] rounded-full border-2 border-white/80 animate-tiktok-shockwave"
+            />
+
+            {/* Brilliant !! emblem slam over the target square */}
+            <div
+              style={{
+                left: `${brilliantEditPos.leftPct}%`,
+                top: `${brilliantEditPos.topPct}%`,
+              }}
+              className="absolute flex h-[14%] w-[14%] items-center justify-center rounded-full bg-[#26C2A3] text-white font-mono text-lg sm:text-2xl font-black tracking-tighter ring-4 ring-white shadow-[0_0_28px_rgba(38,194,163,0.95)] animate-tiktok-badge-slam"
+            >
+              !!
+            </div>
+
+            {/* Kinetic TikTok caption block */}
+            <div
+              className={`absolute inset-x-4 flex flex-col items-center text-center animate-tiktok-caption-slam ${
+                brilliantEditPos.topPct > 55 ? 'top-[13%]' : 'bottom-[13%]'
+              }`}
+            >
+              <div
+                className="font-display text-2xl sm:text-4xl font-black italic uppercase tracking-tight text-white leading-none"
+                style={{
+                  textShadow:
+                    '-3px 0 0 rgba(34, 211, 238, 0.95), 3px 0 0 rgba(244, 63, 94, 0.92), 0 4px 18px rgba(0, 0, 0, 0.9)',
+                }}
+              >
+                {brilliantEdit.isRookSacrifice ? 'THE ROOK!!' : 'BRILLIANT!!'}
+              </div>
+              <div
+                className="mt-1.5 font-mono text-[11px] sm:text-xs font-bold tracking-[0.2em] uppercase text-cyan-200"
+                style={{
+                  textShadow: '0 2px 10px rgba(0, 0, 0, 0.95)',
+                }}
+              >
+                {brilliantEdit.san} !! · {brilliantEdit.isRookSacrifice ? 'ROOK SACRIFICE' : 'TACTICAL SACRIFICE'}
+              </div>
+            </div>
+          </div>
         )}
 
         {/* History Review Notice */}

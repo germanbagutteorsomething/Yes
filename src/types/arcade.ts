@@ -51,9 +51,20 @@ export interface PoolCueStyle {
   unlockCostXp: number;
 }
 
+export interface PoolFeltTheme {
+  id: string;
+  name: string;
+  lipHex: string;
+  centerHex: string;
+  midHex: string;
+  edgeHex: string;
+  unlockCostXp: number;
+}
+
 export type ArcadeUnlockCategory =
   | 'chess-board'
   | 'pool-cue'
+  | 'pool-felt'
   | 'ski-gear'
   | 'drift-livery'
   | 'striker-ball'
@@ -109,8 +120,48 @@ export interface StoredArcadeState {
     wins: number;
     ballsPotted: number;
     selectedCueId: string;
+    selectedFeltId?: string;
   };
 }
+
+export const POOL_FELT_THEMES: PoolFeltTheme[] = [
+  {
+    id: 'emerald',
+    name: 'Classic Tournament Emerald',
+    lipHex: '#0D4A34',
+    centerHex: '#1B825B',
+    midHex: '#136B4B',
+    edgeHex: '#0C4F37',
+    unlockCostXp: 0,
+  },
+  {
+    id: 'royal-blue',
+    name: 'Championship Navy Blue',
+    lipHex: '#172554',
+    centerHex: '#2563EB',
+    midHex: '#1D4ED8',
+    edgeHex: '#1E3A8A',
+    unlockCostXp: 160,
+  },
+  {
+    id: 'burgundy',
+    name: 'Monte Carlo Crimson',
+    lipHex: '#450A0A',
+    centerHex: '#991B1B',
+    midHex: '#7F1D1D',
+    edgeHex: '#5C1111',
+    unlockCostXp: 220,
+  },
+  {
+    id: 'midnight-black',
+    name: 'Pro Carbon Felt',
+    lipHex: '#09090B',
+    centerHex: '#334155',
+    midHex: '#1E293B',
+    edgeHex: '#0F172A',
+    unlockCostXp: 300,
+  },
+];
 
 export const POOL_CUE_STYLES: PoolCueStyle[] = [
   {
@@ -168,6 +219,15 @@ export const POOL_CUE_STYLES: PoolCueStyle[] = [
     unlockCostXp: 250,
   },
   {
+    id: 'rose-gold',
+    name: 'Rose Gold Elite',
+    buttColor: '#881337',
+    inlayColor: '#FDA4AF',
+    shaftColor: '#F5E6D3',
+    ferruleColor: '#FFE4E6',
+    unlockCostXp: 280,
+  },
+  {
     id: 'gold-pro',
     name: 'Championship Gold',
     buttColor: '#1E1B4B',
@@ -175,6 +235,15 @@ export const POOL_CUE_STYLES: PoolCueStyle[] = [
     shaftColor: '#E2E8F0',
     ferruleColor: '#FDE047',
     unlockCostXp: 320,
+  },
+  {
+    id: 'jade-dragon',
+    name: 'Jade Dragon',
+    buttColor: '#064E3B',
+    inlayColor: '#34D399',
+    shaftColor: '#ECFDF5',
+    ferruleColor: '#A7F3D0',
+    unlockCostXp: 340,
   },
   {
     id: 'obsidian-ember',
@@ -185,10 +254,29 @@ export const POOL_CUE_STYLES: PoolCueStyle[] = [
     ferruleColor: '#FDBA74',
     unlockCostXp: 380,
   },
+  {
+    id: 'titanium-frost',
+    name: 'Titanium Frost',
+    buttColor: '#334155',
+    inlayColor: '#E0F2FE',
+    shaftColor: '#F8FAFC',
+    ferruleColor: '#BAE6FD',
+    unlockCostXp: 420,
+  },
 ];
 
 export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
   // Chess Board Themes
+  {
+    id: 'board-nordic',
+    game: 'chess',
+    category: 'chess-board',
+    targetId: 'nordic' satisfies BoardTheme,
+    name: 'Nordic Frost Board',
+    subtitle: 'Chess · Glacier ice & fjord blue check',
+    costXp: 130,
+    previewHex: ['#EBF4FA', '#3B6E8C'],
+  },
   {
     id: 'board-midnight',
     game: 'chess',
@@ -198,6 +286,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Chess · Cool slate & blue check',
     costXp: 150,
     previewHex: ['#CBD5E1', '#334155'],
+  },
+  {
+    id: 'board-sage',
+    game: 'chess',
+    category: 'chess-board',
+    targetId: 'sage' satisfies BoardTheme,
+    name: 'Matcha Sage Board',
+    subtitle: 'Chess · Calm ivory & botanical sage green',
+    costXp: 160,
+    previewHex: ['#F2F6EE', '#5B7F5E'],
   },
   {
     id: 'board-coral',
@@ -230,6 +328,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#F3EFE0', '#1D5C4B'],
   },
   {
+    id: 'board-mahogany',
+    game: 'chess',
+    category: 'chess-board',
+    targetId: 'mahogany' satisfies BoardTheme,
+    name: 'Grandmaster Mahogany Board',
+    subtitle: 'Chess · Rich antique chestnut & cream grain',
+    costXp: 260,
+    previewHex: ['#F4E6D3', '#7C2D12'],
+  },
+  {
     id: 'board-obsidian',
     game: 'chess',
     category: 'chess-board',
@@ -239,8 +347,18 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     costXp: 310,
     previewHex: ['#D6D3CD', '#27272A'],
   },
+  {
+    id: 'board-goldleaf',
+    game: 'chess',
+    category: 'chess-board',
+    targetId: 'goldleaf' satisfies BoardTheme,
+    name: 'Champagne Goldleaf Board',
+    subtitle: 'Chess · Sunlit cream & burnished 24k bronze',
+    costXp: 360,
+    previewHex: ['#FAF5E4', '#9A7422'],
+  },
 
-  // 8-Ball Pool Cues
+  // 8-Ball Pool Cues & Table Felts
   {
     id: 'cue-carbon-emerald',
     game: 'pool',
@@ -262,6 +380,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#1E3A8A', '#38BDF8'],
   },
   {
+    id: 'felt-royal-blue',
+    game: 'pool',
+    category: 'pool-felt',
+    targetId: 'royal-blue',
+    name: 'Championship Navy Felt',
+    subtitle: 'Pool 2.0 · TV-broadcast electric tournament cloth',
+    costXp: 160,
+    previewHex: ['#2563EB', '#1E3A8A'],
+  },
+  {
     id: 'cue-crimson-ivory',
     game: 'pool',
     category: 'pool-cue',
@@ -270,6 +398,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Pool 2.0 · Classic crimson butt & pearl ring',
     costXp: 200,
     previewHex: ['#7F1D1D', '#F8FAFC'],
+  },
+  {
+    id: 'felt-burgundy',
+    game: 'pool',
+    category: 'pool-felt',
+    targetId: 'burgundy',
+    name: 'Monte Carlo Crimson Felt',
+    subtitle: 'Pool 2.0 · Rich casino burgundy table cloth',
+    costXp: 220,
+    previewHex: ['#991B1B', '#5C1111'],
   },
   {
     id: 'cue-amethyst-pro',
@@ -282,6 +420,26 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#4C1D95', '#F472B6'],
   },
   {
+    id: 'cue-rose-gold',
+    game: 'pool',
+    category: 'pool-cue',
+    targetId: 'rose-gold',
+    name: 'Rose Gold Elite Cue',
+    subtitle: 'Pool 2.0 · Wine wood & metallic rose gold wrap',
+    costXp: 280,
+    previewHex: ['#881337', '#FDA4AF'],
+  },
+  {
+    id: 'felt-midnight-black',
+    game: 'pool',
+    category: 'pool-felt',
+    targetId: 'midnight-black',
+    name: 'Pro Carbon Table Felt',
+    subtitle: 'Pool 2.0 · Matte slate-black exhibition cloth',
+    costXp: 300,
+    previewHex: ['#334155', '#0F172A'],
+  },
+  {
     id: 'cue-gold-pro',
     game: 'pool',
     category: 'pool-cue',
@@ -292,6 +450,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#1E1B4B', '#FACC15'],
   },
   {
+    id: 'cue-jade-dragon',
+    game: 'pool',
+    category: 'pool-cue',
+    targetId: 'jade-dragon',
+    name: 'Jade Dragon Cue',
+    subtitle: 'Pool 2.0 · Deep jade butt & mint-emerald grip',
+    costXp: 340,
+    previewHex: ['#064E3B', '#34D399'],
+  },
+  {
     id: 'cue-obsidian-ember',
     game: 'pool',
     category: 'pool-cue',
@@ -300,6 +468,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Pool 2.0 · Matte carbon & molten orange',
     costXp: 380,
     previewHex: ['#09090B', '#F97316'],
+  },
+  {
+    id: 'cue-titanium-frost',
+    game: 'pool',
+    category: 'pool-cue',
+    targetId: 'titanium-frost',
+    name: 'Titanium Frost Cue',
+    subtitle: 'Pool 2.0 · Brushed silver & ice pearl shaft',
+    costXp: 420,
+    previewHex: ['#334155', '#E0F2FE'],
   },
 
   // Cork7 Ski Suits
@@ -324,6 +502,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#18181B', '#F97316'],
   },
   {
+    id: 'ski-solar-blaze',
+    game: 'ski',
+    category: 'ski-gear',
+    targetId: 'solar-blaze',
+    name: 'Solar Blaze Pro Suit',
+    subtitle: 'Cork7 Ski · High-vis orange & gold racing shell',
+    costXp: 160,
+    previewHex: ['#EA580C', '#FDE047'],
+  },
+  {
     id: 'ski-neon-cyber',
     game: 'ski',
     category: 'ski-gear',
@@ -342,6 +530,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Cork7 Ski · Silver frost & sky skis',
     costXp: 230,
     previewHex: ['#E2E8F0', '#0284C7'],
+  },
+  {
+    id: 'ski-glacier-emerald',
+    game: 'ski',
+    category: 'ski-gear',
+    targetId: 'glacier-emerald',
+    name: 'Glacier Emerald Suit',
+    subtitle: 'Cork7 Ski · Alpine pine & mint twin-tips',
+    costXp: 250,
+    previewHex: ['#047857', '#6EE7B7'],
   },
   {
     id: 'ski-gold-olympian',
@@ -363,6 +561,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     costXp: 340,
     previewHex: ['#5B21B6', '#C084FC'],
   },
+  {
+    id: 'ski-midnight-sakura',
+    game: 'ski',
+    category: 'ski-gear',
+    targetId: 'midnight-sakura',
+    name: 'Midnight Sakura Suit',
+    subtitle: 'Cork7 Ski · Indigo night shell & blossom pink skis',
+    costXp: 390,
+    previewHex: ['#1E1B4B', '#F472B6'],
+  },
 
   // Apex Drift 3D Liveries
   {
@@ -376,6 +584,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#6D28D9', '#C4B5FD'],
   },
   {
+    id: 'drift-jade-viper',
+    game: 'drift',
+    category: 'drift-livery',
+    targetId: 'jade-viper',
+    name: 'Jade Viper GT Livery',
+    subtitle: 'Apex Drift · British racing emerald & mint stripe',
+    costXp: 160,
+    previewHex: ['#047857', '#A7F3D0'],
+  },
+  {
     id: 'drift-arctic-white',
     game: 'drift',
     category: 'drift-livery',
@@ -384,6 +602,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Apex Drift · Motorsport white & cyan aero',
     costXp: 190,
     previewHex: ['#F1F5F9', '#0EA5E9'],
+  },
+  {
+    id: 'drift-sunset-orange',
+    game: 'drift',
+    category: 'drift-livery',
+    targetId: 'sunset-orange',
+    name: 'Papaya Apex GT Livery',
+    subtitle: 'Apex Drift · Vivid racing orange & pearl wing',
+    costXp: 230,
+    previewHex: ['#F97316', '#F8FAFC'],
   },
   {
     id: 'drift-obsidian-gold',
@@ -396,6 +624,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#18181B', '#FACC15'],
   },
   {
+    id: 'drift-stealth-silver',
+    game: 'drift',
+    category: 'drift-livery',
+    targetId: 'stealth-silver',
+    name: 'Silver Arrow Pro Livery',
+    subtitle: 'Apex Drift · Metallic titanium & crimson accents',
+    costXp: 310,
+    previewHex: ['#CBD5E1', '#EF4444'],
+  },
+  {
     id: 'drift-neon-hyper',
     game: 'drift',
     category: 'drift-livery',
@@ -406,7 +644,7 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#BE185D', '#22D3EE'],
   },
 
-  // Striker 3D Balls & Stadium
+  // Striker 3D Balls & Stadiums
   {
     id: 'striker-ball-imperial-ruby',
     game: 'striker',
@@ -438,6 +676,26 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#064E3B', '#2DD4BF'],
   },
   {
+    id: 'striker-ball-gold-trophy',
+    game: 'striker',
+    category: 'striker-ball',
+    targetId: 'gold-trophy',
+    name: 'Championship Gold Ball',
+    subtitle: 'Striker 3D · Metallic cup-final gold panels',
+    costXp: 260,
+    previewHex: ['#FEF9C3', '#CA8A04'],
+  },
+  {
+    id: 'striker-stadium-violet',
+    game: 'striker',
+    category: 'striker-stadium',
+    targetId: 'midnight-violet',
+    name: 'Champions Violet Stadium',
+    subtitle: 'Striker 3D · Deep indigo sky & electric purple stands',
+    costXp: 280,
+    previewHex: ['#1E1B4B', '#A855F7'],
+  },
+  {
     id: 'striker-ball-neon-prism',
     game: 'striker',
     category: 'striker-ball',
@@ -446,6 +704,26 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Striker 3D · Night carbon & cyan-rose flight',
     costXp: 300,
     previewHex: ['#0F172A', '#22D3EE'],
+  },
+  {
+    id: 'striker-stadium-frost',
+    game: 'striker',
+    category: 'striker-stadium',
+    targetId: 'winter-frost',
+    name: 'Alpine Snowlights Stadium',
+    subtitle: 'Striker 3D · Icy twilight arena & cool beams',
+    costXp: 330,
+    previewHex: ['#0F172A', '#BAE6FD'],
+  },
+  {
+    id: 'striker-ball-emerald-viper',
+    game: 'striker',
+    category: 'striker-ball',
+    targetId: 'emerald-viper',
+    name: 'Emerald Viper Pro Ball',
+    subtitle: 'Striker 3D · Carbon stealth & neon emerald seams',
+    costXp: 340,
+    previewHex: ['#0F172A', '#10B981'],
   },
 
   // Referee Sim Official Kits
@@ -470,6 +748,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#0EA5E9', '#BAE6FD'],
   },
   {
+    id: 'ref-kit-violet-var',
+    game: 'referee',
+    category: 'referee-kit',
+    targetId: 'violet-var',
+    name: 'VAR Command Violet Kit',
+    subtitle: 'Referee Sim · High-tech purple & gold official shirt',
+    costXp: 200,
+    previewHex: ['#7C3AED', '#DDD6FE'],
+  },
+  {
     id: 'ref-kit-crimson-elite',
     game: 'referee',
     category: 'referee-kit',
@@ -478,6 +766,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Referee Sim · Rivalry derby scarlet jersey',
     costXp: 230,
     previewHex: ['#DC2626', '#FCA5A5'],
+  },
+  {
+    id: 'ref-kit-frost-silver',
+    game: 'referee',
+    category: 'referee-kit',
+    targetId: 'frost-silver',
+    name: 'Champions Silver Ref Kit',
+    subtitle: 'Referee Sim · Sleek platinum winter official shirt',
+    costXp: 270,
+    previewHex: ['#CBD5E1', '#475569'],
   },
   {
     id: 'ref-kit-emerald-gold',
@@ -502,6 +800,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#F43F5E', '#4C0519'],
   },
   {
+    id: 'brawl-cryo-aurora',
+    game: 'brawl',
+    category: 'brawl-palette',
+    targetId: 'cryo:aurora',
+    name: 'Cryo Aurora Borealis',
+    subtitle: 'Skybound Brawl · Instant fighter skin unlock',
+    costXp: 175,
+    previewHex: ['#34D399', '#1E1B4B'],
+  },
+  {
     id: 'brawl-volt-obsidian',
     game: 'brawl',
     category: 'brawl-palette',
@@ -512,6 +820,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#E879F9', '#18181B'],
   },
   {
+    id: 'brawl-pyra-eclipse',
+    game: 'brawl',
+    category: 'brawl-palette',
+    targetId: 'pyra:eclipse',
+    name: 'Pyra Solar Eclipse',
+    subtitle: 'Skybound Brawl · Instant fighter skin unlock',
+    costXp: 190,
+    previewHex: ['#F43F5E', '#FDE047'],
+  },
+  {
     id: 'brawl-kaze-phantom',
     game: 'brawl',
     category: 'brawl-palette',
@@ -520,6 +838,26 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Skybound Brawl · Instant fighter skin unlock',
     costXp: 200,
     previewHex: ['#F97316', '#292524'],
+  },
+  {
+    id: 'brawl-bramble-sakura',
+    game: 'brawl',
+    category: 'brawl-palette',
+    targetId: 'bramble:sakura',
+    name: 'Bramble Sakura Thorn',
+    subtitle: 'Skybound Brawl · Instant fighter skin unlock',
+    costXp: 210,
+    previewHex: ['#F472B6', '#3F1D38'],
+  },
+  {
+    id: 'brawl-titan-gilded',
+    game: 'brawl',
+    category: 'brawl-palette',
+    targetId: 'titan:gilded',
+    name: 'Titan Gilded Colossus',
+    subtitle: 'Skybound Brawl · Instant fighter skin unlock',
+    costXp: 220,
+    previewHex: ['#FACC15', '#292524'],
   },
   {
     id: 'brawl-echo-stealth',
@@ -544,6 +882,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     previewHex: ['#22D3EE', '#F472B6'],
   },
   {
+    id: 'sketch-ink-pastel',
+    game: 'sketch',
+    category: 'sketch-palette',
+    targetId: 'pastel-studio',
+    name: 'Pastel Studio Ink Pack',
+    subtitle: 'SketchRush · +6 soft watercolor pastel tones',
+    costXp: 170,
+    previewHex: ['#FDBA74', '#C4B5FD'],
+  },
+  {
     id: 'sketch-ink-metallic',
     game: 'sketch',
     category: 'sketch-palette',
@@ -552,6 +900,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'SketchRush · +6 metallic gold, forest & navy inks',
     costXp: 220,
     previewHex: ['#D4AF37', '#065F46'],
+  },
+  {
+    id: 'sketch-ink-retro',
+    game: 'sketch',
+    category: 'sketch-palette',
+    targetId: 'retro-arcade',
+    name: 'Retro Arcade Ink Pack',
+    subtitle: 'SketchRush · +6 vivid 8-bit console palette colors',
+    costXp: 260,
+    previewHex: ['#EF4444', '#38BDF8'],
   },
 
   // Metro Heist 3D Black Market Packs
@@ -564,6 +922,16 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Metro Heist · Instant $3,000 garage wallet cash',
     costXp: 140,
     previewHex: ['#10B981', '#064E3B'],
+  },
+  {
+    id: 'heist-vip-muscle',
+    game: 'heist',
+    category: 'heist-pack',
+    targetId: 'muscle-vip',
+    name: 'Interceptor Muscle VIP Pass',
+    subtitle: 'Metro Heist · Instantly unlocks drop-in V8 Muscle Car',
+    costXp: 240,
+    previewHex: ['#EF4444', '#18181B'],
   },
   {
     id: 'heist-stash-vault',
@@ -584,5 +952,15 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Metro Heist · Instantly unlocks drop-in Armored SUV',
     costXp: 340,
     previewHex: ['#334155', '#38BDF8'],
+  },
+  {
+    id: 'heist-stash-kingpin',
+    game: 'heist',
+    category: 'heist-pack',
+    targetId: 'cash-15000',
+    name: 'Kingpin Vault Drop (+$15,000)',
+    subtitle: 'Metro Heist · Massive $15,000 syndicate garage payout',
+    costXp: 480,
+    previewHex: ['#FACC15', '#451A03'],
   },
 ];

@@ -45,13 +45,21 @@ import {
 } from '../engine/onlinePoolService';
 import { POOL_TRICK_SHOTS, type TrickObstacle } from '../data/poolTrickShots';
 import { useFullscreen } from '../hooks/useFullscreen';
-import { ARCADE_UNLOCKABLES, POOL_CUE_STYLES, type PoolCueStyle } from '../types/arcade';
 import {
+  ARCADE_UNLOCKABLES,
+  POOL_CUE_STYLES,
+  POOL_FELT_THEMES,
+  type PoolCueStyle,
+  type PoolFeltTheme,
+} from '../types/arcade';
+import {
+  ARCADE_XP_CHANGED_EVENT,
   isItemUnlocked,
   loadArcadeState,
   recordDailyProgress,
   recordPoolMatchResult,
   selectPoolCue,
+  selectPoolFelt,
   unlockArcadeItem,
 } from '../utils/arcadeProgress';
 import { isBanActive } from '../engine/adminService';
@@ -215,6 +223,10 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   const [cueStyleId, setCueStyleId] = useState<string>(
     () => loadArcadeState().poolStats.selectedCueId
   );
+  const [feltThemeId, setFeltThemeId] = useState<string>(
+    () => loadArcadeState().poolStats.selectedFeltId ?? POOL_FELT_THEMES[0].id
+  );
+  const [lockerTab, setLockerTab] = useState<'cues' | 'felt'>('cues');
   const [unlockNote, setUnlockNote] = useState<string | null>(null);
   const {
     containerRef: poolFullscreenRef,
@@ -284,6 +296,12 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
   );
   cueStyleRef.current =
     POOL_CUE_STYLES.find((c) => c.id === cueStyleId) ?? POOL_CUE_STYLES[0];
+
+  const feltThemeRef = useRef<PoolFeltTheme>(
+    POOL_FELT_THEMES.find((f) => f.id === feltThemeId) ?? POOL_FELT_THEMES[0]
+  );
+  feltThemeRef.current =
+    POOL_FELT_THEMES.find((f) => f.id === feltThemeId) ?? POOL_FELT_THEMES[0];
 
   const shotTrackingRef = useRef<{
     active: boolean;
@@ -1310,7 +1328,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       }
 
       // Cushion Inner Lip
-      ctx.fillStyle = '#0D4A34';
+      ctx.fillStyle = feltThemeRef.current.lipHex;
       ctx.fillRect(FELT_X0 - 6, FELT_Y0 - 6, FELT_X1 - FELT_X0 + 12, FELT_Y1 - FELT_Y0 + 12);
 
       // Felt Surface
@@ -1322,9 +1340,9 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
         TABLE_H * 0.5,
         TABLE_W * 0.62
       );
-      feltGrad.addColorStop(0, '#1B825B');
-      feltGrad.addColorStop(0.65, '#136B4B');
-      feltGrad.addColorStop(1, '#0C4F37');
+      feltGrad.addColorStop(0, feltThemeRef.current.centerHex);
+      feltGrad.addColorStop(0.65, feltThemeRef.current.midHex);
+      feltGrad.addColorStop(1, feltThemeRef.current.edgeHex);
       ctx.fillStyle = feltGrad;
       ctx.fillRect(FELT_X0, FELT_Y0, FELT_X1 - FELT_X0, FELT_Y1 - FELT_Y0);
 
@@ -1832,6 +1850,40 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
     setCueStyleId(cueId);
     setArcadeState(selectPoolCue(cueId));
   };
+
+  const handleSelectFelt = (feltId: string) => {
+    const unlocked = isItemUnlocked(arcadeState, 'pool-felt', feltId);
+    if (!unlocked) {
+      const def = ARCADE_UNLOCKABLES.find(
+        (u) => u.category === 'pool-felt' && u.targetId === feltId
+      );
+      if (def) {
+        const res = unlockArcadeItem(def.id);
+        setArcadeState(res.state);
+        if (!res.ok) {
+          setUnlockNote(res.error ?? 'Earn XP from Daily Challenges or matches.');
+          return;
+        }
+        setUnlockNote(`Unlocked ${def.name}!`);
+        onStatsChange?.();
+      }
+    } else {
+      setUnlockNote(null);
+    }
+    setFeltThemeId(feltId);
+    setArcadeState(selectPoolFelt(feltId));
+  };
+
+  useEffect(() => {
+    const handleXpChanged = () => {
+      const nextState = loadArcadeState();
+      setArcadeState(nextState);
+      setCueStyleId(nextState.poolStats.selectedCueId);
+      setFeltThemeId(nextState.poolStats.selectedFeltId ?? POOL_FELT_THEMES[0].id);
+    };
+    window.addEventListener(ARCADE_XP_CHANGED_EVENT, handleXpChanged);
+    return () => window.removeEventListener(ARCADE_XP_CHANGED_EVENT, handleXpChanged);
+  }, []);
 
   // Online Room Actions
   const poolBannedNow = isBanActive(activeBan);
@@ -2847,18 +2899,44 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
             </section>
           )}
 
-          {/* Cue Stick Locker */}
+          {/* Cue & Table Cloth Locker */}
           <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-amber-500" />
                 <h2 className="font-display text-sm font-bold text-stone-900 dark:text-stone-100">
-                  Cue Locker
+                  Cue &amp; Felt Locker
                 </h2>
               </div>
               <span className="font-mono text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
                 {arcadeState.xp} XP
               </span>
+            </div>
+
+            {/* Toggle Tabs: Cues vs Table Cloth */}
+            <div className="flex items-center rounded-lg bg-stone-100 dark:bg-stone-800 p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setLockerTab('cues')}
+                className={`flex-1 rounded-md py-1 px-2.5 transition-colors ${
+                  lockerTab === 'cues'
+                    ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                }`}
+              >
+                Cues ({POOL_CUE_STYLES.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLockerTab('felt')}
+                className={`flex-1 rounded-md py-1 px-2.5 transition-colors ${
+                  lockerTab === 'felt'
+                    ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 shadow-xs'
+                    : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                }`}
+              >
+                Table Cloth ({POOL_FELT_THEMES.length})
+              </button>
             </div>
 
             {unlockNote && (
@@ -2868,38 +2946,72 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
             )}
 
             <div className="space-y-1.5">
-              {POOL_CUE_STYLES.map((cue) => {
-                const active = cue.id === cueStyleId;
-                const unlocked = isItemUnlocked(arcadeState, 'pool-cue', cue.id);
-                return (
-                  <button
-                    key={cue.id}
-                    type="button"
-                    onClick={() => handleSelectCue(cue.id)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-                      active
-                        ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-stone-900 dark:text-stone-100'
-                        : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/50 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="h-2.5 w-8 rounded-full border border-black/15 shrink-0"
-                        style={{
-                          background: `linear-gradient(90deg, ${cue.buttColor} 48%, ${cue.inlayColor} 48%, ${cue.inlayColor} 58%, ${cue.shaftColor} 58%)`,
-                        }}
-                      />
-                      <span className="truncate">{cue.name}</span>
-                    </div>
-                    {!unlocked && cue.unlockCostXp > 0 && (
-                      <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-600 dark:text-amber-400 shrink-0">
-                        <Lock className="w-3 h-3" />
-                        {cue.unlockCostXp} XP
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+              {lockerTab === 'cues'
+                ? POOL_CUE_STYLES.map((cue) => {
+                    const active = cue.id === cueStyleId;
+                    const unlocked = isItemUnlocked(arcadeState, 'pool-cue', cue.id);
+                    return (
+                      <button
+                        key={cue.id}
+                        type="button"
+                        onClick={() => handleSelectCue(cue.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                          active
+                            ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-stone-900 dark:text-stone-100'
+                            : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/50 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="h-2.5 w-8 rounded-full border border-black/15 shrink-0"
+                            style={{
+                              background: `linear-gradient(90deg, ${cue.buttColor} 48%, ${cue.inlayColor} 48%, ${cue.inlayColor} 58%, ${cue.shaftColor} 58%)`,
+                            }}
+                          />
+                          <span className="truncate">{cue.name}</span>
+                        </div>
+                        {!unlocked && cue.unlockCostXp > 0 && (
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-600 dark:text-amber-400 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            {cue.unlockCostXp} XP
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                : POOL_FELT_THEMES.map((felt) => {
+                    const active = felt.id === feltThemeId;
+                    const unlocked = isItemUnlocked(arcadeState, 'pool-felt', felt.id);
+                    return (
+                      <button
+                        key={felt.id}
+                        type="button"
+                        onClick={() => handleSelectFelt(felt.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+                          active
+                            ? 'border-emerald-700 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 text-stone-900 dark:text-stone-100'
+                            : 'border-stone-200 dark:border-stone-700 bg-stone-50/60 dark:bg-stone-800/50 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className="h-3.5 w-5 rounded border shrink-0 shadow-xs"
+                            style={{
+                              background: `radial-gradient(circle at center, ${felt.centerHex} 0%, ${felt.edgeHex} 100%)`,
+                              borderColor: felt.lipHex,
+                            }}
+                          />
+                          <span className="truncate">{felt.name}</span>
+                        </div>
+                        {!unlocked && felt.unlockCostXp > 0 && (
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-amber-600 dark:text-amber-400 shrink-0">
+                            <Lock className="w-3 h-3" />
+                            {felt.unlockCostXp} XP
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
             </div>
           </section>
 

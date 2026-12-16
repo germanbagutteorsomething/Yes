@@ -43,6 +43,7 @@ import {
   type LiveArcadeSessionRecord,
   type OnlinePresenceRecord,
   type PlayerAlertRecord,
+  type XpResetCommandRecord,
 } from '../types/admin';
 import type { DailyChallengeMetric } from '../types/arcade';
 import { sanitizeNickname } from './onlineChessService';
@@ -277,6 +278,8 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
     promoActive: Boolean(data.promoActive),
     promoCode: sanitizePromoCode(data.promoCode),
     promoRewardXp,
+    xpResetEpoch: Math.max(0, Math.round(Number(data.xpResetEpoch ?? 0))),
+    xpResetUnlocks: Boolean(data.xpResetUnlocks),
     updatedByUid: String(data.updatedByUid ?? ''),
     updatedAtMs: toTimestampMs(data.updatedAt),
   };
@@ -379,6 +382,8 @@ export async function saveGlobalArcadeConfig(
       promoActive: Boolean(draft.promoActive),
       promoCode: sanitizePromoCode(draft.promoCode),
       promoRewardXp: promoReward,
+      xpResetEpoch: Math.max(0, Math.round(Number(draft.xpResetEpoch ?? 0))),
+      xpResetUnlocks: Boolean(draft.xpResetUnlocks),
       updatedByUid: user.uid,
       updatedAt: serverTimestamp(),
     };
@@ -2159,5 +2164,84 @@ export async function adminDeletePmThread(params: {
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+export async function adminResetPlayerXp(params: {
+  adminUser: User;
+  targetUid: string;
+  resetUnlocks?: boolean;
+}): Promise<void> {
+  const { adminUser, targetUid, resetUnlocks } = params;
+  const cleanUid = targetUid.trim();
+  if (!cleanUid || cleanUid.length > 128) {
+    throw new Error('Invalid player UID');
+  }
+  const path = `xpResets/${cleanUid}`;
+  try {
+    await setDoc(doc(db, 'xpResets', cleanUid), {
+      uid: cleanUid,
+      resetNonceMs: Date.now(),
+      resetUnlocks: Boolean(resetUnlocks),
+      resetByUid: adminUser.uid,
+      updatedAt: serverTimestamp(),
+    });
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'XP_RESET_PLAYER',
+      target: cleanUid,
+      detail: `Reset XP for user ${cleanUid} (wipe unlocks: ${Boolean(resetUnlocks)})`,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function adminResetAllPlayersXp(params: {
+  adminUser: User;
+  currentConfig: ArcadeGlobalConfig;
+  resetUnlocks?: boolean;
+}): Promise<void> {
+  const { adminUser, currentConfig, resetUnlocks } = params;
+  const nextEpoch = (currentConfig.xpResetEpoch || 0) + 1;
+  await saveGlobalArcadeConfig(
+    adminUser,
+    {
+      ...currentConfig,
+      xpResetEpoch: nextEpoch,
+      xpResetUnlocks: Boolean(resetUnlocks),
+    },
+    'XP_RESET_GLOBAL',
+    `Triggered cross-site XP reset epoch ${nextEpoch} (wipe unlocks: ${Boolean(resetUnlocks)})`
+  );
+}
+
+export function subscribeToMyXpReset(
+  uid: string,
+  onCommand: (cmd: XpResetCommandRecord) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const cleanUid = uid.trim();
+  if (!cleanUid) {
+    return () => {};
+  }
+  const ref = doc(db, 'xpResets', cleanUid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as Record<string, unknown>;
+      const record: XpResetCommandRecord = {
+        uid: String(data.uid ?? cleanUid),
+        resetNonceMs: Math.max(0, Math.round(Number(data.resetNonceMs ?? 0))),
+        resetUnlocks: Boolean(data.resetUnlocks),
+        resetByUid: String(data.resetByUid ?? ''),
+        updatedAtMs: toTimestampMs(data.updatedAt),
+      };
+      onCommand(record);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
 }
 

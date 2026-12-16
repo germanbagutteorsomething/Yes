@@ -665,6 +665,13 @@
         "promoRewardXp": {
           "type": "integer"
         },
+        "xpResetEpoch": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "xpResetUnlocks": {
+          "type": "boolean"
+        },
         "updatedByUid": {
           "type": "string",
           "maxLength": 128
@@ -706,6 +713,8 @@
         "promoActive",
         "promoCode",
         "promoRewardXp",
+        "xpResetEpoch",
+        "xpResetUnlocks",
         "updatedByUid",
         "updatedAt"
       ]
@@ -1413,6 +1422,37 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "XpResetCommand": {
+      "title": "XpResetCommand",
+      "description": "Administrative XP and unlock reset command dispatched directly to an individual player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "resetNonceMs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resetUnlocks": {
+          "type": "boolean"
+        },
+        "resetByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "resetNonceMs", "resetUnlocks", "resetByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -1541,6 +1581,12 @@
         "$ref": "#/entities/LiveArcadeSession"
       },
       "description": "Live singleplayer and bot game telemetry streams for real-time admin spectating."
+    },
+    "/xpResets/{userId}": {
+      "schema": {
+        "$ref": "#/entities/XpResetCommand"
+      },
+      "description": "Admin XP reset command targeted to an individual player."
     }
   }
 }

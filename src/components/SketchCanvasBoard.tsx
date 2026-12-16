@@ -42,9 +42,17 @@ export const SKETCH_PRO_PACKS: Record<string, { label: string; colors: string[] 
     label: 'Neon & Pastel',
     colors: ['#22D3EE', '#A3E635', '#F472B6', '#C084FC', '#FB7185', '#FBBF24'],
   },
+  'pastel-studio': {
+    label: 'Pastel Studio',
+    colors: ['#FDBA74', '#F472B6', '#C4B5FD', '#A7F3D0', '#BAE6FD', '#FEF08A'],
+  },
   'metallic-earth': {
     label: 'Gold & Earth',
     colors: ['#D4AF37', '#B45309', '#065F46', '#1E3A8A', '#881337', '#3F3F46'],
+  },
+  'retro-arcade': {
+    label: 'Retro Arcade',
+    colors: ['#EF4444', '#F97316', '#FACC15', '#10B981', '#38BDF8', '#8B5CF6'],
   },
 };
 

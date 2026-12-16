@@ -91,6 +91,7 @@ import {
   subscribeToMyBanStatus,
   subscribeToMyPlayerAlerts,
   subscribeToMyPresenceReset,
+  subscribeToMyXpReset,
   syncLiveSingleplayerMatch,
 } from './engine/adminService';
 import { getBotMove } from './engine/botService';
@@ -121,6 +122,7 @@ import {
 import {
   checkMoveIsBrilliant,
   isRookSacrifice,
+  isTacticalSacrifice,
   stockfishService,
 } from './engine/stockfishService';
 
@@ -137,6 +139,7 @@ import {
   type BoardHighlight,
   type BoardTheme,
   type BotId,
+  type BrilliantEditEffect,
   type CoachId,
   type CrazyhouseSetupMode,
   type DroppablePiece,
@@ -170,10 +173,16 @@ import {
 import { ARCADE_UNLOCKABLES } from './types/arcade';
 import type { SkiMapId } from './types/ski';
 import {
+  ARCADE_XP_CHANGED_EVENT,
+  getAppliedGlobalXpEpoch,
+  getAppliedUserXpNonce,
   isItemUnlocked,
   loadArcadeState,
   recordDailyProgress,
+  resetArcadeXp,
   setActiveXpMultiplier,
+  setAppliedGlobalXpEpoch,
+  setAppliedUserXpNonce,
   unlockArcadeItem,
 } from './utils/arcadeProgress';
 import {
@@ -502,8 +511,38 @@ export default function App() {
     fenBefore: string;
     fenAfter: string;
     lan: string;
+    san: string;
     color: PlayerColor;
   } | null>(null);
+  const [brilliantEdit, setBrilliantEdit] = useState<BrilliantEditEffect | null>(null);
+  const brilliantEditTimerRef = useRef<number | null>(null);
+
+  const triggerBrilliantEdit = useCallback(
+    (payload: { square: Square; san: string; isRookSac: boolean }) => {
+      if (brilliantEditTimerRef.current !== null) {
+        window.clearTimeout(brilliantEditTimerRef.current);
+      }
+      setBrilliantEdit({
+        key: Date.now() + Math.random(),
+        square: payload.square,
+        san: payload.san,
+        isRookSacrifice: payload.isRookSac,
+      });
+      brilliantEditTimerRef.current = window.setTimeout(() => {
+        setBrilliantEdit(null);
+        brilliantEditTimerRef.current = null;
+      }, 2150);
+    },
+    []
+  );
+
+  useEffect(() => {
+    return () => {
+      if (brilliantEditTimerRef.current !== null) {
+        window.clearTimeout(brilliantEditTimerRef.current);
+      }
+    };
+  }, []);
 
   // Mobile Board Tools & Interactive Planning Mode
   const [boardToolMode, setBoardToolMode] = useState<'move' | 'arrow'>('move');
@@ -753,13 +792,58 @@ export default function App() {
         void saveUserNickname(firebaseUser, 'Player').catch(() => {});
       }
     });
+    const unsubXpReset = subscribeToMyXpReset(
+      firebaseUser.uid,
+      (cmd) => {
+        if (!cmd.resetNonceMs) return;
+        const lastNonce = getAppliedUserXpNonce();
+        if (cmd.resetNonceMs > lastNonce) {
+          setAppliedUserXpNonce(cmd.resetNonceMs);
+          const updated = resetArcadeXp({ alsoResetUnlocks: cmd.resetUnlocks });
+          setArcadeState(updated);
+          if (cmd.resetUnlocks) {
+            setBoardTheme((cur) =>
+              cur === 'tournament' || cur === 'walnut' || cur === 'slate' ? cur : 'tournament'
+            );
+          }
+        }
+      },
+      () => {}
+    );
     return () => {
       unsubBan();
       unsubAlerts();
       unsubPms();
       unsubReset();
+      unsubXpReset();
     };
   }, [firebaseUser]);
+
+  // Sync with cross-site global XP reset epoch
+  useEffect(() => {
+    const epoch = globalArcadeConfig.xpResetEpoch ?? 0;
+    if (epoch > 0 && getAppliedGlobalXpEpoch() < epoch) {
+      setAppliedGlobalXpEpoch(epoch);
+      const updated = resetArcadeXp({ alsoResetUnlocks: globalArcadeConfig.xpResetUnlocks });
+      setArcadeState(updated);
+      if (globalArcadeConfig.xpResetUnlocks) {
+        setBoardTheme((cur) =>
+          cur === 'tournament' || cur === 'walnut' || cur === 'slate' ? cur : 'tournament'
+        );
+      }
+    }
+  }, [globalArcadeConfig.xpResetEpoch, globalArcadeConfig.xpResetUnlocks]);
+
+  // Keep arcadeState updated whenever XP changes locally
+  useEffect(() => {
+    const handleXpChanged = () => {
+      setArcadeState(loadArcadeState());
+    };
+    window.addEventListener(ARCADE_XP_CHANGED_EVENT, handleXpChanged);
+    return () => {
+      window.removeEventListener(ARCADE_XP_CHANGED_EVENT, handleXpChanged);
+    };
+  }, []);
 
   // Publish lightweight live player heartbeat across all deployments for admin visibility
   useEffect(() => {
@@ -1213,6 +1297,25 @@ export default function App() {
             playChessSound('capture', soundEnabled);
           } else {
             playChessSound('move', soundEnabled);
+          }
+          if (
+            g.variant !== 'crazyhouse' &&
+            g.variant !== 'bomb' &&
+            g.variant !== 'fog-of-war'
+          ) {
+            const oppFenBefore =
+              decodedMoves.length >= 2
+                ? decodedMoves[decodedMoves.length - 2].fen
+                : g.startFen;
+            if (isTacticalSacrifice(oppFenBefore, latestRec.lan)) {
+              setPendingRookSacCheck({
+                fenBefore: oppFenBefore,
+                fenAfter: latestRec.fen,
+                lan: latestRec.lan,
+                san: latestRec.san,
+                color: latestRec.color,
+              });
+            }
           }
         }
       }
@@ -1956,6 +2059,7 @@ export default function App() {
       setBoardToolMode('move');
       setLiveEval(null);
       setPendingRookSacCheck(null);
+      setBrilliantEdit(null);
       setCoachFeed([]);
       setIsCoachEvaluating(false);
       setIsCoachFetchingPlan(false);
@@ -2084,7 +2188,6 @@ export default function App() {
         }
 
         if (
-          gameMode !== 'online' &&
           !(gameMode === 'stockfish' && opponentKind === 'coach') &&
           variant !== 'crazyhouse' &&
           variant !== 'bomb' &&
@@ -2092,11 +2195,12 @@ export default function App() {
         ) {
           const fenBefore =
             nextMoves.length >= 2 ? nextMoves[nextMoves.length - 2].fen : startFen;
-          if (isRookSacrifice(fenBefore, newMoveRecord.lan)) {
+          if (isTacticalSacrifice(fenBefore, newMoveRecord.lan)) {
             setPendingRookSacCheck({
               fenBefore,
               fenAfter: nextFen,
               lan: newMoveRecord.lan,
+              san: newMoveRecord.san,
               color: newMoveRecord.color,
             });
           }
@@ -2543,12 +2647,13 @@ export default function App() {
         variant !== 'crazyhouse' &&
         variant !== 'bomb' &&
         variant !== 'fog-of-war' &&
-        isRookSacrifice(planningCurrentFen, nextRec.lan)
+        isTacticalSacrifice(planningCurrentFen, nextRec.lan)
       ) {
         setPendingRookSacCheck({
           fenBefore: planningCurrentFen,
           fenAfter: nextRec.fen,
           lan: nextRec.lan,
+          san: nextRec.san,
           color: nextRec.color,
         });
       }
@@ -2729,10 +2834,15 @@ export default function App() {
                 evalBefore,
                 evalAfter,
                 color: lastHumanMove.color,
-              }) &&
-              isRookSacrifice(fenBeforeHuman, lastHumanMove.lan)
+              })
             ) {
-              playChessSound('rookSacrifice', soundEnabled);
+              const rookSac = isRookSacrifice(fenBeforeHuman, lastHumanMove.lan);
+              playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
+              triggerBrilliantEdit({
+                square: lastHumanMove.to as Square,
+                san: lastHumanMove.san,
+                isRookSac: rookSac,
+              });
             }
 
             const isOpeningBook = Boolean(openingInfo && lastHumanMove.ply <= 12);
@@ -3326,11 +3436,14 @@ export default function App() {
         const fenBefore =
           targetIdx === 0 ? startFen : moves[targetIdx - 1]?.fen ?? startFen;
         const analyzedMove = analysisResult?.moves[targetIdx];
-        if (
-          analyzedMove?.classification === 'brilliant' &&
-          isRookSacrifice(fenBefore, move.lan)
-        ) {
-          playChessSound('rookSacrifice', soundEnabled);
+        if (analyzedMove?.classification === 'brilliant') {
+          const rookSac = isRookSacrifice(fenBefore, move.lan);
+          playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
+          triggerBrilliantEdit({
+            square: move.to as Square,
+            san: move.san,
+            isRookSac: rookSac,
+          });
         }
         if (variant === 'bomb' && move.isCapture) playChessSound('explosion', soundEnabled);
         else if (move.isCheck) playChessSound('check', soundEnabled);
@@ -3341,7 +3454,7 @@ export default function App() {
         playChessSound('select', soundEnabled);
       }
     },
-    [analysisResult, moves, soundEnabled, startFen, variant]
+    [analysisResult, moves, soundEnabled, startFen, triggerBrilliantEdit, variant]
   );
 
   const handleSelectCoachLine = useCallback(
@@ -4001,7 +4114,13 @@ export default function App() {
             color: target.color,
           })
         ) {
-          playChessSound('rookSacrifice', soundEnabled);
+          const rookSac = isRookSacrifice(target.fenBefore, target.lan);
+          playChessSound(rookSac ? 'rookSacrifice' : 'brilliantEdit', soundEnabled);
+          triggerBrilliantEdit({
+            square: target.lan.slice(2, 4) as Square,
+            san: target.san,
+            isRookSac: rookSac,
+          });
         }
       } catch {
         // Ignore cancelled evaluation searches
@@ -4017,7 +4136,7 @@ export default function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [isAnalyzing, isEngineThinking, isFetchingHint, pendingRookSacCheck, soundEnabled]);
+  }, [isAnalyzing, isEngineThinking, isFetchingHint, pendingRookSacCheck, soundEnabled, triggerBrilliantEdit]);
 
   // Live background Stockfish evaluation for the Advantage Bar (solo, planning, and review)
   useEffect(() => {
@@ -5355,6 +5474,7 @@ export default function App() {
                       onDropPiece={(piece, to) => executeCrazyhouseDrop(piece, to)}
                       onCancelDrop={() => setSelectedDropPiece(null)}
                       hintDropSquare={isPlanningMode ? null : hintDrop?.to ?? null}
+                      brilliantEdit={brilliantEdit}
                     />
                   </div>
                 </div>
@@ -6553,6 +6673,15 @@ export default function App() {
           await signOutFirebase();
           setFirebaseUser(null);
           setActiveOnlineGame(null);
+        }}
+        onResetLocalXp={(alsoResetUnlocks) => {
+          const updated = resetArcadeXp({ alsoResetUnlocks });
+          setArcadeState(updated);
+          if (alsoResetUnlocks) {
+            setBoardTheme((cur) =>
+              cur === 'tournament' || cur === 'walnut' || cur === 'slate' ? cur : 'tournament'
+            );
+          }
         }}
       />
 

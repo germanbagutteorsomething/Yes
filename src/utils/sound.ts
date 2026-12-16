@@ -11,7 +11,8 @@ export type ChessSoundKind =
   | 'draw'
   | 'illegal'
   | 'explosion'
-  | 'rookSacrifice';
+  | 'rookSacrifice'
+  | 'brilliantEdit';
 
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
@@ -286,6 +287,33 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
       case 'rookSacrifice':
         playRookSacrificeClip();
         break;
+
+      case 'brilliantEdit': {
+        // Phonk/TikTok edit beat-drop impact: sub-bass 808 slam + clap + cyan shimmer chord
+        playTone(ctx, 118, 34, 0.44, 'sine', 0.34, 0);
+        playTone(ctx, 165, 48, 0.24, 'triangle', 0.18, 0);
+        const now = ctx.currentTime;
+        const clap = ctx.createBufferSource();
+        clap.buffer = getNoiseBuffer(ctx);
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(1850, now);
+        bp.Q.setValueAtTime(1.1, now);
+        const nGain = ctx.createGain();
+        nGain.gain.setValueAtTime(0.001, now);
+        nGain.gain.linearRampToValueAtTime(0.24, now + 0.004);
+        nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.14);
+        clap.connect(bp);
+        bp.connect(nGain);
+        nGain.connect(ctx.destination);
+        clap.start(now);
+        clap.stop(now + 0.15);
+
+        playTone(ctx, 587.33, 587.33, 0.28, 'sine', 0.095, 0.02);
+        playTone(ctx, 880.0, 880.0, 0.34, 'sine', 0.08, 0.055);
+        playTone(ctx, 1174.66, 1174.66, 0.42, 'triangle', 0.06, 0.09);
+        break;
+      }
     }
   } catch {
     // Ignore audio errors when browser blocks autoplay before gesture

@@ -87,7 +87,18 @@ export type BoardTheme =
   | 'royal'
   | 'coral'
   | 'amethyst'
-  | 'obsidian';
+  | 'obsidian'
+  | 'nordic'
+  | 'sage'
+  | 'mahogany'
+  | 'goldleaf';
+
+export interface BrilliantEditEffect {
+  key: number;
+  square: Square;
+  san: string;
+  isRookSacrifice: boolean;
+}
 export type PieceSet = 'classic' | 'neo' | 'pixel';
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';
 export type StockfishLevelNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;

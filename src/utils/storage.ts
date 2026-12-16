@@ -478,6 +478,29 @@ export function grantHeistXpReward(rewardId: string): StoredHeistProgress {
     safeWriteJson(HEIST_PROGRESS_KEY, next);
     return next;
   }
+  if (rewardId === 'cash-15000') {
+    const next: StoredHeistProgress = {
+      ...cur,
+      walletCash: cur.walletCash + 15000,
+    };
+    safeWriteJson(HEIST_PROGRESS_KEY, next);
+    return next;
+  }
+  if (rewardId === 'muscle-vip') {
+    const unlockedStarterCars = cur.unlockedStarterCars.includes('muscle')
+      ? cur.unlockedStarterCars
+      : [...cur.unlockedStarterCars, 'muscle' as HeistVehicleId];
+    const next: StoredHeistProgress = {
+      ...cur,
+      unlockedStarterCars,
+      upgrades: {
+        ...cur.upgrades,
+        starterCar: 'muscle',
+      },
+    };
+    safeWriteJson(HEIST_PROGRESS_KEY, next);
+    return next;
+  }
   if (rewardId === 'armored-vip') {
     const unlockedStarterCars = cur.unlockedStarterCars.includes('armored')
       ? cur.unlockedStarterCars
@@ -877,13 +900,22 @@ export function loadStrikerProgress(): StoredStrikerProgress {
         ? raw.selectedDifficulty
         : 'club',
     selectedTheme:
-      raw.selectedTheme === 'golden-hour' || raw.selectedTheme === 'daylight-cup'
+      raw.selectedTheme === 'golden-hour' ||
+      raw.selectedTheme === 'daylight-cup' ||
+      raw.selectedTheme === 'aurora-night' ||
+      raw.selectedTheme === 'midnight-violet' ||
+      raw.selectedTheme === 'winter-frost'
         ? raw.selectedTheme
         : 'night-floodlights',
     selectedBallId:
       raw.selectedBallId === 'hyper-emerald' ||
       raw.selectedBallId === 'solar-pro' ||
-      raw.selectedBallId === 'obsidian-gold'
+      raw.selectedBallId === 'obsidian-gold' ||
+      raw.selectedBallId === 'imperial-ruby' ||
+      raw.selectedBallId === 'arctic-glacier' ||
+      raw.selectedBallId === 'neon-prism' ||
+      raw.selectedBallId === 'gold-trophy' ||
+      raw.selectedBallId === 'emerald-viper'
         ? raw.selectedBallId
         : 'classic-telstar',
     matchesPlayed: typeof raw.matchesPlayed === 'number' ? raw.matchesPlayed : 0,
@@ -970,7 +1002,9 @@ export function loadRefereeProgress(): StoredRefereeProgress {
       raw.selectedKitId === 'obsidian-pro' ||
       raw.selectedKitId === 'sky-official' ||
       raw.selectedKitId === 'crimson-elite' ||
-      raw.selectedKitId === 'emerald-gold'
+      raw.selectedKitId === 'emerald-gold' ||
+      raw.selectedKitId === 'violet-var' ||
+      raw.selectedKitId === 'frost-silver'
         ? raw.selectedKitId
         : 'fifa-yellow',
     matchesOfficiated: typeof raw.matchesOfficiated === 'number' ? raw.matchesOfficiated : 0,

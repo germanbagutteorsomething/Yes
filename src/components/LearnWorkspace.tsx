@@ -55,6 +55,10 @@ const VISION_BOARD_COLORS: Record<BoardTheme, { light: string; dark: string }> =
   coral: { light: '#F4ECE4', dark: '#B95742' },
   amethyst: { light: '#EFEBF8', dark: '#6D4C9E' },
   obsidian: { light: '#D6D3CD', dark: '#27272A' },
+  nordic: { light: '#EBF4FA', dark: '#3B6E8C' },
+  sage: { light: '#F2F6EE', dark: '#5B7F5E' },
+  mahogany: { light: '#F4E6D3', dark: '#7C2D12' },
+  goldleaf: { light: '#FAF5E4', dark: '#9A7422' },
 };
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;

@@ -210,7 +210,9 @@ export type RefereeKitId =
   | 'obsidian-pro'
   | 'sky-official'
   | 'crimson-elite'
-  | 'emerald-gold';
+  | 'emerald-gold'
+  | 'violet-var'
+  | 'frost-silver';
 
 export interface RefereeKitSpec {
   id: RefereeKitId;
@@ -260,6 +262,22 @@ export const REFEREE_KITS: RefereeKitSpec[] = [
     jerseyHex: '#059669',
     jerseyNum: 0x059669,
     unlockCostXp: 310,
+  },
+  {
+    id: 'violet-var',
+    name: 'VAR Command Violet',
+    subtitle: 'High-tech purple & gold official jersey',
+    jerseyHex: '#7C3AED',
+    jerseyNum: 0x7c3aed,
+    unlockCostXp: 200,
+  },
+  {
+    id: 'frost-silver',
+    name: 'Champions Silver',
+    subtitle: 'Sleek platinum winter matchday kit',
+    jerseyHex: '#CBD5E1',
+    jerseyNum: 0xcbd5e1,
+    unlockCostXp: 270,
   },
 ];
 

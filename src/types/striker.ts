@@ -6,7 +6,9 @@ export type StrikerStadiumTheme =
   | 'night-floodlights'
   | 'golden-hour'
   | 'daylight-cup'
-  | 'aurora-night';
+  | 'aurora-night'
+  | 'midnight-violet'
+  | 'winter-frost';
 
 export type StrikerBallId =
   | 'classic-telstar'
@@ -15,7 +17,9 @@ export type StrikerBallId =
   | 'obsidian-gold'
   | 'imperial-ruby'
   | 'arctic-glacier'
-  | 'neon-prism';
+  | 'neon-prism'
+  | 'gold-trophy'
+  | 'emerald-viper';
 
 export type StrikerCameraMode = 'striker' | 'broadcast' | 'keeper';
 
@@ -117,6 +121,26 @@ export const STRIKER_BALLS: StrikerBallSpec[] = [
     seamHex: '#38bdf8',
     unlockCostXp: 300,
   },
+  {
+    id: 'gold-trophy',
+    name: 'Championship Gold',
+    subtitle: '24k metallic trophy gold & ivory leather',
+    primaryHex: '#fef9c3',
+    panelHex: '#ca8a04',
+    accentHex: '#facc15',
+    seamHex: '#713f12',
+    unlockCostXp: 260,
+  },
+  {
+    id: 'emerald-viper',
+    name: 'Emerald Viper Pro',
+    subtitle: 'Matte slate leather & razor emerald fins',
+    primaryHex: '#0f172a',
+    panelHex: '#10b981',
+    accentHex: '#6ee7b7',
+    seamHex: '#064e3b',
+    unlockCostXp: 340,
+  },
 ];
 
 export const STRIKER_STADIUM_THEMES: {
@@ -145,6 +169,18 @@ export const STRIKER_STADIUM_THEMES: {
     label: 'Aurora Derby Lights',
     subtitle: 'Polar emerald-teal sky & ice floodlights',
     unlockCostXp: 220,
+  },
+  {
+    id: 'midnight-violet',
+    label: 'Champions Violet',
+    subtitle: 'Deep indigo sky & electric purple stadium lights',
+    unlockCostXp: 280,
+  },
+  {
+    id: 'winter-frost',
+    label: 'Alpine Snowlights',
+    subtitle: 'Crisp icy twilight & bright winter floodlights',
+    unlockCostXp: 330,
   },
 ];
 

@@ -42,7 +42,17 @@ export interface ArcadeGlobalConfig {
   promoActive: boolean;
   promoCode: string;
   promoRewardXp: number;
+  xpResetEpoch: number;
+  xpResetUnlocks: boolean;
   updatedByUid: string;
+  updatedAtMs: number;
+}
+
+export interface XpResetCommandRecord {
+  uid: string;
+  resetNonceMs: number;
+  resetUnlocks: boolean;
+  resetByUid: string;
   updatedAtMs: number;
 }
 
@@ -281,6 +291,8 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   promoActive: false,
   promoCode: '',
   promoRewardXp: 100,
+  xpResetEpoch: 0,
+  xpResetUnlocks: false,
   updatedByUid: '',
   updatedAtMs: 0,
 };

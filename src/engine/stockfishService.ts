@@ -113,7 +113,7 @@ function pvToSanLine(fen: string, pvUci?: string[], maxMoves = 5): string[] {
  * (either the moved piece can be captured for net material loss on its destination square,
  * or a valuable friendly piece is intentionally left hanging for tactical compensation).
  */
-function isTacticalSacrifice(fenBefore: string, playedLan: string): boolean {
+export function isTacticalSacrifice(fenBefore: string, playedLan: string): boolean {
   try {
     const before = new Chess(fenBefore);
     const moverColor = before.turn();

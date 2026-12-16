@@ -20,7 +20,10 @@ export type DriftLiveryId =
   | 'amethyst-gt'
   | 'arctic-white'
   | 'obsidian-gold'
-  | 'neon-hyper';
+  | 'neon-hyper'
+  | 'jade-viper'
+  | 'sunset-orange'
+  | 'stealth-silver';
 
 export type DriftAiDifficulty = 'club' | 'pro' | 'legend';
 
@@ -252,6 +255,30 @@ export const DRIFT_LIVERIES: DriftLiverySpec[] = [
     accentHex: '#22D3EE',
     trimHex: '#09090B',
     unlockCostXp: 350,
+  },
+  {
+    id: 'jade-viper',
+    name: 'Jade Viper GT',
+    bodyHex: '#047857',
+    accentHex: '#A7F3D0',
+    trimHex: '#064E3B',
+    unlockCostXp: 160,
+  },
+  {
+    id: 'sunset-orange',
+    name: 'Papaya Apex GT',
+    bodyHex: '#F97316',
+    accentHex: '#F8FAFC',
+    trimHex: '#18181B',
+    unlockCostXp: 230,
+  },
+  {
+    id: 'stealth-silver',
+    name: 'Silver Arrow Pro',
+    bodyHex: '#CBD5E1',
+    accentHex: '#EF4444',
+    trimHex: '#1E293B',
+    unlockCostXp: 310,
   },
 ];
 
