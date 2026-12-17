@@ -1,10 +1,13 @@
 import type {
   BoardTheme,
   BotId,
+  ChessAnimationSpeed,
+  MontageStyleTheme,
   PieceSet,
   SavedMatch,
   StockfishLevelNumber,
   StoredChessElo,
+  VictoryCelebrationFx,
 } from '../types/chess';
 import type { SkiGhostSample, SkiMapId, StoredSkiProgress } from '../types/ski';
 import {
@@ -70,6 +73,8 @@ export interface StoredPuzzleState {
   solvedIds: string[];
   streak: number;
   bestStreak: number;
+  tacticalRating?: number;
+  dailySolvedDateKey?: string;
 }
 
 export interface StoredPreferences {
@@ -78,6 +83,10 @@ export interface StoredPreferences {
   boardTheme: BoardTheme;
   pieceSet: PieceSet;
   skiLegacyPhysics?: boolean;
+  animationSpeed?: ChessAnimationSpeed;
+  equippedVictoryFx?: VictoryCelebrationFx;
+  equippedMontageStyle?: MontageStyleTheme;
+  equippedTitleId?: string;
 }
 
 function safeReadJson<T>(key: string, fallback: T): T {
@@ -161,11 +170,17 @@ export function markLevelDefeated(level: StockfishLevelNumber): StockfishLevelNu
 }
 
 export function loadPuzzleState(): StoredPuzzleState {
-  return safeReadJson<StoredPuzzleState>(PUZZLE_STATE_KEY, {
-    solvedIds: [],
-    streak: 0,
-    bestStreak: 0,
-  });
+  const raw = safeReadJson<Partial<StoredPuzzleState>>(PUZZLE_STATE_KEY, {});
+  return {
+    solvedIds: Array.isArray(raw.solvedIds) ? raw.solvedIds : [],
+    streak: typeof raw.streak === 'number' ? raw.streak : 0,
+    bestStreak: typeof raw.bestStreak === 'number' ? raw.bestStreak : 0,
+    tacticalRating:
+      typeof raw.tacticalRating === 'number' && Number.isFinite(raw.tacticalRating)
+        ? raw.tacticalRating
+        : 1200,
+    dailySolvedDateKey: raw.dailySolvedDateKey,
+  };
 }
 
 export function savePuzzleState(state: StoredPuzzleState) {
@@ -224,6 +239,10 @@ export function loadPreferences(): StoredPreferences {
     boardTheme: raw.boardTheme ?? 'tournament',
     pieceSet: raw.pieceSet ?? 'classic',
     skiLegacyPhysics: raw.skiLegacyPhysics ?? false,
+    animationSpeed: raw.animationSpeed ?? 'smooth',
+    equippedVictoryFx: raw.equippedVictoryFx ?? 'confetti',
+    equippedMontageStyle: raw.equippedMontageStyle ?? 'classic',
+    equippedTitleId: raw.equippedTitleId,
   };
 }
 

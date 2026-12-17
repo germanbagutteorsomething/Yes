@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Chess, type PieceSymbol, type Square } from 'chess.js';
-import type { BrilliantEditEffect, PieceSet, PlayerColor } from '../types/chess';
+import type {
+  BrilliantEditEffect,
+  MontageStyleTheme,
+  PieceSet,
+  PlayerColor,
+} from '../types/chess';
+import { loadPreferences } from '../utils/storage';
 import { ChessPieceSvg } from './ChessPieceSvg';
 
 interface BrilliantMontageOverlayProps {
@@ -351,33 +357,118 @@ const MontageMiniBoard = React.memo<MiniBoardProps>(
 );
 MontageMiniBoard.displayName = 'MontageMiniBoard';
 
-const SpeedLinesSvg = React.memo(() => (
-  <svg viewBox="0 0 200 200" className="h-full w-full">
-    {Array.from({ length: 32 }, (_, idx) => {
-      const angle = (idx * 11.25 * Math.PI) / 180;
-      const innerR = idx % 2 === 0 ? 18 : 28;
-      const outerR = 100;
-      return (
-        <line
-          key={idx}
-          x1={100 + Math.cos(angle) * innerR}
-          y1={100 + Math.sin(angle) * innerR}
-          x2={100 + Math.cos(angle) * outerR}
-          y2={100 + Math.sin(angle) * outerR}
-          stroke={
-            idx % 4 === 0
-              ? 'rgba(34, 211, 238, 0.68)'
-              : idx % 4 === 2
-                ? 'rgba(244, 63, 94, 0.45)'
-                : 'rgba(255, 255, 255, 0.35)'
-          }
-          strokeWidth={idx % 3 === 0 ? 1.6 : 0.85}
-          strokeLinecap="round"
-        />
-      );
-    })}
-  </svg>
-));
+interface MontagePalette {
+  accentHex: string;
+  secondaryHex: string;
+  borderClass: string;
+  accentTextClass: string;
+  badgeBgClass: string;
+  flashBgClass: string;
+  gradientBarClass: string;
+  eqEvenClass: string;
+  eqOddClass: string;
+  textShadowHeadline: string;
+  textShadowSub: string;
+  styleLabel: string;
+}
+
+const MONTAGE_PALETTES: Record<MontageStyleTheme, MontagePalette> = {
+  classic: {
+    accentHex: '#22D3EE',
+    secondaryHex: '#F43F5E',
+    borderClass: 'border-cyan-400/50',
+    accentTextClass: 'text-cyan-300',
+    badgeBgClass: 'bg-[#26C2A3]',
+    flashBgClass: 'bg-cyan-50',
+    gradientBarClass: 'from-cyan-400 via-white to-rose-500',
+    eqEvenClass: 'bg-cyan-400',
+    eqOddClass: 'bg-rose-400',
+    textShadowHeadline:
+      '-4px 0 0 rgba(34, 211, 238, 0.95), 4px 0 0 rgba(244, 63, 94, 0.92), 0 10px 28px rgba(0, 0, 0, 0.98)',
+    textShadowSub:
+      '-2px 0 0 rgba(34,211,238,0.88), 2px 0 0 rgba(244,63,94,0.85), 0 4px 12px rgba(0,0,0,0.98)',
+    styleLabel: 'SquareEight Montage · 140 BPM Phonk',
+  },
+  'cyberpunk-neon': {
+    accentHex: '#06B6D4',
+    secondaryHex: '#C084FC',
+    borderClass: 'border-fuchsia-400/60',
+    accentTextClass: 'text-fuchsia-300',
+    badgeBgClass: 'bg-fuchsia-500',
+    flashBgClass: 'bg-fuchsia-100',
+    gradientBarClass: 'from-cyan-400 via-fuchsia-400 to-lime-400',
+    eqEvenClass: 'bg-fuchsia-400',
+    eqOddClass: 'bg-cyan-400',
+    textShadowHeadline:
+      '-4px 0 0 rgba(6, 182, 212, 0.95), 4px 0 0 rgba(192, 132, 252, 0.95), 0 10px 28px rgba(0, 0, 0, 0.98)',
+    textShadowSub:
+      '-2px 0 0 rgba(6,182,212,0.88), 2px 0 0 rgba(192,132,252,0.88), 0 4px 12px rgba(0,0,0,0.98)',
+    styleLabel: 'Cyberpunk Neon Edit · 140 BPM',
+  },
+  'noir-gold': {
+    accentHex: '#FACC15',
+    secondaryHex: '#F59E0B',
+    borderClass: 'border-amber-400/60',
+    accentTextClass: 'text-amber-300',
+    badgeBgClass: 'bg-amber-500',
+    flashBgClass: 'bg-amber-50',
+    gradientBarClass: 'from-amber-200 via-yellow-400 to-amber-600',
+    eqEvenClass: 'bg-amber-400',
+    eqOddClass: 'bg-stone-200',
+    textShadowHeadline:
+      '-3px 0 0 rgba(250, 204, 21, 0.95), 3px 0 0 rgba(217, 119, 6, 0.92), 0 10px 28px rgba(0, 0, 0, 0.98)',
+    textShadowSub:
+      '-2px 0 0 rgba(250,204,21,0.85), 2px 0 0 rgba(245,158,11,0.85), 0 4px 12px rgba(0,0,0,0.98)',
+    styleLabel: 'Noir 24K Gold Edition · 140 BPM',
+  },
+  'crimson-heat': {
+    accentHex: '#FB923C',
+    secondaryHex: '#EF4444',
+    borderClass: 'border-rose-500/60',
+    accentTextClass: 'text-orange-300',
+    badgeBgClass: 'bg-rose-600',
+    flashBgClass: 'bg-orange-100',
+    gradientBarClass: 'from-amber-400 via-orange-500 to-red-600',
+    eqEvenClass: 'bg-orange-400',
+    eqOddClass: 'bg-rose-500',
+    textShadowHeadline:
+      '-4px 0 0 rgba(251, 146, 60, 0.95), 4px 0 0 rgba(239, 68, 68, 0.95), 0 10px 28px rgba(0, 0, 0, 0.98)',
+    textShadowSub:
+      '-2px 0 0 rgba(251,146,60,0.88), 2px 0 0 rgba(239,68,68,0.88), 0 4px 12px rgba(0,0,0,0.98)',
+    styleLabel: 'Crimson Overdrive · 140 BPM',
+  },
+};
+
+const SpeedLinesSvg = React.memo<{ accentHex: string; secondaryHex: string }>(
+  ({ accentHex, secondaryHex }) => (
+    <svg viewBox="0 0 200 200" className="h-full w-full">
+      {Array.from({ length: 32 }, (_, idx) => {
+        const angle = (idx * 11.25 * Math.PI) / 180;
+        const innerR = idx % 2 === 0 ? 18 : 28;
+        const outerR = 100;
+        return (
+          <line
+            key={idx}
+            x1={100 + Math.cos(angle) * innerR}
+            y1={100 + Math.sin(angle) * innerR}
+            x2={100 + Math.cos(angle) * outerR}
+            y2={100 + Math.sin(angle) * outerR}
+            stroke={
+              idx % 4 === 0
+                ? accentHex
+                : idx % 4 === 2
+                  ? secondaryHex
+                  : 'rgba(255, 255, 255, 0.35)'
+            }
+            strokeOpacity={idx % 4 === 0 ? 0.68 : idx % 4 === 2 ? 0.45 : 0.35}
+            strokeWidth={idx % 3 === 0 ? 1.6 : 0.85}
+            strokeLinecap="round"
+          />
+        );
+      })}
+    </svg>
+  )
+);
 SpeedLinesSvg.displayName = 'SpeedLinesSvg';
 
 export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = ({
@@ -389,12 +480,20 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
 }) => {
   const [clipId, setClipId] = useState<number>(0);
 
+  const activeStyle: MontageStyleTheme = useMemo(() => {
+    if (effect.montageStyle) return effect.montageStyle;
+    return loadPreferences().equippedMontageStyle ?? 'classic';
+  }, [effect.montageStyle]);
+  const palette = MONTAGE_PALETTES[activeStyle] ?? MONTAGE_PALETTES.classic;
+
   // Direct-DOM GPU animation refs (zero 60fps React re-renders!)
   const rootRef = useRef<HTMLDivElement>(null);
   const quakeRef = useRef<HTMLDivElement>(null);
   const speedLinesRef = useRef<HTMLDivElement>(null);
   const boardCameraRef = useRef<HTMLDivElement>(null);
   const slidePieceRef = useRef<HTMLDivElement>(null);
+  const ghost1Ref = useRef<HTMLDivElement>(null);
+  const ghost2Ref = useRef<HTMLDivElement>(null);
   const shockwaveRef = useRef<HTMLDivElement>(null);
   const heroRef = useRef<HTMLDivElement>(null);
   const rgbCyanRef = useRef<HTMLDivElement>(null);
@@ -620,12 +719,27 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
         const curX = fromPos.x + (toPos.x - fromPos.x) * slideProgress;
         const curY = fromPos.y + (toPos.y - fromPos.y) * slideProgress;
         const pScale = 1.18 + slideProgress * 0.22;
-        // Board container is 800%, each cell is 12.5%, so translating inside 100% overlay via left/top or % of wrapper:
-        // Using 8x cell-width percentages relative to piece element itself:
         slidePieceRef.current.style.opacity = '1';
         slidePieceRef.current.style.transform = `translate3d(${((curX - 6.25) * 8).toFixed(1)}%, ${((curY - 6.25) * 8).toFixed(1)}%, 0) scale(${pScale.toFixed(3)})`;
-      } else if (slidePieceRef.current) {
-        slidePieceRef.current.style.opacity = '0';
+
+        if (ghost1Ref.current) {
+          const g1P = Math.max(0, slideProgress - 0.14);
+          const g1X = fromPos.x + (toPos.x - fromPos.x) * g1P;
+          const g1Y = fromPos.y + (toPos.y - fromPos.y) * g1P;
+          ghost1Ref.current.style.opacity = '0.45';
+          ghost1Ref.current.style.transform = `translate3d(${((g1X - 6.25) * 8).toFixed(1)}%, ${((g1Y - 6.25) * 8).toFixed(1)}%, 0) scale(${(pScale * 0.94).toFixed(3)})`;
+        }
+        if (ghost2Ref.current) {
+          const g2P = Math.max(0, slideProgress - 0.28);
+          const g2X = fromPos.x + (toPos.x - fromPos.x) * g2P;
+          const g2Y = fromPos.y + (toPos.y - fromPos.y) * g2P;
+          ghost2Ref.current.style.opacity = '0.22';
+          ghost2Ref.current.style.transform = `translate3d(${((g2X - 6.25) * 8).toFixed(1)}%, ${((g2Y - 6.25) * 8).toFixed(1)}%, 0) scale(${(pScale * 0.88).toFixed(3)})`;
+        }
+      } else {
+        if (slidePieceRef.current) slidePieceRef.current.style.opacity = '0';
+        if (ghost1Ref.current) ghost1Ref.current.style.opacity = '0';
+        if (ghost2Ref.current) ghost2Ref.current.style.opacity = '0';
       }
       if (shockwaveRef.current) {
         if (!isPreDrop && beatPhase < 0.75) {
@@ -703,30 +817,30 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
           className="absolute left-1/2 top-1/2 h-[185vmax] w-[185vmax]"
           style={{ willChange: 'transform, opacity' }}
         >
-          <SpeedLinesSvg />
+          <SpeedLinesSvg accentHex={palette.accentHex} secondaryHex={palette.secondaryHex} />
         </div>
 
         {/* Video Clip Stage: Live 3D Perspective Chessboard Replay + Eval Bar */}
         <div
           style={{
             display: meta.showBoard ? 'flex' : 'none',
-            filter: meta.filterCss,
+            filter: activeStyle === 'noir-gold' && clipId >= 2 ? `grayscale(0.82) contrast(1.45) ${meta.filterCss}` : meta.filterCss,
           }}
-          className="relative items-center justify-center gap-3 sm:gap-5 px-4"
+          className="relative items-center justify-center gap-2.5 sm:gap-5 px-3"
         >
-          {/* Mini Animated Eval Bar (GPU scaleY) */}
-          <div className="hidden sm:flex flex-col items-center gap-1.5">
-            <div className="relative h-[58vmin] max-h-[460px] w-5 overflow-hidden rounded-md border border-cyan-400/50 bg-stone-900">
+          {/* Mini Animated Eval Bar (visible on mobile + desktop) */}
+          <div className="flex flex-col items-center gap-1.5">
+            <div className={`relative h-[56vmin] max-h-[460px] w-3.5 sm:w-5 overflow-hidden rounded-md border ${palette.borderClass} bg-stone-900`}>
               <div
                 style={{
                   transform: `scaleY(${meta.evalScale})`,
                   transformOrigin: 'bottom',
-                  transition: 'transform 220ms ease-out',
+                  transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1)',
                 }}
-                className="h-full w-full bg-gradient-to-t from-emerald-400 via-cyan-300 to-white"
+                className={`h-full w-full bg-gradient-to-t ${palette.gradientBarClass}`}
               />
             </div>
-            <span className="font-mono text-[10px] font-black tracking-wider text-cyan-300">
+            <span className={`font-mono text-[9px] sm:text-[10px] font-black tracking-wider ${palette.accentTextClass}`}>
               {meta.evalLabel}
             </span>
           </div>
@@ -734,7 +848,7 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
           {/* 3D Camera Transformed Live Position Clip */}
           <div
             ref={boardCameraRef}
-            className="relative aspect-square w-[74vmin] max-w-[520px] overflow-hidden rounded-2xl border-2 border-cyan-300/80 bg-stone-900 shadow-2xl"
+            className={`relative aspect-square w-[70vmin] sm:w-[74vmin] max-w-[520px] overflow-hidden rounded-2xl border-2 ${palette.borderClass} bg-stone-900 shadow-2xl`}
             style={{ willChange: 'transform' }}
           >
             {/* Pre-move Board Snapshot (kept mounted, toggled via display for zero SVG churn) */}
@@ -779,39 +893,100 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
               />
             </div>
 
-            {/* Sliding Piece Layer for Clip 1 */}
+            {/* Sliding Piece + Wind-Up Ghost Trails for Clip 1 */}
             {movingPiece && effect.from && (
-              <div
-                ref={slidePieceRef}
-                style={{
-                  width: '12.5%',
-                  height: '12.5%',
-                  opacity: 0,
-                  willChange: 'transform, opacity',
-                }}
-                className="pointer-events-none absolute top-0 left-0 z-20 flex items-center justify-center"
-              >
-                <div className="h-[86%] w-[86%]">
-                  <ChessPieceSvg
-                    type={movingPiece.type}
-                    color={movingPiece.color}
-                    pieceSet={pieceSet}
-                  />
+              <>
+                <div
+                  ref={ghost2Ref}
+                  style={{
+                    width: '12.5%',
+                    height: '12.5%',
+                    opacity: 0,
+                    filter: 'blur(2px) brightness(1.4)',
+                    willChange: 'transform, opacity',
+                  }}
+                  className="pointer-events-none absolute top-0 left-0 z-15 flex items-center justify-center"
+                >
+                  <div className="h-[86%] w-[86%]">
+                    <ChessPieceSvg
+                      type={movingPiece.type}
+                      color={movingPiece.color}
+                      pieceSet={pieceSet}
+                    />
+                  </div>
                 </div>
-              </div>
+                <div
+                  ref={ghost1Ref}
+                  style={{
+                    width: '12.5%',
+                    height: '12.5%',
+                    opacity: 0,
+                    filter: 'blur(1px) brightness(1.2)',
+                    willChange: 'transform, opacity',
+                  }}
+                  className="pointer-events-none absolute top-0 left-0 z-15 flex items-center justify-center"
+                >
+                  <div className="h-[86%] w-[86%]">
+                    <ChessPieceSvg
+                      type={movingPiece.type}
+                      color={movingPiece.color}
+                      pieceSet={pieceSet}
+                    />
+                  </div>
+                </div>
+                <div
+                  ref={slidePieceRef}
+                  style={{
+                    width: '12.5%',
+                    height: '12.5%',
+                    opacity: 0,
+                    willChange: 'transform, opacity',
+                  }}
+                  className="pointer-events-none absolute top-0 left-0 z-20 flex items-center justify-center"
+                >
+                  <div className="h-[86%] w-[86%]">
+                    <ChessPieceSvg
+                      type={movingPiece.type}
+                      color={movingPiece.color}
+                      pieceSet={pieceSet}
+                    />
+                  </div>
+                </div>
+              </>
             )}
 
-            {/* Impact Shockwave Ring on Target Square */}
+            {/* Impact Shockwave Ring + Debris Sparks on Target Square */}
             <div
               ref={shockwaveRef}
               style={{
                 left: `${toPos.x}%`,
                 top: `${toPos.y}%`,
                 opacity: 0,
+                borderColor: palette.accentHex,
                 willChange: 'transform, opacity',
               }}
-              className="pointer-events-none absolute z-15 h-[14%] w-[14%] rounded-full border-[3px] border-cyan-300"
+              className="pointer-events-none absolute z-15 h-[14%] w-[14%] rounded-full border-[3px]"
             />
+            {clipId >= 2 && (
+              <div
+                style={{ left: `${toPos.x}%`, top: `${toPos.y}%` }}
+                className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2"
+              >
+                {Array.from({ length: 8 }, (_, idx) => {
+                  const angle = (idx * 45 * Math.PI) / 180;
+                  return (
+                    <span
+                      key={idx}
+                      style={{
+                        transform: `translate(${Math.cos(angle) * 26}px, ${Math.sin(angle) * 26}px)`,
+                        backgroundColor: idx % 2 === 0 ? palette.accentHex : palette.secondaryHex,
+                      }}
+                      className="absolute h-1.5 w-1.5 rounded-full animate-chess-sparkle"
+                    />
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -842,7 +1017,7 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
             <div className="relative h-36 w-36 sm:h-52 sm:w-52">
               <ChessPieceSvg type={heroPieceType} color={heroPieceColor} pieceSet={pieceSet} />
             </div>
-            <div className="absolute -top-2 -right-2 flex h-14 w-14 sm:h-18 sm:w-18 items-center justify-center rounded-full bg-[#26C2A3] text-white font-mono text-2xl sm:text-3xl font-black ring-4 ring-white shadow-xl">
+            <div className={`absolute -top-2 -right-2 flex h-14 w-14 sm:h-18 sm:w-18 items-center justify-center rounded-full ${palette.badgeBgClass} text-white font-mono text-2xl sm:text-3xl font-black ring-4 ring-white shadow-xl animate-bounce`}>
               !!
             </div>
           </div>
@@ -857,11 +1032,11 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
           }}
         />
 
-        {/* Hard Beat-Cut White/Cyan Flash */}
+        {/* Hard Beat-Cut Flash */}
         <div
           ref={flashRef}
           style={{ opacity: 0, willChange: 'opacity' }}
-          className="pointer-events-none absolute inset-0 bg-cyan-50"
+          className={`pointer-events-none absolute inset-0 ${palette.flashBgClass}`}
         />
 
         {/* Giant Kinetic TikTok Typography Overlay */}
@@ -871,26 +1046,20 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
           className="pointer-events-none fixed inset-x-4 bottom-[13vh] sm:bottom-[14vh] z-30 flex flex-col items-center text-center"
         >
           <div
-            className="font-mono text-xs sm:text-sm font-black uppercase tracking-[0.38em] text-cyan-300"
+            className={`font-mono text-xs sm:text-sm font-black uppercase tracking-[0.38em] ${palette.accentTextClass}`}
             style={{ textShadow: '0 2px 10px rgba(0,0,0,0.98)' }}
           >
             {meta.eyebrow}
           </div>
           <div
             className="mt-1 font-display text-5xl sm:text-7xl md:text-8xl font-black italic uppercase tracking-tight text-white leading-[0.9]"
-            style={{
-              textShadow:
-                '-4px 0 0 rgba(34, 211, 238, 0.95), 4px 0 0 rgba(244, 63, 94, 0.92), 0 10px 28px rgba(0, 0, 0, 0.98)',
-            }}
+            style={{ textShadow: palette.textShadowHeadline }}
           >
             {meta.headline}
           </div>
           <div
             className="mt-2 font-mono text-sm sm:text-lg font-extrabold tracking-[0.26em] uppercase text-white"
-            style={{
-              textShadow:
-                '-2px 0 0 rgba(34,211,238,0.88), 2px 0 0 rgba(244,63,94,0.85), 0 4px 12px rgba(0,0,0,0.98)',
-            }}
+            style={{ textShadow: palette.textShadowSub }}
           >
             {effect.san} !! · {effect.isRookSacrifice ? 'ROOK SACRIFICE' : 'TACTICAL GENIUS'}
           </div>
@@ -898,12 +1067,12 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
       </div>
 
       {/* Top Widescreen Cinema Bar + Video Timecode + Skip */}
-      <div className="fixed inset-x-0 top-0 z-40 flex h-[8.5vh] sm:h-[10.5vh] items-end justify-between border-b border-cyan-400/50 bg-stone-950/96 px-4 sm:px-8 pb-2.5">
+      <div className={`fixed inset-x-0 top-0 z-40 flex h-[8.5vh] sm:h-[10.5vh] items-end justify-between border-b ${palette.borderClass} bg-stone-950/96 px-4 sm:px-8 pb-2.5`}>
         <div className="flex items-center gap-2.5 font-mono text-[10px] sm:text-xs font-bold tracking-[0.22em]">
           <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
           <span className="text-rose-400">REC</span>
           <span className="text-stone-400 hidden sm:inline">·</span>
-          <span className="text-cyan-300">{meta.label}</span>
+          <span className={palette.accentTextClass}>{meta.label}</span>
         </div>
         <div className="flex items-center gap-3">
           <span
@@ -925,7 +1094,7 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
       </div>
 
       {/* Bottom Widescreen Cinema Bar + Audio Spectrum + Timeline Scrub */}
-      <div className="fixed inset-x-0 bottom-0 z-40 flex h-[8.5vh] sm:h-[10.5vh] flex-col justify-start border-t border-cyan-400/50 bg-stone-950/96 px-4 sm:px-8 pt-2">
+      <div className={`fixed inset-x-0 bottom-0 z-40 flex h-[8.5vh] sm:h-[10.5vh] flex-col justify-start border-t ${palette.borderClass} bg-stone-950/96 px-4 sm:px-8 pt-2`}>
         <div className="h-1 w-full overflow-hidden rounded-full bg-stone-800">
           <div
             ref={progressRef}
@@ -934,12 +1103,12 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
               transformOrigin: 'left',
               willChange: 'transform',
             }}
-            className="h-full w-full bg-gradient-to-r from-cyan-400 via-white to-rose-500"
+            className={`h-full w-full bg-gradient-to-r ${palette.gradientBarClass}`}
           />
         </div>
         <div className="mt-2 flex items-center justify-between">
           <span className="font-mono text-[10px] sm:text-xs font-bold tracking-[0.2em] text-stone-400 uppercase">
-            SquareEight Montage · 140 BPM Phonk
+            {palette.styleLabel}
           </span>
           <div className="flex items-end gap-1 h-4">
             {[0, 1, 2, 3, 4, 5, 6].map((i) => (
@@ -954,7 +1123,7 @@ export const BrilliantMontageOverlay: React.FC<BrilliantMontageOverlayProps> = (
                   transformOrigin: 'bottom',
                   willChange: 'transform',
                 }}
-                className={`w-1 rounded-full ${i % 2 === 0 ? 'bg-cyan-400' : 'bg-rose-400'}`}
+                className={`w-1 rounded-full ${i % 2 === 0 ? palette.eqEvenClass : palette.eqOddClass}`}
               />
             ))}
           </div>

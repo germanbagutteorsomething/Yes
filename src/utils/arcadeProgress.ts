@@ -4,10 +4,11 @@ import type {
   DailyChallengeDefinition,
   DailyChallengeMetric,
   DailyProgressCounters,
+  LifetimeProgressCounters,
   StoredArcadeState,
 } from '../types/arcade';
 import { ARCADE_UNLOCKABLES, POOL_CUE_STYLES, POOL_FELT_THEMES } from '../types/arcade';
-import { grantHeistXpReward } from './storage';
+import { grantHeistXpReward, loadPreferences, savePreferences } from './storage';
 
 const ARCADE_KEY = 'squareeight_arcade_v1';
 
@@ -329,10 +330,46 @@ const EMPTY_COUNTERS: DailyProgressCounters = {
   sketchWins: 0,
 };
 
+const EMPTY_LIFETIME_COUNTERS: LifetimeProgressCounters = {
+  puzzlesSolved: 0,
+  chessWins: 0,
+  brilliantMoves: 0,
+  variantsPlayed: [],
+  skiMedals: 0,
+  poolWins: 0,
+  driftBestScore: 0,
+  heistBestCash: 0,
+  brawlKos: 0,
+  strikerGoals: 0,
+  refereeAccurateCalls: 0,
+  sketchGuesses: 0,
+};
+
+function getDayDiff(d1Str: string, d2Str: string): number {
+  if (!d1Str || !d2Str) return 999;
+  const d1 = new Date(d1Str + 'T00:00:00Z').getTime();
+  const d2 = new Date(d2Str + 'T00:00:00Z').getTime();
+  if (Number.isNaN(d1) || Number.isNaN(d2)) return 999;
+  return Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
+}
+
+export const ARCADE_XP_TOAST_EVENT = 'sq8-arcade-xp-toast';
+
+export function notifyArcadeXpToast(amount: number, reason?: string): void {
+  if (typeof window !== 'undefined' && (amount > 0 || Boolean(reason))) {
+    window.dispatchEvent(
+      new CustomEvent(ARCADE_XP_TOAST_EVENT, {
+        detail: { amount, reason },
+      })
+    );
+  }
+}
+
 export function loadArcadeState(): StoredArcadeState {
   const today = getTodayDateKey();
   const fallback: StoredArcadeState = {
     xp: 0,
+    lifetimeXp: 0,
     totalChallengesClaimed: 0,
     unlockedIds: [],
     dailyDateKey: today,
@@ -340,6 +377,13 @@ export function loadArcadeState(): StoredArcadeState {
     claimedChallengeIds: [],
     puzzleRushBestScore: 0,
     puzzleRushBestStreak: 0,
+    streakDays: 1,
+    bestStreakDays: 1,
+    lastActiveDateKey: today,
+    streakFreezes: 0,
+    lifetimeCounters: { ...EMPTY_LIFETIME_COUNTERS },
+    equippedVictoryFx: 'confetti',
+    equippedMontageStyle: 'classic',
     poolStats: {
       gamesPlayed: 0,
       wins: 0,
@@ -355,10 +399,55 @@ export function loadArcadeState(): StoredArcadeState {
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<StoredArcadeState>;
     const isSameDay = parsed.dailyDateKey === today;
+
+    // Calculate backfilled lifetime XP
+    const currentXp = Math.max(0, parsed.xp ?? 0);
+    const existingUnlocked = Array.isArray(parsed.unlockedIds) ? parsed.unlockedIds : [];
+    let lifetimeXp = typeof parsed.lifetimeXp === 'number' ? parsed.lifetimeXp : 0;
+    if (lifetimeXp < currentXp) {
+      const spent = existingUnlocked.reduce((acc, uid) => {
+        const item = ARCADE_UNLOCKABLES.find((u) => u.id === uid);
+        return acc + (item ? item.costXp : 0);
+      }, 0);
+      lifetimeXp = Math.max(currentXp, currentXp + spent);
+    }
+
+    // Daily streak calculations
+    let streakDays = Math.max(1, parsed.streakDays ?? 1);
+    let bestStreakDays = Math.max(streakDays, parsed.bestStreakDays ?? 1);
+    let streakFreezes = Math.max(0, parsed.streakFreezes ?? 0);
+    const lastActive = parsed.lastActiveDateKey ?? parsed.dailyDateKey ?? today;
+
+    if (lastActive !== today) {
+      const diff = getDayDiff(lastActive, today);
+      if (diff === 1) {
+        // Consecutive day
+        streakDays += 1;
+        bestStreakDays = Math.max(bestStreakDays, streakDays);
+      } else if (diff === 2 && streakFreezes > 0) {
+        // Protected by streak freeze
+        streakFreezes -= 1;
+        streakDays += 1;
+        bestStreakDays = Math.max(bestStreakDays, streakDays);
+      } else if (diff > 1) {
+        // Streak broken
+        streakDays = 1;
+      }
+    }
+
+    const lifetimeCounters: LifetimeProgressCounters = {
+      ...EMPTY_LIFETIME_COUNTERS,
+      ...(parsed.lifetimeCounters ?? {}),
+      variantsPlayed: Array.isArray(parsed.lifetimeCounters?.variantsPlayed)
+        ? parsed.lifetimeCounters.variantsPlayed
+        : [],
+    };
+
     return {
-      xp: parsed.xp ?? 0,
+      xp: currentXp,
+      lifetimeXp,
       totalChallengesClaimed: parsed.totalChallengesClaimed ?? 0,
-      unlockedIds: Array.isArray(parsed.unlockedIds) ? parsed.unlockedIds : [],
+      unlockedIds: existingUnlocked,
       dailyDateKey: today,
       dailyCounters: isSameDay && parsed.dailyCounters
         ? { ...EMPTY_COUNTERS, ...parsed.dailyCounters }
@@ -368,6 +457,14 @@ export function loadArcadeState(): StoredArcadeState {
         : [],
       puzzleRushBestScore: parsed.puzzleRushBestScore ?? 0,
       puzzleRushBestStreak: parsed.puzzleRushBestStreak ?? 0,
+      streakDays,
+      bestStreakDays,
+      lastActiveDateKey: today,
+      streakFreezes,
+      lifetimeCounters,
+      equippedVictoryFx: parsed.equippedVictoryFx ?? 'confetti',
+      equippedMontageStyle: parsed.equippedMontageStyle ?? 'classic',
+      equippedTitleId: parsed.equippedTitleId,
       poolStats: {
         gamesPlayed: parsed.poolStats?.gamesPlayed ?? 0,
         wins: parsed.poolStats?.wins ?? 0,
@@ -395,6 +492,7 @@ function saveArcadeState(state: StoredArcadeState): StoredArcadeState {
 function evaluateAndAutoClaimDaily(state: StoredArcadeState): StoredArcadeState {
   const challenges = getDailyChallenges(state.dailyDateKey);
   let nextXp = state.xp;
+  let nextLifetimeXp = state.lifetimeXp;
   let claimedCount = state.totalChallengesClaimed;
   const nextClaimed = [...state.claimedChallengeIds];
 
@@ -403,14 +501,18 @@ function evaluateAndAutoClaimDaily(state: StoredArcadeState): StoredArcadeState 
     const val = state.dailyCounters[ch.metric] ?? 0;
     if (val >= ch.target) {
       nextClaimed.push(ch.id);
-      nextXp += Math.round(ch.rewardXp * activeXpMultiplier);
+      const reward = Math.round(ch.rewardXp * activeXpMultiplier);
+      nextXp += reward;
+      nextLifetimeXp += reward;
       claimedCount += 1;
+      notifyArcadeXpToast(reward, `Daily: ${ch.title}`);
     }
   }
 
   return {
     ...state,
     xp: nextXp,
+    lifetimeXp: nextLifetimeXp,
     totalChallengesClaimed: claimedCount,
     claimedChallengeIds: nextClaimed,
   };
@@ -436,6 +538,9 @@ export function recordDailyProgress(updates: {
   addSketchGuesses?: number;
   addSketchWins?: number;
   bonusXp?: number;
+  bonusReason?: string;
+  addBrilliantMoves?: number;
+  variantPlayed?: string;
 }): StoredArcadeState {
   const cur = loadArcadeState();
   const c = cur.dailyCounters;
@@ -461,15 +566,45 @@ export function recordDailyProgress(updates: {
     sketchWins: (c.sketchWins ?? 0) + (updates.addSketchWins ?? 0),
   };
 
+  const lc = cur.lifetimeCounters;
+  const nextVariants = [...lc.variantsPlayed];
+  if (updates.variantPlayed && !nextVariants.includes(updates.variantPlayed)) {
+    nextVariants.push(updates.variantPlayed);
+  }
+
+  const nextLifetimeCounters: LifetimeProgressCounters = {
+    puzzlesSolved: lc.puzzlesSolved + (updates.addPuzzlesSolved ?? 0),
+    chessWins: lc.chessWins + (updates.addChessWins ?? 0),
+    brilliantMoves: lc.brilliantMoves + (updates.addBrilliantMoves ?? 0),
+    variantsPlayed: nextVariants,
+    skiMedals: lc.skiMedals,
+    poolWins: lc.poolWins + (updates.addPoolWins ?? 0),
+    driftBestScore: Math.max(lc.driftBestScore, updates.driftScore ?? 0),
+    heistBestCash: Math.max(lc.heistBestCash, updates.heistScore ?? 0),
+    brawlKos: lc.brawlKos + (updates.addBrawlKos ?? 0),
+    strikerGoals: lc.strikerGoals + (updates.addStrikerGoals ?? 0),
+    refereeAccurateCalls: lc.refereeAccurateCalls + (updates.addRefereeAccurateCalls ?? 0),
+    sketchGuesses: lc.sketchGuesses + (updates.addSketchGuesses ?? 0),
+  };
+
   const scaledBonus = Math.round((updates.bonusXp ?? 0) * activeXpMultiplier);
+  if (scaledBonus > 0) {
+    notifyArcadeXpToast(scaledBonus, updates.bonusReason ?? 'Activity Bonus');
+  }
 
   const withBonus: StoredArcadeState = {
     ...cur,
     xp: cur.xp + scaledBonus,
+    lifetimeXp: cur.lifetimeXp + scaledBonus,
     dailyCounters: nextCounters,
+    lifetimeCounters: nextLifetimeCounters,
+    lastActiveDateKey: cur.dailyDateKey,
   };
 
-  return saveArcadeState(evaluateAndAutoClaimDaily(withBonus));
+  const finalState = evaluateAndAutoClaimDaily(withBonus);
+  saveArcadeState(finalState);
+  notifyArcadeXpChanged();
+  return finalState;
 }
 
 export function recordPuzzleRushResult(score: number, bestStreak: number): {
@@ -614,20 +749,86 @@ export function unlockArcadeItem(unlockId: string): {
   const cur = loadArcadeState();
   const item = ARCADE_UNLOCKABLES.find((u) => u.id === unlockId);
   if (!item) return { ok: false, state: cur, error: 'Reward not found.' };
-  if (cur.unlockedIds.includes(item.id)) return { ok: true, state: cur };
+  const isConsumable = item.category === 'streak-freeze';
+  if (!isConsumable && cur.unlockedIds.includes(item.id)) {
+    return { ok: true, state: cur };
+  }
   if (cur.xp < item.costXp) {
     return { ok: false, state: cur, error: `Need ${item.costXp - cur.xp} more XP.` };
   }
   if (item.category === 'heist-pack') {
     grantHeistXpReward(item.targetId);
   }
-  const next = saveArcadeState({
+
+  let streakFreezes = cur.streakFreezes ?? 0;
+  if (item.category === 'streak-freeze') {
+    streakFreezes += 1;
+    notifyArcadeXpToast(0, 'Streak Freeze +1 Protected');
+  }
+
+  const nextUnlocked = cur.unlockedIds.includes(item.id)
+    ? cur.unlockedIds
+    : [...cur.unlockedIds, item.id];
+
+  const nextState: StoredArcadeState = {
     ...cur,
     xp: cur.xp - item.costXp,
-    unlockedIds: [...cur.unlockedIds, item.id],
+    unlockedIds: nextUnlocked,
+    streakFreezes,
+    equippedVictoryFx:
+      item.category === 'chess-victory-fx' ? item.targetId : cur.equippedVictoryFx,
+    equippedMontageStyle:
+      item.category === 'chess-montage-style' ? item.targetId : cur.equippedMontageStyle,
+    equippedTitleId:
+      item.category === 'profile-title' ? item.targetId : cur.equippedTitleId,
+  };
+
+  const saved = saveArcadeState(nextState);
+  if (
+    item.category === 'chess-victory-fx' ||
+    item.category === 'chess-montage-style' ||
+    item.category === 'profile-title'
+  ) {
+    const prefs = loadPreferences();
+    savePreferences({
+      ...prefs,
+      equippedVictoryFx: (nextState.equippedVictoryFx as typeof prefs.equippedVictoryFx) ?? prefs.equippedVictoryFx,
+      equippedMontageStyle: (nextState.equippedMontageStyle as typeof prefs.equippedMontageStyle) ?? prefs.equippedMontageStyle,
+      equippedTitleId: nextState.equippedTitleId ?? prefs.equippedTitleId,
+    });
+  }
+  notifyArcadeXpChanged();
+  return { ok: true, state: saved };
+}
+
+export function equipArcadeCosmetic(
+  category: 'chess-victory-fx' | 'chess-montage-style' | 'profile-title',
+  targetId: string
+): StoredArcadeState {
+  const cur = loadArcadeState();
+  const next: StoredArcadeState = {
+    ...cur,
+    equippedVictoryFx: category === 'chess-victory-fx' ? targetId : cur.equippedVictoryFx,
+    equippedMontageStyle:
+      category === 'chess-montage-style' ? targetId : cur.equippedMontageStyle,
+    equippedTitleId: category === 'profile-title' ? targetId : cur.equippedTitleId,
+  };
+  saveArcadeState(next);
+  const prefs = loadPreferences();
+  savePreferences({
+    ...prefs,
+    equippedVictoryFx:
+      category === 'chess-victory-fx'
+        ? (targetId as typeof prefs.equippedVictoryFx)
+        : prefs.equippedVictoryFx,
+    equippedMontageStyle:
+      category === 'chess-montage-style'
+        ? (targetId as typeof prefs.equippedMontageStyle)
+        : prefs.equippedMontageStyle,
+    equippedTitleId: category === 'profile-title' ? targetId : prefs.equippedTitleId,
   });
   notifyArcadeXpChanged();
-  return { ok: true, state: next };
+  return next;
 }
 
 export function getChallengeMetricValue(

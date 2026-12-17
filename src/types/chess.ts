@@ -93,6 +93,10 @@ export type BoardTheme =
   | 'mahogany'
   | 'goldleaf';
 
+export type ChessAnimationSpeed = 'instant' | 'snappy' | 'smooth' | 'cinematic';
+export type VictoryCelebrationFx = 'confetti' | 'crown-glow' | 'fireworks' | 'minimal';
+export type MontageStyleTheme = 'classic' | 'cyberpunk-neon' | 'noir-gold' | 'crimson-heat';
+
 export interface BrilliantEditEffect {
   key: number;
   square: Square;
@@ -103,6 +107,7 @@ export interface BrilliantEditEffect {
   pieceColor?: PlayerColor;
   fenBefore?: string;
   fenAfter?: string;
+  montageStyle?: MontageStyleTheme;
 }
 export type PieceSet = 'classic' | 'neo' | 'pixel';
 export type PromotionPiece = 'q' | 'r' | 'b' | 'n';

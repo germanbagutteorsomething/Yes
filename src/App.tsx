@@ -37,6 +37,7 @@ import {
   Settings,
   Shield,
   Sliders,
+  Sparkles,
   Sun,
   Swords,
   Target,
@@ -140,6 +141,7 @@ import {
   type BoardTheme,
   type BotId,
   type BrilliantEditEffect,
+  type ChessAnimationSpeed,
   type CoachId,
   type CrazyhouseSetupMode,
   type DroppablePiece,
@@ -148,6 +150,7 @@ import {
   type GameVariant,
   type LiveCoachComment,
   type MatchAnalysisResult,
+  type MontageStyleTheme,
   type MoveRecord,
   type OpponentKind,
   type PendingPromotion,
@@ -162,6 +165,7 @@ import {
   type StockfishLevelNumber,
   type StoredChessElo,
   type TimeControlId,
+  type VictoryCelebrationFx,
 } from './types/chess';
 import {
   DEFAULT_ARCADE_CONFIG,
@@ -174,6 +178,7 @@ import { ARCADE_UNLOCKABLES } from './types/arcade';
 import type { SkiMapId } from './types/ski';
 import {
   ARCADE_XP_CHANGED_EVENT,
+  ARCADE_XP_TOAST_EVENT,
   getAppliedGlobalXpEpoch,
   getAppliedUserXpNonce,
   isItemUnlocked,
@@ -401,10 +406,16 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initialPrefs.soundEnabled);
   const [boardTheme, setBoardTheme] = useState<BoardTheme>(initialPrefs.boardTheme);
   const [pieceSet, setPieceSet] = useState<PieceSet>(initialPrefs.pieceSet);
+  const [animationSpeed, setAnimationSpeed] = useState<ChessAnimationSpeed>(
+    initialPrefs.animationSpeed ?? 'smooth'
+  );
   const [skiLegacyPhysics, setSkiLegacyPhysics] = useState<boolean>(
     Boolean(initialPrefs.skiLegacyPhysics)
   );
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [xpToast, setXpToast] = useState<{ id: number; amount: number; reason?: string } | null>(
+    null
+  );
 
   // Cross-Site Firestore Admin Panel & Live Global Config
   const [globalArcadeConfig, setGlobalArcadeConfig] = useState<ArcadeGlobalConfig>(
@@ -550,13 +561,14 @@ export default function App() {
         pieceColor: payload.pieceColor,
         fenBefore: payload.fenBefore,
         fenAfter: payload.fenAfter,
+        montageStyle: (arcadeState.equippedMontageStyle as MontageStyleTheme) ?? 'classic',
       });
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
       }, 7750);
     },
-    []
+    [arcadeState.equippedMontageStyle]
   );
 
   useEffect(() => {
@@ -1616,8 +1628,39 @@ export default function App() {
     if (effectiveDarkMode) root.classList.add('dark');
     else root.classList.remove('dark');
 
-    savePreferences({ darkMode, soundEnabled, boardTheme, pieceSet, skiLegacyPhysics });
-  }, [boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
+    const prevPrefs = loadPreferences();
+    savePreferences({
+      ...prevPrefs,
+      darkMode,
+      soundEnabled,
+      boardTheme,
+      pieceSet,
+      skiLegacyPhysics,
+      animationSpeed,
+    });
+  }, [animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
+
+  // Listen for global +XP toast notifications
+  useEffect(() => {
+    let hideTimer: number | null = null;
+    const handleXpToast = (e: Event) => {
+      const detail = (e as CustomEvent<{ amount?: number; reason?: string }>).detail;
+      if (!detail) return;
+      const amount = detail.amount ?? 0;
+      const reason = detail.reason;
+      if (amount <= 0 && !reason) return;
+      setXpToast({ id: Date.now(), amount, reason });
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        setXpToast(null);
+      }, 3200);
+    };
+    window.addEventListener(ARCADE_XP_TOAST_EVENT, handleXpToast);
+    return () => {
+      window.removeEventListener(ARCADE_XP_TOAST_EVENT, handleXpToast);
+      if (hideTimer !== null) window.clearTimeout(hideTimer);
+    };
+  }, []);
 
   // Terminate worker on unmount
   useEffect(() => {
@@ -5542,6 +5585,8 @@ export default function App() {
                       hintDropSquare={isPlanningMode ? null : hintDrop?.to ?? null}
                       brilliantEdit={brilliantEdit}
                       onDismissBrilliantEdit={dismissBrilliantEdit}
+                      animationSpeed={animationSpeed}
+                      victoryFx={(arcadeState.equippedVictoryFx as VictoryCelebrationFx) ?? 'confetti'}
                     />
                   </div>
                 </div>
@@ -6717,6 +6762,41 @@ export default function App() {
                 </div>
               </div>
 
+              {/* Chess Animation Speed */}
+              <div className="space-y-2 border-t border-stone-200/70 dark:border-stone-800/70 pt-3">
+                <div>
+                  <div className="font-semibold text-stone-900 dark:text-stone-100">
+                    Chess Animation Speed
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                    Controls piece slide &amp; knight leap speed on the chessboard.
+                  </p>
+                </div>
+                <div className="grid grid-cols-4 gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
+                  {(
+                    [
+                      { id: 'instant', label: 'Instant' },
+                      { id: 'snappy', label: 'Snappy' },
+                      { id: 'smooth', label: 'Smooth' },
+                      { id: 'cinematic', label: 'Cinema' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAnimationSpeed(opt.id)}
+                      className={`rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                        animationSpeed === opt.id
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="pt-1">
                 <PWAInstallButton />
               </div>
@@ -6810,6 +6890,23 @@ export default function App() {
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span>Admin Active ({adminStatus.role === 'owner' ? 'Owner' : 'Mod'})</span>
           </button>
+        </div>
+      )}
+
+      {xpToast && (
+        <div
+          key={xpToast.id}
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-16 right-4 z-50 flex items-center gap-2 rounded-xl border border-emerald-400/50 bg-stone-900/95 px-4 py-2.5 text-xs font-semibold text-white shadow-2xl backdrop-blur-md animate-chess-modal"
+        >
+          <Sparkles className="w-4 h-4 text-amber-400 shrink-0" aria-hidden="true" />
+          {xpToast.amount > 0 && (
+            <span className="font-mono font-black text-emerald-400 tabular-nums">
+              +{xpToast.amount} XP
+            </span>
+          )}
+          {xpToast.reason && <span className="text-stone-200">{xpToast.reason}</span>}
         </div>
       )}
 

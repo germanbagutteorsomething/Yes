@@ -163,7 +163,7 @@ export function isTacticalSacrifice(fenBefore: string, playedLan: string): boole
 
       if (
         minOppRecaptureLoss <= -2 ||
-        (movedVal === 5 && capturedVal < 5 && minOppRecaptureLoss <= -1)
+        (capturedVal < movedVal && minOppRecaptureLoss <= -1)
       ) {
         return true;
       }
@@ -236,10 +236,16 @@ function classifyMove(
 
   const isTopChoice = playedLan === bestLan || (cpLoss <= 12 && winProbLoss <= 0.8);
 
+  const isForcedMatingSacrifice =
+    evalBefore.mate !== null &&
+    evalBefore.mate * moverSign > 0 &&
+    Math.abs(evalBefore.mate) >= 2 &&
+    secondBestGap >= 45;
+
   // Brilliant (!!): Top move offering a genuine sacrifice in a non-trivial position
   if (
     isTopChoice &&
-    beforeMover < 650 &&
+    (beforeMover < 650 || isForcedMatingSacrifice) &&
     afterMover >= -25 &&
     isTacticalSacrifice(fenBefore, playedLan) &&
     (secondBestGap >= 45 || afterMover >= beforeMover - 5)

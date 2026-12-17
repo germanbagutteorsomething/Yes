@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Award,
   CheckCircle2,
   CircleDot,
   ClipboardCheck,
   Crosshair,
+  Crown,
   Flag,
   Flame,
   Gauge,
@@ -16,13 +18,16 @@ import {
   Play,
   Settings,
   Shield,
+  Snowflake,
   Sparkles,
   Sun,
   Swords,
   Target,
+  Trophy,
   Unlock,
   Volume2,
   VolumeX,
+  X,
   Zap,
 } from 'lucide-react';
 import brawlHubCover from '../assets/images/brawl_hub_cover_1796466624132.jpg';
@@ -37,13 +42,19 @@ import { SKI_MAPS } from '../data/skiMaps';
 import type { AdminControlledGameId, AdminFeaturedGame } from '../types/admin';
 import {
   ARCADE_UNLOCKABLES,
+  getBadgeTier,
+  getRankLevel,
+  TIERED_BADGES,
   type ArcadeGameId,
+  type BadgeTier,
   type DailyChallengeMetric,
   type StoredArcadeState,
+  type TieredBadgeDefinition,
 } from '../types/arcade';
 import { GAME_VARIANTS, type AppView } from '../types/chess';
 import type { SkiMapId } from '../types/ski';
 import {
+  equipArcadeCosmetic,
   getChallengeMetricValue,
   getDailyChallenges,
   getGameLabel,
@@ -158,8 +169,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     sketch: false,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
-  const [lockerFilter, setLockerFilter] = useState<'all' | ArcadeGameId>('all');
+  const [lockerFilter, setLockerFilter] = useState<'all' | 'fx-titles' | ArcadeGameId>('all');
   const [unlockFeedback, setUnlockFeedback] = useState<string | null>(null);
+  const [badgesModalOpen, setBadgesModalOpen] = useState<boolean>(false);
+  const [badgeFilter, setBadgeFilter] = useState<'all' | TieredBadgeDefinition['category']>('all');
   const [promoInput, setPromoInput] = useState('');
   const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [bonusQuestStatus, setBonusQuestStatus] = useState<{
@@ -235,6 +248,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     return {
       matchesCount: matches.length,
       puzzlesSolved: puzzles.solvedIds.length,
+      puzzleBestStreak: puzzles.bestStreak,
+      puzzleTacticalRating: puzzles.tacticalRating ?? 1200,
       endgamesDone: endgames.length,
       opponentsBeat: bots.length + levels.length,
       bestSkiScore,
@@ -251,6 +266,63 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       chessElo,
     };
   }, []);
+
+  const rankInfo = useMemo(() => getRankLevel(arcade.lifetimeXp), [arcade.lifetimeXp]);
+
+  const badgeItems = useMemo(() => {
+    const getMetric = (id: string): number => {
+      switch (id) {
+        case 'puzzle-solver':
+          return Math.max(summary.puzzlesSolved, arcade.lifetimeCounters?.puzzlesSolved ?? 0);
+        case 'puzzle-streak':
+          return summary.puzzleBestStreak;
+        case 'puzzle-rush':
+          return arcade.puzzleRushBestScore;
+        case 'chess-victor':
+          return Math.max(summary.chessElo.wins, arcade.lifetimeCounters?.chessWins ?? 0);
+        case 'brilliant-mind':
+          return arcade.lifetimeCounters?.brilliantMoves ?? 0;
+        case 'variant-explorer':
+          return arcade.lifetimeCounters?.variantsPlayed?.length ?? 0;
+        case 'daily-grind':
+          return arcade.totalChallengesClaimed;
+        case 'streak-keeper':
+          return Math.max(arcade.streakDays, arcade.bestStreakDays);
+        case 'xp-collector':
+          return arcade.lifetimeXp;
+        case 'shop-patron':
+          return arcade.unlockedIds.length;
+        case 'ski-carver':
+          return Math.max(summary.skiMedalsEarned, arcade.lifetimeCounters?.skiMedals ?? 0);
+        case 'pool-shark':
+          return Math.max(arcade.poolStats.wins, arcade.lifetimeCounters?.poolWins ?? 0);
+        case 'gt-drifter':
+          return Math.max(summary.bestDriftScore, arcade.lifetimeCounters?.driftBestScore ?? 0);
+        case 'heist-master':
+          return Math.max(summary.heist.bestCash, arcade.lifetimeCounters?.heistBestCash ?? 0);
+        case 'brawl-brawler':
+          return Math.max(summary.brawl.totalKos, arcade.lifetimeCounters?.brawlKos ?? 0);
+        case 'striker-ace':
+          return Math.max(summary.striker.goalsScored, arcade.lifetimeCounters?.strikerGoals ?? 0);
+        case 'referee-whistle':
+          return Math.max(summary.referee.correctDecisions, arcade.lifetimeCounters?.refereeAccurateCalls ?? 0);
+        case 'sketch-artist':
+          return Math.max(summary.sketch.wordsGuessed, arcade.lifetimeCounters?.sketchGuesses ?? 0);
+        default:
+          return 0;
+      }
+    };
+    return TIERED_BADGES.map((def) => {
+      const value = getMetric(def.id);
+      const tierState = getBadgeTier(value, def.thresholds);
+      return { def, value, ...tierState };
+    });
+  }, [arcade, summary]);
+
+  const unlockedBadgeCount = useMemo(
+    () => badgeItems.filter((b) => b.tier !== 'none').length,
+    [badgeItems]
+  );
 
   const completedChallengeCount = useMemo(() => {
     return dailyChallenges.filter((ch) => {
@@ -403,10 +475,26 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     setArcade(res.state);
     if (res.ok) {
       const item = ARCADE_UNLOCKABLES.find((u) => u.id === unlockId);
-      setUnlockFeedback(item ? `Unlocked ${item.name}.` : 'Reward unlocked.');
+      setUnlockFeedback(
+        item?.category === 'streak-freeze'
+          ? `Added +1 Daily Streak Freeze (${res.state.streakFreezes} in pack).`
+          : item
+            ? `Unlocked & equipped ${item.name}.`
+            : 'Reward unlocked.'
+      );
     } else if (res.error) {
       setUnlockFeedback(res.error);
     }
+  };
+
+  const handleEquipCosmetic = (
+    category: 'chess-victory-fx' | 'chess-montage-style' | 'profile-title',
+    targetId: string,
+    name: string
+  ) => {
+    const next = equipArcadeCosmetic(category, targetId);
+    setArcade(next);
+    setUnlockFeedback(`Equipped ${name}.`);
   };
 
   const handleRedeemPromo = (e: React.FormEvent) => {
@@ -591,8 +679,31 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
               {/* Clean Unboxed Status Line */}
               <div className="flex flex-wrap items-center gap-2.5 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums pt-2 border-t border-stone-200/70 dark:border-stone-800/70">
+                <span
+                  className="font-bold text-stone-900 dark:text-stone-100 inline-flex items-center gap-1"
+                  style={{ color: rankInfo.currentLevel.badgeHex }}
+                >
+                  <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    Lv.{rankInfo.currentLevel.level} {rankInfo.currentLevel.title}
+                  </span>
+                </span>
+                {arcade.equippedTitleId && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                      &ldquo;{arcade.equippedTitleId}&rdquo;
+                    </span>
+                  </>
+                )}
+                <span aria-hidden="true">·</span>
                 <span className="font-semibold text-stone-800 dark:text-stone-200">
-                  {arcade.xp.toLocaleString()} XP earned
+                  {arcade.xp.toLocaleString()} XP
+                </span>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                  <Flame className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{arcade.streakDays}d streak</span>
                 </span>
                 {xpMultiplier > 1 && (
                   <>
@@ -604,11 +715,11 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 )}
                 <span aria-hidden="true">·</span>
                 <span>
-                  {completedChallengeCount}/{dailyChallenges.length} daily goals complete
+                  {completedChallengeCount}/{dailyChallenges.length} goals
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} rewards unlocked
+                  {unlockedBadgeCount}/{TIERED_BADGES.length} badges
                 </span>
               </div>
             </div>
@@ -664,19 +775,67 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
       {/* Full-Width 4-Column Player Progress Strip */}
       <section aria-label="Player progress summary">
-        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-stone-800/80">
-          <div className="p-5">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Arcade XP</div>
-            <div className="mt-1.5 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-              {arcade.xp.toLocaleString()}
+        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-stone-800/80">
+          {/* Column 1: Rank Level & Spendable XP */}
+          <div className="p-5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                Rank · Lv.{rankInfo.currentLevel.level}
+              </span>
+              <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                {arcade.xp.toLocaleString()} XP
+              </span>
             </div>
-            <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-              {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} rewards unlocked
+            <div className="font-display text-lg font-bold text-stone-900 dark:text-stone-100 truncate">
+              {rankInfo.currentLevel.title}
+            </div>
+            <div className="space-y-1">
+              <div className="h-1.5 w-full rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${rankInfo.progressPct}%`,
+                    backgroundColor: rankInfo.currentLevel.badgeHex,
+                  }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                <span>{arcade.lifetimeXp.toLocaleString()} lifetime XP</span>
+                <span>
+                  {rankInfo.nextLevel ? `${rankInfo.xpToNext} to Lv.${rankInfo.nextLevel.level}` : 'Max Rank'}
+                </span>
+              </div>
             </div>
           </div>
 
+          {/* Column 2: Daily Streak & Streak Freezes */}
+          <div className="p-5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-stone-500 dark:text-stone-400">Daily Streak</span>
+              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-sky-600 dark:text-sky-400 tabular-nums">
+                <Snowflake className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{arcade.streakFreezes} freeze{arcade.streakFreezes === 1 ? '' : 's'}</span>
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <Flame className="w-5 h-5 text-amber-500 shrink-0 self-center" aria-hidden="true" />
+              <span className="font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+                {arcade.streakDays} {arcade.streakDays === 1 ? 'day' : 'days'}
+              </span>
+            </div>
+            <div className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+              Best {arcade.bestStreakDays}d · {completedChallengeCount}/{dailyChallenges.length} daily goals
+            </div>
+          </div>
+
+          {/* Column 3: Chess & Tactics Elo */}
           <div className="p-5">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Chess Rating</div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-stone-500 dark:text-stone-400">Chess Rating</span>
+              <span className="font-mono text-xs font-semibold text-cyan-700 dark:text-cyan-400 tabular-nums">
+                Tactics {summary.puzzleTacticalRating}
+              </span>
+            </div>
             <div className="mt-1.5 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
               {summary.chessElo.rating}
             </div>
@@ -685,29 +844,28 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             </div>
           </div>
 
-          <div className="p-5">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Alpine &amp; Track</div>
-            <div className="mt-1.5 font-mono text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-              {summary.bestDriftScore > 0
-                ? summary.bestDriftScore.toLocaleString()
-                : summary.bestSkiScore > 0
-                ? summary.bestSkiScore.toLocaleString()
-                : '0'}
+          {/* Column 4: Badges & Locker Showcase */}
+          <div className="p-5 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-stone-500 dark:text-stone-400">Tiered Badges</span>
+                <button
+                  type="button"
+                  onClick={() => setBadgesModalOpen(true)}
+                  className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                >
+                  View all 18
+                </button>
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2">
+                <Award className="w-5 h-5 text-amber-500 shrink-0 self-center" aria-hidden="true" />
+                <span className="font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+                  {unlockedBadgeCount}/{TIERED_BADGES.length}
+                </span>
+              </div>
             </div>
             <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-              {summary.totalDriftRuns} races · {summary.skiMedalsEarned}/{SKI_MAPS.length} ski medals
-            </div>
-          </div>
-
-          <div className="p-5">
-            <div className="text-xs font-medium text-stone-500 dark:text-stone-400">Table &amp; Street</div>
-            <div className="mt-1.5 font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-              {arcade.poolStats.wins} {arcade.poolStats.wins === 1 ? 'win' : 'wins'}
-            </div>
-            <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-              {summary.heist.bestCash > 0
-                ? `$${summary.heist.bestCash.toLocaleString()} best heist`
-                : `${summary.heist.runsPlayed} heists played`}
+              {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} locker items · {arcade.poolStats.wins} pool wins
             </div>
           </div>
         </div>
@@ -1423,6 +1581,72 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         </div>
       </section>
 
+      {/* Tiered Achievements & Badges Highlight Strip */}
+      <section aria-label="Tiered badges showcase" className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-stone-200/70 dark:border-stone-800/70">
+          <div className="flex items-center gap-2.5">
+            <Trophy className="w-4 h-4 text-amber-500 shrink-0" aria-hidden="true" />
+            <div>
+              <h2 className="font-display text-base font-bold text-stone-900 dark:text-stone-100">
+                Career Mastery Badges
+              </h2>
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                Level up 18 tiered badges from Bronze to Diamond across Chess &amp; Arcade worlds.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBadgesModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+          >
+            <span>Open Badge Cabinet ({unlockedBadgeCount}/{TIERED_BADGES.length})</span>
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/70 dark:divide-stone-800/70">
+          {badgeItems.slice(0, 4).map(({ def, value, tier, nextTier, targetValue, progressPct }) => {
+            const tierBadgeColors: Record<BadgeTier, string> = {
+              none: 'text-stone-500 dark:text-stone-400 border-stone-200 dark:border-stone-700',
+              bronze: 'text-amber-700 dark:text-amber-500 border-amber-500/50 bg-amber-500/10',
+              silver: 'text-slate-600 dark:text-slate-300 border-slate-400/60 bg-slate-400/10',
+              gold: 'text-yellow-600 dark:text-yellow-400 border-yellow-400/70 bg-yellow-400/12',
+              diamond: 'text-cyan-600 dark:text-cyan-300 border-cyan-400/70 bg-cyan-400/15',
+            };
+            return (
+              <div key={def.id} className="p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                    {def.title}
+                  </span>
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${tierBadgeColors[tier]}`}
+                  >
+                    {tier === 'none' ? 'Locked' : tier}
+                  </span>
+                </div>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400 line-clamp-1">
+                  {def.description}
+                </p>
+                <div className="space-y-1 pt-0.5">
+                  <div className="h-1.5 w-full rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-300"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between font-mono text-[10px] text-stone-500 dark:text-stone-400 tabular-nums">
+                    <span>{value.toLocaleString()} {def.metricLabel}</span>
+                    <span>{nextTier ? `${nextTier}: ${targetValue.toLocaleString()}` : 'MAX'}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Daily Arcade Challenges & XP Reward Locker (Clean Hairline Rows, Zero Nested Boxes) */}
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-2 items-start">
         {/* Daily Arcade Challenges */}
@@ -1623,6 +1847,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             {(
               [
                 { id: 'all', label: 'All' },
+                { id: 'fx-titles', label: 'FX & Titles' },
                 { id: 'chess', label: 'Chess' },
                 { id: 'pool', label: 'Pool 2.0' },
                 { id: 'ski', label: 'Cork7 Ski' },
@@ -1634,10 +1859,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 { id: 'heist', label: 'Metro Heist' },
               ] as const
             ).map((tab) => {
+              const isFxCategory = (cat: string) =>
+                cat === 'chess-victory-fx' ||
+                cat === 'chess-montage-style' ||
+                cat === 'profile-title' ||
+                cat === 'streak-freeze';
               const itemsForTab =
                 tab.id === 'all'
                   ? ARCADE_UNLOCKABLES
-                  : ARCADE_UNLOCKABLES.filter((u) => u.game === tab.id);
+                  : tab.id === 'fx-titles'
+                    ? ARCADE_UNLOCKABLES.filter((u) => isFxCategory(u.category))
+                    : ARCADE_UNLOCKABLES.filter((u) => u.game === tab.id);
               const unlockedCount = itemsForTab.filter((u) =>
                 arcade.unlockedIds.includes(u.id)
               ).length;
@@ -1669,22 +1901,38 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           <div className="max-h-[460px] overflow-y-auto divide-y divide-stone-200/70 dark:divide-stone-800/70">
             {(lockerFilter === 'all'
               ? ARCADE_UNLOCKABLES
-              : ARCADE_UNLOCKABLES.filter((item) => item.game === lockerFilter)
+              : lockerFilter === 'fx-titles'
+                ? ARCADE_UNLOCKABLES.filter(
+                    (item) =>
+                      item.category === 'chess-victory-fx' ||
+                      item.category === 'chess-montage-style' ||
+                      item.category === 'profile-title' ||
+                      item.category === 'streak-freeze'
+                  )
+                : ARCADE_UNLOCKABLES.filter((item) => item.game === lockerFilter)
             ).map((item) => {
-              const unlocked = arcade.unlockedIds.includes(item.id);
+              const isConsumable = item.category === 'streak-freeze';
+              const unlocked = !isConsumable && arcade.unlockedIds.includes(item.id);
               const canAfford = arcade.xp >= item.costXp;
+              const isEquipable =
+                item.category === 'chess-victory-fx' ||
+                item.category === 'chess-montage-style' ||
+                item.category === 'profile-title';
+              const isEquipped =
+                (item.category === 'chess-victory-fx' && arcade.equippedVictoryFx === item.targetId) ||
+                (item.category === 'chess-montage-style' &&
+                  arcade.equippedMontageStyle === item.targetId) ||
+                (item.category === 'profile-title' && arcade.equippedTitleId === item.targetId);
               const swatchBg = item.previewHex
                 ? `linear-gradient(135deg, ${item.previewHex[0]} 50%, ${item.previewHex[1]} 50%)`
                 : undefined;
+
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  disabled={unlocked}
-                  onClick={() => handleUnlock(item.id)}
-                  className={`w-full flex items-center justify-between gap-4 px-6 py-3.5 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between gap-4 px-6 py-3.5 transition-colors ${
                     unlocked
-                      ? 'bg-emerald-50/35 dark:bg-emerald-950/15 cursor-default'
+                      ? 'bg-emerald-50/35 dark:bg-emerald-950/15'
                       : 'hover:bg-stone-50 dark:hover:bg-stone-900/50'
                   }`}
                 >
@@ -1702,7 +1950,15 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                           {item.name}
                         </span>
                         <span className="rounded border border-stone-200 dark:border-stone-700 bg-stone-100/80 dark:bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] font-medium text-stone-600 dark:text-stone-300 shrink-0">
-                          {getGameLabel(item.game)}
+                          {isConsumable
+                            ? `${arcade.streakFreezes} owned`
+                            : isEquipable
+                              ? item.category === 'chess-victory-fx'
+                                ? 'Victory FX'
+                                : item.category === 'chess-montage-style'
+                                  ? 'Montage FX'
+                                  : 'Title'
+                              : getGameLabel(item.game)}
                         </span>
                       </div>
                       <div className="text-xs text-stone-500 dark:text-stone-400 truncate">
@@ -1711,30 +1967,175 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     </div>
                   </div>
                   <div className="shrink-0 font-mono text-xs font-semibold tabular-nums">
-                    {unlocked ? (
+                    {unlocked && isEquipable ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleEquipCosmetic(
+                            item.category as 'chess-victory-fx' | 'chess-montage-style' | 'profile-title',
+                            item.targetId,
+                            item.name
+                          )
+                        }
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          isEquipped
+                            ? 'bg-emerald-700 text-white'
+                            : 'border border-emerald-600/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+                        }`}
+                      >
+                        {isEquipped ? 'Equipped' : 'Equip'}
+                      </button>
+                    ) : unlocked ? (
                       <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
                         <Unlock className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Owned</span>
                       </span>
                     ) : (
-                      <span
-                        className={`inline-flex items-center gap-1.5 ${
+                      <button
+                        type="button"
+                        onClick={() => handleUnlock(item.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition-colors ${
                           canAfford
-                            ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-stone-500 dark:text-stone-400'
+                            ? 'border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                            : 'border-stone-200 dark:border-stone-700 text-stone-500 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800'
                         }`}
                       >
                         <Lock className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{canAfford ? `Unlock · ${item.costXp} XP` : `${item.costXp} XP`}</span>
-                      </span>
+                      </button>
                     )}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
         </div>
       </section>
+
+      {/* Full Tiered Badges Cabinet Modal */}
+      {badgesModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/65 p-4"
+          onClick={() => setBadgesModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="badges-modal-title"
+            className="w-full max-w-3xl max-h-[85vh] flex flex-col rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] shadow-2xl animate-chess-modal overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-stone-200/80 dark:border-stone-800">
+              <div className="flex items-center gap-2.5">
+                <Trophy className="w-5 h-5 text-amber-500" aria-hidden="true" />
+                <div>
+                  <h2
+                    id="badges-modal-title"
+                    className="font-display text-lg font-bold text-stone-900 dark:text-stone-100"
+                  >
+                    Tiered Career Badges ({unlockedBadgeCount}/{TIERED_BADGES.length})
+                  </h2>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Progress badges through Bronze, Silver, Gold, and Diamond tiers.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBadgesModalOpen(false)}
+                aria-label="Close badges cabinet"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-6 py-3 border-b border-stone-200/80 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All (18)' },
+                  { id: 'tactics', label: 'Tactics' },
+                  { id: 'chess', label: 'Chess' },
+                  { id: 'mastery', label: 'Mastery' },
+                  { id: 'arcade', label: 'Arcade Worlds' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setBadgeFilter(tab.id)}
+                  className={`rounded-lg border px-3 py-1 text-xs font-semibold transition-colors ${
+                    badgeFilter === tab.id
+                      ? 'border-emerald-600 bg-emerald-700 text-white'
+                      : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="p-6 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {badgeItems
+                .filter((b) => badgeFilter === 'all' || b.def.category === badgeFilter)
+                .map(({ def, value, tier, nextTier, targetValue, progressPct }) => {
+                  const frameClass: Record<BadgeTier, string> = {
+                    none: 'border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/40',
+                    bronze: 'border-amber-600/45 bg-amber-50/40 dark:bg-amber-950/20',
+                    silver: 'border-slate-400/60 bg-slate-100/50 dark:bg-slate-800/40',
+                    gold: 'border-yellow-400/75 bg-yellow-50/50 dark:bg-yellow-950/25',
+                    diamond: 'border-cyan-400/80 bg-cyan-50/50 dark:bg-cyan-950/25',
+                  };
+                  const pillClass: Record<BadgeTier, string> = {
+                    none: 'text-stone-500 dark:text-stone-400 bg-stone-200/70 dark:bg-stone-800',
+                    bronze: 'text-amber-800 dark:text-amber-300 bg-amber-200/70 dark:bg-amber-900/50',
+                    silver: 'text-slate-700 dark:text-slate-200 bg-slate-200/80 dark:bg-slate-700',
+                    gold: 'text-yellow-800 dark:text-yellow-300 bg-yellow-200/80 dark:bg-yellow-900/50',
+                    diamond: 'text-cyan-800 dark:text-cyan-200 bg-cyan-200/80 dark:bg-cyan-900/50',
+                  };
+                  return (
+                    <div
+                      key={def.id}
+                      className={`rounded-xl border p-4 space-y-2.5 ${frameClass[tier]}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100">
+                            {def.title}
+                          </h3>
+                          <p className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
+                            {def.description}
+                          </p>
+                        </div>
+                        <span
+                          className={`rounded px-2 py-0.5 font-mono text-[10px] font-bold uppercase shrink-0 ${pillClass[tier]}`}
+                        >
+                          {tier === 'none' ? 'Locked' : tier}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="h-1.5 w-full rounded-full bg-stone-200/80 dark:bg-stone-800 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all duration-300"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
+                          <span>{value.toLocaleString()} {def.metricLabel}</span>
+                          <span>
+                            {nextTier
+                              ? `Next (${nextTier}): ${targetValue.toLocaleString()}`
+                              : 'Diamond Maxed'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

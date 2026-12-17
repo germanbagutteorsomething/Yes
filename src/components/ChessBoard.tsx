@@ -6,6 +6,7 @@ import type {
   BoardHighlight,
   BoardTheme,
   BrilliantEditEffect,
+  ChessAnimationSpeed,
   DroppablePiece,
   GameVariant,
   MoveClassification,
@@ -14,10 +15,12 @@ import type {
   PlayerColor,
   Premove,
   PromotionPiece,
+  VictoryCelebrationFx,
 } from '../types/chess';
 import { playChessSound } from '../utils/sound';
 import { getBombExplosionSquares } from '../utils/bombChess';
 import { getVariantLegalMoves, HILL_SQUARES } from '../utils/variants';
+import { loadPreferences } from '../utils/storage';
 import { BrilliantMontageOverlay } from './BrilliantMontageOverlay';
 import { ChessPieceSvg } from './ChessPieceSvg';
 
@@ -65,6 +68,11 @@ interface ChessBoardProps {
   hintDropSquare?: Square | null;
   brilliantEdit?: BrilliantEditEffect | null;
   onDismissBrilliantEdit?: () => void;
+  // Dynamic move animations & checkmate victory celebration
+  animationSpeed?: ChessAnimationSpeed;
+  victoryFx?: VictoryCelebrationFx;
+  isCheckmate?: boolean;
+  winningColor?: PlayerColor | null;
 }
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
@@ -387,10 +395,32 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
   hintDropSquare = null,
   brilliantEdit = null,
   onDismissBrilliantEdit,
+  animationSpeed,
+  victoryFx,
+  isCheckmate = false,
+  winningColor = null,
 }) => {
   const boardRef = useRef<HTMLDivElement>(null);
   const lastDraggedMoveRef = useRef<string | null>(null);
   const prevFenRef = useRef<string>(fen);
+
+  const userPrefs = useMemo(() => loadPreferences(), []);
+  const effectiveSpeed = animationSpeed ?? userPrefs.animationSpeed ?? 'smooth';
+  const effectiveVictoryFx = victoryFx ?? userPrefs.equippedVictoryFx ?? 'confetti';
+
+  const moveDurationMs = useMemo(() => {
+    switch (effectiveSpeed) {
+      case 'instant':
+        return 0;
+      case 'snappy':
+        return 115;
+      case 'cinematic':
+        return 260;
+      case 'smooth':
+      default:
+        return 185;
+    }
+  }, [effectiveSpeed]);
 
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
   const [premoveSelected, setPremoveSelected] = useState<Square | null>(null);
@@ -427,6 +457,26 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
     }
     return instance;
   }, [fen]);
+
+  const isPositionCheckmate = isCheckmate || gameAtFen.isCheckmate();
+  const { winningKingSquare, losingKingSquare } = useMemo(() => {
+    if (!isPositionCheckmate) return { winningKingSquare: null, losingKingSquare: null };
+    let winSq: Square | null = null;
+    let loseSq: Square | null = null;
+    const loserColor = winningColor ? (winningColor === 'w' ? 'b' : 'w') : gameAtFen.turn();
+    const winnerColor = loserColor === 'w' ? 'b' : 'w';
+    for (const r of RANKS) {
+      for (const f of FILES) {
+        const sq = `${f}${r}` as Square;
+        const p = gameAtFen.get(sq);
+        if (p && p.type === 'k') {
+          if (p.color === winnerColor) winSq = sq;
+          if (p.color === loserColor) loseSq = sq;
+        }
+      }
+    }
+    return { winningKingSquare: winSq, losingKingSquare: loseSq };
+  }, [gameAtFen, isPositionCheckmate, winningColor]);
 
   useEffect(() => {
     setSelectedSquare(null);
@@ -947,6 +997,7 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
         role="grid"
         aria-label="Chessboard"
         onContextMenu={(e) => e.preventDefault()}
+        style={{ '--move-duration': `${moveDurationMs}ms` } as React.CSSProperties}
         className={`relative aspect-square w-full overflow-hidden rounded-xl border shadow-sm touch-none ${
           brilliantEdit
             ? 'border-cyan-400 ring-2 ring-cyan-400/70'
@@ -984,6 +1035,8 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
               const isBombBlastSquare = isSquareVisible && bombBlastLastSquares.has(sq);
               const isBombBlastPreview = isSquareVisible && bombPreviewSquares.has(sq);
               const isKingInCheck = isSquareVisible && checkedKingSquare === sq;
+              const isWinningKing = isSquareVisible && isPositionCheckmate && winningKingSquare === sq;
+              const isLosingKing = isSquareVisible && isPositionCheckmate && losingKingSquare === sq;
               const isDropTarget =
                 Boolean(selectedDropPiece) && Boolean(legalDropSquares?.has(sq));
               const isHintDropTarget = hintDropSquare === sq;
@@ -1117,11 +1170,18 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                     />
                   )}
                   {isCaptureLanding && !isBombBlastSquare && (
-                    <span
-                      key={`cap-${animCounter}-${sq}`}
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-[10%] z-10 rounded-full border-2 border-stone-900/45 animate-chess-capture"
-                    />
+                    <>
+                      <span
+                        key={`cap-${animCounter}-${sq}`}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-[10%] z-10 rounded-full border-2 border-amber-400/70 animate-chess-capture"
+                      />
+                      <span
+                        key={`cap-sp-${animCounter}-${sq}`}
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-[22%] z-10 rounded-full bg-amber-300/35 animate-chess-sparkle"
+                      />
+                    </>
                   )}
 
                   {/* Drag-over legal highlight ring */}
@@ -1167,10 +1227,12 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                           : undefined
                       }
                       className={`relative z-10 flex h-full w-full items-center justify-center ${
-                        motion
+                        moveDurationMs > 0 && motion
                           ? motion.isSettle
                             ? 'animate-chess-settle'
-                            : 'animate-chess-slide'
+                            : piece.type === 'n'
+                              ? 'animate-chess-knight'
+                              : 'animate-chess-slide'
                           : ''
                       }`}
                     >
@@ -1178,13 +1240,45 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
                         className={`h-[84%] w-[84%] transition-transform duration-150 ease-out ${
                           isDragOrigin
                             ? 'opacity-20 scale-95'
-                            : isSelected
-                            ? 'scale-[1.07] -translate-y-0.5 drop-shadow-sm'
-                            : 'opacity-100 scale-100'
+                            : isLosingKing
+                              ? 'animate-chess-defeat opacity-90'
+                              : isSelected
+                                ? 'scale-[1.07] -translate-y-0.5 drop-shadow-sm'
+                                : 'opacity-100 scale-100'
                         }`}
                       >
                         <ChessPieceSvg type={piece.type} color={piece.color} pieceSet={pieceSet} />
                       </div>
+
+                      {/* Winning King Checkmate Crown / Golden Aura */}
+                      {isWinningKing && effectiveVictoryFx !== 'minimal' && (
+                        <>
+                          {effectiveVictoryFx === 'crown-glow' && (
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-[4%] rounded-full bg-amber-400/30 ring-2 ring-amber-300 animate-pulse"
+                            />
+                          )}
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute -top-1 left-1/2 z-30 flex h-[22px] w-[22px] sm:h-[24px] sm:w-[24px] items-center justify-center rounded-full bg-amber-400 text-stone-950 shadow-md ring-2 ring-white animate-chess-crown"
+                          >
+                            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current">
+                              <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z" />
+                            </svg>
+                          </span>
+                        </>
+                      )}
+
+                      {/* Losing King Checkmate # Mark */}
+                      {isLosingKing && (
+                        <span
+                          aria-label="Checkmate"
+                          className="pointer-events-none absolute top-0.5 right-0.5 z-30 flex h-[19px] min-w-[19px] sm:h-[22px] sm:min-w-[22px] items-center justify-center rounded-full bg-red-600 px-1 font-mono text-[10px] sm:text-xs font-black text-white shadow-md ring-2 ring-white"
+                        >
+                          #
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -1285,6 +1379,44 @@ export const ChessBoard: React.FC<ChessBoardProps> = ({
           </svg>
         )}
         </div>
+
+        {/* Victory FX Confetti / Fireworks Particle Layer on Checkmate */}
+        {isPositionCheckmate &&
+          (effectiveVictoryFx === 'confetti' || effectiveVictoryFx === 'fireworks') && (
+            <div
+              key={`victory-fx-${fen}`}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-25 overflow-hidden"
+            >
+              {Array.from({ length: 18 }, (_, i) => {
+                const leftPct = (i * 19 + 7) % 92 + 4;
+                const topPct = (i * 23 + 11) % 78 + 8;
+                const colorClass =
+                  effectiveVictoryFx === 'fireworks'
+                    ? i % 3 === 0
+                      ? 'bg-cyan-400'
+                      : i % 3 === 1
+                        ? 'bg-amber-300'
+                        : 'bg-rose-400'
+                    : i % 3 === 0
+                      ? 'bg-emerald-400'
+                      : i % 3 === 1
+                        ? 'bg-amber-400'
+                        : 'bg-sky-400';
+                return (
+                  <span
+                    key={i}
+                    style={{
+                      left: `${leftPct}%`,
+                      top: `${topPct}%`,
+                      animationDelay: `${(i % 6) * 65}ms`,
+                    }}
+                    className={`absolute h-2 w-2 rounded-full ${colorClass} animate-chess-sparkle`}
+                  />
+                );
+              })}
+            </div>
+          )}
 
         {/* Full-Viewport Multi-Scene Video Montage Overlay */}
         {brilliantEdit && (

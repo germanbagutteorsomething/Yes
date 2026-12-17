@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import {
+  Calendar,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -10,6 +11,7 @@ import {
   Lightbulb,
   Play,
   RotateCcw,
+  Sparkles,
   Target,
   Trophy,
   Zap,
@@ -19,6 +21,7 @@ import { isRookSacrifice, isTacticalSacrifice } from '../engine/stockfishService
 import type {
   BoardTheme,
   BrilliantEditEffect,
+  MontageStyleTheme,
   PendingPromotion,
   PieceSet,
   PlayerColor,
@@ -150,13 +153,14 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
         pieceColor: payload.pieceColor,
         fenBefore: payload.fenBefore,
         fenAfter: payload.fenAfter,
+        montageStyle: arcadeState.equippedMontageStyle as MontageStyleTheme | undefined,
       });
       brilliantEditTimerRef.current = window.setTimeout(() => {
         setBrilliantEdit(null);
         brilliantEditTimerRef.current = null;
       }, 7750);
     },
-    []
+    [arcadeState.equippedMontageStyle]
   );
 
   useEffect(() => {
@@ -167,6 +171,19 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
       stopBrilliantEditMusic();
     };
   }, []);
+
+  const todayKey = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const dailyPuzzleIndex = useMemo(() => {
+    let hash = 0;
+    const str = 'sq8-daily-puz-' + todayKey;
+    for (let i = 0; i < str.length; i++) {
+      hash = (hash << 5) - hash + str.charCodeAt(i);
+      hash |= 0;
+    }
+    return Math.abs(hash) % PUZZLES.length;
+  }, [todayKey]);
+  const dailyPuzzle = PUZZLES[dailyPuzzleIndex] ?? PUZZLES[0];
+  const isDailySolvedToday = stored.dailySolvedDateKey === todayKey;
 
   const filteredPuzzles = useMemo(() => {
     const matches = PUZZLES.filter((p) => {
@@ -180,6 +197,44 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
   const classicPuzzle = filteredPuzzles[puzzleIdx % filteredPuzzles.length] ?? PUZZLES[0];
   const rushPuzzle = rushDeck[rushIdx % rushDeck.length] ?? PUZZLES[0];
   const puzzle = subMode === 'rush' ? rushPuzzle : classicPuzzle;
+  const isCurrentDaily = puzzle.id === dailyPuzzle.id;
+
+  const handleJumpToDaily = useCallback(() => {
+    setSelectedTheme('All');
+    setSelectedDifficulty('All');
+    setSubMode('classic');
+    const idx = PUZZLES.findIndex((p) => p.id === dailyPuzzle.id);
+    if (idx >= 0) setPuzzleIdx(idx);
+  }, [dailyPuzzle.id]);
+
+  const handleReplayMontage = useCallback(() => {
+    const firstMoveUci = puzzle.solution[0];
+    if (!firstMoveUci) return;
+    const temp = new Chess(puzzle.fen);
+    try {
+      const m = temp.move({
+        from: firstMoveUci.slice(0, 2) as Square,
+        to: firstMoveUci.slice(2, 4) as Square,
+        promotion: (firstMoveUci[4] as PromotionPiece | undefined) || undefined,
+      });
+      const rookSac = isRookSacrifice(puzzle.fen, m.lan);
+      if (rookSac) playChessSound('rookSacrifice', soundEnabled);
+      else playChessSound('brilliantEdit', soundEnabled);
+
+      triggerBrilliantEdit({
+        square: m.to,
+        from: m.from,
+        san: m.san,
+        isRookSac: rookSac,
+        pieceType: m.piece,
+        pieceColor: m.color,
+        fenBefore: puzzle.fen,
+        fenAfter: temp.fen(),
+      });
+    } catch {
+      // ignore
+    }
+  }, [puzzle.fen, puzzle.solution, soundEnabled, triggerBrilliantEdit]);
 
   const [fen, setFen] = useState<string>(puzzle.fen);
   const [stepIndex, setStepIndex] = useState<number>(0);
@@ -351,12 +406,17 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
         }
 
         setHadMistake(true);
-        if (stored.streak > 0) {
-          const nextState: StoredPuzzleState = { ...stored, streak: 0 };
-          setStored(nextState);
-          savePuzzleState(nextState);
-          onStatsChange?.();
-        }
+        const currentRating = stored.tacticalRating ?? 1200;
+        const penalty = Math.max(5, Math.min(20, Math.round(12 - (puzzle.rating - currentRating) * 0.03)));
+        const nextRating = Math.max(600, currentRating - penalty);
+        const nextState: StoredPuzzleState = {
+          ...stored,
+          streak: 0,
+          tacticalRating: nextRating,
+        };
+        setStored(nextState);
+        savePuzzleState(nextState);
+        onStatsChange?.();
         return;
       }
 
@@ -401,22 +461,36 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
         setStatus('solved');
         playChessSound('gameover', soundEnabled);
 
+        const isDaily = puzzle.id === dailyPuzzle.id;
+        const isFirstDailySolve = isDaily && stored.dailySolvedDateKey !== todayKey;
+        const bonusDailyXp = isFirstDailySolve ? 40 : 0;
+
         const nextSolved = stored.solvedIds.includes(puzzle.id)
           ? stored.solvedIds
           : [...stored.solvedIds, puzzle.id];
         const nextStreak = hadMistake ? stored.streak : stored.streak + 1;
         const nextBest = Math.max(stored.bestStreak, nextStreak);
+
+        const currentRating = stored.tacticalRating ?? 1200;
+        const ratingGain = hadMistake
+          ? 2
+          : Math.max(6, Math.min(28, Math.round(16 + (puzzle.rating - currentRating) * 0.04)));
+        const nextRating = currentRating + ratingGain;
+
         const nextState: StoredPuzzleState = {
+          ...stored,
           solvedIds: nextSolved,
           streak: nextStreak,
           bestStreak: nextBest,
+          tacticalRating: nextRating,
+          dailySolvedDateKey: isFirstDailySolve ? todayKey : stored.dailySolvedDateKey,
         };
         setStored(nextState);
         savePuzzleState(nextState);
 
         const updatedArcade = recordDailyProgress({
           addPuzzlesSolved: 1,
-          bonusXp: 15,
+          bonusXp: 15 + bonusDailyXp,
         });
         setArcadeState(updatedArcade);
         onStatsChange?.();
@@ -616,6 +690,8 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
               highlights={hintHighlight}
               brilliantEdit={brilliantEdit}
               onDismissBrilliantEdit={dismissBrilliantEdit}
+              isCheckmate={status === 'solved' && chessInstance.isCheckmate()}
+              winningColor={status === 'solved' && chessInstance.isCheckmate() ? playerColor : null}
             />
 
             {subMode === 'rush' && rushPhase !== 'active' && (
@@ -850,24 +926,67 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
               </span>
             </div>
 
+            {/* Daily Puzzle Spotlight Card */}
+            <div
+              className={`rounded-xl border p-3 text-xs transition-all ${
+                isCurrentDaily
+                  ? 'border-amber-400 bg-gradient-to-r from-amber-500/10 via-amber-400/15 to-emerald-500/10 dark:from-amber-950/40 dark:via-amber-900/30 dark:to-emerald-950/30 ring-1 ring-amber-400/50'
+                  : 'border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 hover:border-amber-300 dark:hover:border-amber-700'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Calendar className="w-3.5 h-3.5 text-amber-500 shrink-0" aria-hidden="true" />
+                  <span className="font-bold text-stone-900 dark:text-stone-100 truncate">
+                    Daily Spotlight
+                  </span>
+                  <span className="rounded bg-amber-100 dark:bg-amber-900/60 px-1.5 py-0.5 font-mono text-[10px] font-bold text-amber-700 dark:text-amber-300 shrink-0">
+                    +40 XP
+                  </span>
+                </div>
+                {isDailySolvedToday ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Solved
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleJumpToDaily}
+                    className="rounded bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-stone-950 shadow-xs hover:bg-amber-400 transition-colors shrink-0"
+                  >
+                    {isCurrentDaily ? 'Active' : 'Play Today'}
+                  </button>
+                )}
+              </div>
+              <p className="mt-1 text-[11px] text-stone-600 dark:text-stone-300 truncate">
+                {dailyPuzzle.title} · {dailyPuzzle.difficulty} ({dailyPuzzle.rating})
+              </p>
+            </div>
+
             {/* Metrics Row */}
             <div className="grid grid-cols-3 gap-2 text-center">
               <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 px-2 py-2">
-                <div className="text-[10px] text-stone-500 dark:text-stone-400">Streak</div>
+                <div className="text-[10px] text-stone-500 dark:text-stone-400 flex items-center justify-center gap-1">
+                  <Flame className="w-3 h-3 text-amber-500" />
+                  <span>Streak</span>
+                </div>
                 <div className="font-mono text-base font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                   {stored.streak}
                 </div>
               </div>
               <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 px-2 py-2">
-                <div className="text-[10px] text-stone-500 dark:text-stone-400">Best Streak</div>
+                <div className="text-[10px] text-stone-500 dark:text-stone-400 flex items-center justify-center gap-1">
+                  <Trophy className="w-3 h-3 text-amber-500" />
+                  <span>Best</span>
+                </div>
                 <div className="font-mono text-base font-bold text-stone-900 dark:text-stone-100 tabular-nums">
                   {stored.bestStreak}
                 </div>
               </div>
               <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 px-2 py-2">
-                <div className="text-[10px] text-stone-500 dark:text-stone-400">Rating</div>
-                <div className="font-mono text-base font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-                  {puzzle.rating}
+                <div className="text-[10px] text-stone-500 dark:text-stone-400">Tactical Elo</div>
+                <div className="font-mono text-base font-bold text-cyan-700 dark:text-cyan-400 tabular-nums">
+                  {stored.tacticalRating ?? 1200}
                 </div>
               </div>
             </div>
@@ -1009,6 +1128,17 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            {(status === 'solved' || puzzle.theme === 'Sacrifice') && (
+              <button
+                type="button"
+                onClick={handleReplayMontage}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-cyan-400/50 bg-cyan-500/10 px-3 py-2 text-xs font-semibold text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/20 transition-colors"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-cyan-500" />
+                <span>Replay Brilliant Montage</span>
+              </button>
+            )}
 
             {/* Puzzle List Quick Selector */}
             <div className="border-t border-stone-200 dark:border-stone-800 pt-3">

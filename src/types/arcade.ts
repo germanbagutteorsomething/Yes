@@ -63,6 +63,10 @@ export interface PoolFeltTheme {
 
 export type ArcadeUnlockCategory =
   | 'chess-board'
+  | 'chess-victory-fx'
+  | 'chess-montage-style'
+  | 'streak-freeze'
+  | 'profile-title'
   | 'pool-cue'
   | 'pool-felt'
   | 'ski-gear'
@@ -106,8 +110,281 @@ export interface DailyProgressCounters {
   sketchWins: number;
 }
 
+export interface LifetimeProgressCounters {
+  puzzlesSolved: number;
+  chessWins: number;
+  brilliantMoves: number;
+  variantsPlayed: string[];
+  skiMedals: number;
+  poolWins: number;
+  driftBestScore: number;
+  heistBestCash: number;
+  brawlKos: number;
+  strikerGoals: number;
+  refereeAccurateCalls: number;
+  sketchGuesses: number;
+}
+
+export interface RankLevel {
+  level: number;
+  title: string;
+  minXp: number;
+  maxXp: number;
+  iconName: string;
+  badgeHex: string;
+}
+
+export const RANK_LEVELS: RankLevel[] = [
+  { level: 1, title: 'Novice Pawn', minXp: 0, maxXp: 150, iconName: 'pawn', badgeHex: '#78716C' },
+  { level: 2, title: 'Scout Knight', minXp: 150, maxXp: 350, iconName: 'knight', badgeHex: '#0284C7' },
+  { level: 3, title: 'Club Bishop', minXp: 350, maxXp: 650, iconName: 'bishop', badgeHex: '#059669' },
+  { level: 4, title: 'Iron Rook', minXp: 650, maxXp: 1050, iconName: 'rook', badgeHex: '#4F46E5' },
+  { level: 5, title: "Queen's Guard", minXp: 1050, maxXp: 1550, iconName: 'queen', badgeHex: '#7C3AED' },
+  { level: 6, title: 'Crowned Master', minXp: 1550, maxXp: 2200, iconName: 'crown', badgeHex: '#D97706' },
+  { level: 7, title: 'Grand Tactician', minXp: 2200, maxXp: 3000, iconName: 'swords', badgeHex: '#EA580C' },
+  { level: 8, title: 'International Master', minXp: 3000, maxXp: 4000, iconName: 'shield', badgeHex: '#DC2626' },
+  { level: 9, title: 'Grandmaster', minXp: 4000, maxXp: 5400, iconName: 'trophy', badgeHex: '#059669' },
+  { level: 10, title: 'Super Grandmaster', minXp: 5400, maxXp: 7200, iconName: 'zap', badgeHex: '#0891B2' },
+  { level: 11, title: 'Arcade Legend', minXp: 7200, maxXp: 9500, iconName: 'flame', badgeHex: '#E11D48' },
+  { level: 12, title: 'Immortal Sovereign', minXp: 9500, maxXp: Infinity, iconName: 'sparkles', badgeHex: '#EAB308' },
+];
+
+export function getRankLevel(lifetimeXp: number): {
+  currentLevel: RankLevel;
+  nextLevel: RankLevel | null;
+  progressPct: number;
+  xpToNext: number;
+} {
+  let cur = RANK_LEVELS[0];
+  for (let i = 0; i < RANK_LEVELS.length; i++) {
+    if (lifetimeXp >= RANK_LEVELS[i].minXp) {
+      cur = RANK_LEVELS[i];
+    }
+  }
+  const next = cur.level < RANK_LEVELS.length ? RANK_LEVELS[cur.level] : null;
+  if (!next) {
+    return { currentLevel: cur, nextLevel: null, progressPct: 100, xpToNext: 0 };
+  }
+  const span = next.minXp - cur.minXp;
+  const inSpan = Math.max(0, lifetimeXp - cur.minXp);
+  const progressPct = Math.min(100, Math.round((inSpan / span) * 100));
+  const xpToNext = Math.max(0, next.minXp - lifetimeXp);
+  return { currentLevel: cur, nextLevel: next, progressPct, xpToNext };
+}
+
+export type BadgeTier = 'none' | 'bronze' | 'silver' | 'gold' | 'diamond';
+
+export interface TieredBadgeDefinition {
+  id: string;
+  category: 'tactics' | 'chess' | 'arcade' | 'mastery';
+  title: string;
+  description: string;
+  metricLabel: string;
+  thresholds: {
+    bronze: number;
+    silver: number;
+    gold: number;
+    diamond: number;
+  };
+}
+
+export const TIERED_BADGES: TieredBadgeDefinition[] = [
+  {
+    id: 'puzzle-solver',
+    category: 'tactics',
+    title: 'Tactical Vision',
+    description: 'Solve puzzles across all themes and difficulties',
+    metricLabel: 'Puzzles Solved',
+    thresholds: { bronze: 5, silver: 20, gold: 50, diamond: 100 },
+  },
+  {
+    id: 'puzzle-streak',
+    category: 'tactics',
+    title: 'Sharp Reflexes',
+    description: 'Reach a tactical puzzle solving streak without a mistake',
+    metricLabel: 'Solve Streak',
+    thresholds: { bronze: 3, silver: 7, gold: 15, diamond: 30 },
+  },
+  {
+    id: 'puzzle-rush',
+    category: 'tactics',
+    title: 'Rush Sprinter',
+    description: 'Score high in 3-Minute Puzzle Rush sprints',
+    metricLabel: 'Best Rush Score',
+    thresholds: { bronze: 10, silver: 20, gold: 30, diamond: 45 },
+  },
+  {
+    id: 'chess-victor',
+    category: 'chess',
+    title: 'Board Conqueror',
+    description: 'Win chess games against Stockfish levels, bots, or online opponents',
+    metricLabel: 'Chess Victories',
+    thresholds: { bronze: 1, silver: 5, gold: 15, diamond: 35 },
+  },
+  {
+    id: 'brilliant-mind',
+    category: 'chess',
+    title: 'Brilliancy Hunter',
+    description: 'Unleash tactical sacrifices and brilliant moves (!!)',
+    metricLabel: 'Brilliant Moves',
+    thresholds: { bronze: 1, silver: 3, gold: 8, diamond: 15 },
+  },
+  {
+    id: 'variant-explorer',
+    category: 'chess',
+    title: 'Variant Alchemist',
+    description: 'Play matches across distinct chess variants',
+    metricLabel: 'Variants Tried',
+    thresholds: { bronze: 3, silver: 6, gold: 10, diamond: 15 },
+  },
+  {
+    id: 'daily-grind',
+    category: 'mastery',
+    title: 'Daily Dedication',
+    description: 'Complete and claim daily arcade challenges',
+    metricLabel: 'Challenges Claimed',
+    thresholds: { bronze: 5, silver: 15, gold: 35, diamond: 75 },
+  },
+  {
+    id: 'streak-keeper',
+    category: 'mastery',
+    title: 'Daily Streak Flame',
+    description: 'Maintain consecutive daily activity streaks',
+    metricLabel: 'Days in a Row',
+    thresholds: { bronze: 3, silver: 7, gold: 14, diamond: 30 },
+  },
+  {
+    id: 'xp-collector',
+    category: 'mastery',
+    title: 'XP Sovereign',
+    description: 'Accumulate lifetime Arcade XP from all activities',
+    metricLabel: 'Lifetime XP',
+    thresholds: { bronze: 500, silver: 1500, gold: 4000, diamond: 8000 },
+  },
+  {
+    id: 'shop-patron',
+    category: 'mastery',
+    title: 'Locker Collector',
+    description: 'Unlock cosmetic rewards, cues, kits, and themes in the XP Locker',
+    metricLabel: 'Rewards Unlocked',
+    thresholds: { bronze: 3, silver: 8, gold: 15, diamond: 25 },
+  },
+  {
+    id: 'ski-carver',
+    category: 'arcade',
+    title: 'Alpine Stomper',
+    description: 'Earn bronze, silver, or gold medals down Cork7 ski slopes',
+    metricLabel: 'Ski Medals',
+    thresholds: { bronze: 1, silver: 3, gold: 6, diamond: 9 },
+  },
+  {
+    id: 'pool-shark',
+    category: 'arcade',
+    title: 'Cueist & Hustler',
+    description: 'Win 8-Ball & 9-Ball Pool matches against AI or friends',
+    metricLabel: 'Pool Wins',
+    thresholds: { bronze: 2, silver: 8, gold: 20, diamond: 40 },
+  },
+  {
+    id: 'gt-drifter',
+    category: 'arcade',
+    title: 'Apex Drifter',
+    description: 'Score high single-run drift points in Apex GT 3D',
+    metricLabel: 'Best Drift Pts',
+    thresholds: { bronze: 5000, silver: 15000, gold: 30000, diamond: 60000 },
+  },
+  {
+    id: 'heist-master',
+    category: 'arcade',
+    title: 'Metro Kingpin',
+    description: 'Escape with large syndicate hauls in Metro Heist',
+    metricLabel: 'Best Heist Cash',
+    thresholds: { bronze: 5000, silver: 20000, gold: 50000, diamond: 100000 },
+  },
+  {
+    id: 'brawl-brawler',
+    category: 'arcade',
+    title: 'Skybound Gladiator',
+    description: 'Score ring-out KOs against fighters in Skybound Brawl',
+    metricLabel: 'Arena KOs',
+    thresholds: { bronze: 5, silver: 20, gold: 50, diamond: 100 },
+  },
+  {
+    id: 'striker-ace',
+    category: 'arcade',
+    title: 'Golden Boot',
+    description: 'Bend free kicks and score goals in Striker 3D',
+    metricLabel: 'Goals Scored',
+    thresholds: { bronze: 5, silver: 15, gold: 35, diamond: 75 },
+  },
+  {
+    id: 'referee-whistle',
+    category: 'arcade',
+    title: 'Whistle & VAR Pro',
+    description: 'Make accurate tackle, foul, and offside calls as referee',
+    metricLabel: 'Accurate Calls',
+    thresholds: { bronze: 10, silver: 30, gold: 70, diamond: 150 },
+  },
+  {
+    id: 'sketch-artist',
+    category: 'arcade',
+    title: 'Prompt Prodigy',
+    description: 'Guess prompt words correctly in SketchRush Online',
+    metricLabel: 'Words Guessed',
+    thresholds: { bronze: 5, silver: 15, gold: 35, diamond: 80 },
+  },
+];
+
+export function getBadgeTier(currentValue: number, thresholds: TieredBadgeDefinition['thresholds']): {
+  tier: BadgeTier;
+  nextTier: BadgeTier | null;
+  targetValue: number;
+  progressPct: number;
+} {
+  if (currentValue >= thresholds.diamond) {
+    return { tier: 'diamond', nextTier: null, targetValue: thresholds.diamond, progressPct: 100 };
+  }
+  if (currentValue >= thresholds.gold) {
+    const span = thresholds.diamond - thresholds.gold;
+    const progress = currentValue - thresholds.gold;
+    return {
+      tier: 'gold',
+      nextTier: 'diamond',
+      targetValue: thresholds.diamond,
+      progressPct: Math.min(100, Math.round((progress / span) * 100)),
+    };
+  }
+  if (currentValue >= thresholds.silver) {
+    const span = thresholds.gold - thresholds.silver;
+    const progress = currentValue - thresholds.silver;
+    return {
+      tier: 'silver',
+      nextTier: 'gold',
+      targetValue: thresholds.gold,
+      progressPct: Math.min(100, Math.round((progress / span) * 100)),
+    };
+  }
+  if (currentValue >= thresholds.bronze) {
+    const span = thresholds.silver - thresholds.bronze;
+    const progress = currentValue - thresholds.bronze;
+    return {
+      tier: 'bronze',
+      nextTier: 'silver',
+      targetValue: thresholds.silver,
+      progressPct: Math.min(100, Math.round((progress / span) * 100)),
+    };
+  }
+  return {
+    tier: 'none',
+    nextTier: 'bronze',
+    targetValue: thresholds.bronze,
+    progressPct: Math.min(100, Math.round((currentValue / thresholds.bronze) * 100)),
+  };
+}
+
 export interface StoredArcadeState {
   xp: number;
+  lifetimeXp: number;
   totalChallengesClaimed: number;
   unlockedIds: string[];
   dailyDateKey: string;
@@ -115,6 +392,14 @@ export interface StoredArcadeState {
   claimedChallengeIds: string[];
   puzzleRushBestScore: number;
   puzzleRushBestStreak: number;
+  streakDays: number;
+  bestStreakDays: number;
+  lastActiveDateKey: string;
+  streakFreezes: number;
+  lifetimeCounters: LifetimeProgressCounters;
+  equippedVictoryFx?: string;
+  equippedMontageStyle?: string;
+  equippedTitleId?: string;
   poolStats: {
     gamesPlayed: number;
     wins: number;
@@ -962,5 +1247,113 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Metro Heist · Massive $15,000 syndicate garage payout',
     costXp: 480,
     previewHex: ['#FACC15', '#451A03'],
+  },
+
+  // Daily Streak Protections & Consumables
+  {
+    id: 'streak-freeze-shield',
+    game: 'chess',
+    category: 'streak-freeze',
+    targetId: 'streak-freeze-charge',
+    name: 'Daily Streak Freeze (+1)',
+    subtitle: 'Arcade Pass · Protects your daily streak if you miss a day',
+    costXp: 120,
+    previewHex: ['#38BDF8', '#0284C7'],
+  },
+
+  // Chess Checkmate Victory FX
+  {
+    id: 'fx-victory-confetti',
+    game: 'chess',
+    category: 'chess-victory-fx',
+    targetId: 'confetti',
+    name: 'Tournament Gold Confetti',
+    subtitle: 'Chess · Cascading gold & emerald victory burst on mate',
+    costXp: 150,
+    previewHex: ['#FACC15', '#10B981'],
+  },
+  {
+    id: 'fx-victory-crown',
+    game: 'chess',
+    category: 'chess-victory-fx',
+    targetId: 'crown-glow',
+    name: 'Sovereign King Crown & Glow',
+    subtitle: 'Chess · Luminous crown & aura on victorious King',
+    costXp: 210,
+    previewHex: ['#F59E0B', '#FBBF24'],
+  },
+  {
+    id: 'fx-victory-fireworks',
+    game: 'chess',
+    category: 'chess-victory-fx',
+    targetId: 'fireworks',
+    name: 'Grandmaster Fireworks',
+    subtitle: 'Chess · Dual-burst fireworks finale over winning board',
+    costXp: 280,
+    previewHex: ['#EC4899', '#8B5CF6'],
+  },
+
+  // Brilliant Move Montage Color Grades & Visual Themes
+  {
+    id: 'montage-cyberpunk',
+    game: 'chess',
+    category: 'chess-montage-style',
+    targetId: 'cyberpunk-neon',
+    name: 'Cyberpunk Neon Montage',
+    subtitle: 'Montage · Electric violet & cyan RGB phonk overdrive',
+    costXp: 180,
+    previewHex: ['#A855F7', '#06B6D4'],
+  },
+  {
+    id: 'montage-noir-gold',
+    game: 'chess',
+    category: 'chess-montage-style',
+    targetId: 'noir-gold',
+    name: 'Noir 24K Gold Montage',
+    subtitle: 'Montage · High-contrast monochrome & golden flash flare',
+    costXp: 240,
+    previewHex: ['#18181B', '#EAB308'],
+  },
+  {
+    id: 'montage-crimson-heat',
+    game: 'chess',
+    category: 'chess-montage-style',
+    targetId: 'crimson-heat',
+    name: 'Crimson Heat Montage',
+    subtitle: 'Montage · Aggressive scarlet velocity & flame impact',
+    costXp: 300,
+    previewHex: ['#E11D48', '#EA580C'],
+  },
+
+  // Player Profile Titles
+  {
+    id: 'title-tactician',
+    game: 'chess',
+    category: 'profile-title',
+    targetId: 'The Tactician',
+    name: 'Title: "The Tactician"',
+    subtitle: 'Profile Title · Displayed on Player Card & Hub',
+    costXp: 90,
+    previewHex: ['#3B82F6', '#1E40AF'],
+  },
+  {
+    id: 'title-blunderless',
+    game: 'chess',
+    category: 'profile-title',
+    targetId: 'Zero Blunder',
+    name: 'Title: "Zero Blunder"',
+    subtitle: 'Profile Title · Displayed on Player Card & Hub',
+    costXp: 140,
+    previewHex: ['#10B981', '#047857'],
+  },
+  {
+    id: 'title-immortal',
+    game: 'chess',
+    category: 'profile-title',
+    targetId: 'The Immortal',
+    name: 'Title: "The Immortal"',
+    subtitle: 'Profile Title · Displayed on Player Card & Hub',
+    costXp: 260,
+    previewHex: ['#F59E0B', '#B45309'],
   },
 ];
