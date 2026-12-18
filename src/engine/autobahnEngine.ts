@@ -190,6 +190,7 @@ export class AutobahnSimulationEngine {
   private shiftingMode: AutobahnShiftingMode = 'auto';
   private timeOfDay: AutobahnTimeOfDay = 'golden';
   private radioStation: AutobahnRadioStationId = 'berlin-house';
+  private trafficDensity = 60;
   private headlights = true;
   private turnSignal: -1 | 0 | 1 = 0;
   private blinkTimer = 0;
@@ -273,6 +274,7 @@ export class AutobahnSimulationEngine {
       timeOfDay: AutobahnTimeOfDay;
       radioStation: AutobahnRadioStationId;
       cashEur: number;
+      trafficDensity?: number;
     },
     callbacks: AutobahnEngineCallbacks
   ) {
@@ -283,6 +285,9 @@ export class AutobahnSimulationEngine {
     this.timeOfDay = initial.timeOfDay;
     this.radioStation = initial.radioStation;
     this.cashEur = initial.cashEur;
+    if (typeof initial.trafficDensity === 'number' && Number.isFinite(initial.trafficDensity)) {
+      this.trafficDensity = Math.max(0, Math.min(100, Math.round(initial.trafficDensity)));
+    }
     this.rpm = this.car.idleRpm;
 
     autobahnAudio.setEngineVoice(this.car.engineVoice);
@@ -409,8 +414,8 @@ export class AutobahnSimulationEngine {
     const kinds: TrafficVehicleKind[] = ['sedan', 'hatchback', 'suv', 'sedan', 'van', 'truck', 'hatchback'];
     const total = this.world.totalLength;
 
-    // 16 Forward vehicles
-    for (let i = 0; i < 16; i++) {
+    // 24 Forward civilian vehicles (scaled live by trafficDensity 0..100%)
+    for (let i = 0; i < 24; i++) {
       const kind = kinds[i % kinds.length];
       const laneIdx = kind === 'truck' || kind === 'van' ? 2 : i % 3;
       const laneX = FORWARD_LANE_X[laneIdx];
@@ -422,7 +427,7 @@ export class AutobahnSimulationEngine {
         bundle,
         kind,
         emergency: false,
-        s: (this.roadS + 90 + i * 190) % total,
+        s: (this.roadS + 75 + i * 180) % total,
         laneX,
         dir: 1,
         speedMs: baseKmh / 3.6,
@@ -434,8 +439,8 @@ export class AutobahnSimulationEngine {
       });
     }
 
-    // 12 Oncoming vehicles
-    for (let i = 0; i < 12; i++) {
+    // 18 Oncoming civilian vehicles (scaled live by trafficDensity 0..100%)
+    for (let i = 0; i < 18; i++) {
       const kind = kinds[(i + 2) % kinds.length];
       const laneIdx = kind === 'truck' ? 2 : i % 3;
       const laneX = ONCOMING_LANE_X[laneIdx];
@@ -447,7 +452,7 @@ export class AutobahnSimulationEngine {
         bundle,
         kind,
         emergency: false,
-        s: (this.roadS + 140 + i * 280) % total,
+        s: (this.roadS + 120 + i * 240) % total,
         laneX,
         dir: -1,
         speedMs: baseKmh / 3.6,
@@ -482,6 +487,28 @@ export class AutobahnSimulationEngine {
         yieldAwarded: false,
         wheelAngle: 0,
       });
+    }
+
+    this.applyTrafficVisibility();
+  }
+
+  private applyTrafficVisibility(): void {
+    const fwdActive = Math.round((this.trafficDensity / 100) * 24);
+    const oncActive = Math.round((this.trafficDensity / 100) * 18);
+    const emEnabled = this.trafficDensity >= 15;
+    let fwdSeen = 0;
+    let oncSeen = 0;
+    for (const actor of this.traffic) {
+      if (actor.emergency) {
+        actor.bundle.group.visible = emEnabled;
+        if (!emEnabled && actor.bundle.strobeGlow) actor.bundle.strobeGlow.intensity = 0;
+      } else if (actor.dir === 1) {
+        actor.bundle.group.visible = fwdSeen < fwdActive;
+        fwdSeen++;
+      } else {
+        actor.bundle.group.visible = oncSeen < oncActive;
+        oncSeen++;
+      }
     }
   }
 
@@ -669,6 +696,20 @@ export class AutobahnSimulationEngine {
   public toggleHeadlights(): void {
     this.headlights = !this.headlights;
     this.setNotice(this.headlights ? 'Headlights ON' : 'Headlights OFF', 'info', 1.6);
+  }
+
+  public toggleTurnSignal(dir: -1 | 1): void {
+    this.turnSignal = this.turnSignal === dir ? 0 : dir;
+  }
+
+  public honkHorn(): void {
+    autobahnAudio.unlock();
+    autobahnAudio.playHorn();
+  }
+
+  public setTrafficDensity(density: number): void {
+    this.trafficDensity = Math.max(0, Math.min(100, Math.round(density)));
+    this.applyTrafficVisibility();
   }
 
   public selectQuest(questId: string): void {
@@ -1150,13 +1191,14 @@ export class AutobahnSimulationEngine {
     let closestEmProx = 0;
 
     for (const actor of this.traffic) {
+      if (!actor.bundle.group.visible) continue;
       // AI following distance & braking
       let targetSpeed = actor.cruiseSpeedMs;
       let braking = false;
 
       if (actor.dir === 1 && !actor.emergency) {
         for (const other of this.traffic) {
-          if (other === actor || other.dir !== 1) continue;
+          if (other === actor || other.dir !== 1 || !other.bundle.group.visible) continue;
           if (Math.abs(other.laneX - actor.laneX) > 1.8) continue;
           const gap = this.wrappedForwardDiff(actor.s, other.s);
           if (gap > 0 && gap < 34) {
@@ -1318,6 +1360,7 @@ export class AutobahnSimulationEngine {
     let emergencyAlert: AutobahnHudSnapshot['emergencyAlert'] = null;
     const minimapTraffic: AutobahnMinimapTraffic[] = [];
     for (const actor of this.traffic) {
+      if (!actor.bundle.group.visible) continue;
       minimapTraffic.push({
         x: actor.bundle.group.position.x,
         z: actor.bundle.group.position.z,

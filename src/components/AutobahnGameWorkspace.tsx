@@ -9,12 +9,15 @@ import {
   Fuel,
   Gauge,
   Lightbulb,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Radio,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
+  Smartphone,
   SunMedium,
   Volume2,
   VolumeX,
@@ -28,6 +31,7 @@ import {
   getAutobahnCar,
   type AutobahnCarId,
   type AutobahnHudSnapshot,
+  type AutobahnMobileControlsMode,
   type AutobahnProgressStats,
   type AutobahnRadioStationId,
   type AutobahnShiftingMode,
@@ -48,6 +52,14 @@ const TIME_LABELS: { id: AutobahnTimeOfDay; label: string }[] = [
   { id: 'dusk', label: 'Dusk' },
   { id: 'night', label: 'Night' },
 ];
+
+function getTrafficLabel(density: number): string {
+  if (density <= 0) return 'Empty';
+  if (density < 30) return 'Light';
+  if (density < 65) return 'Normal';
+  if (density < 90) return 'Heavy';
+  return 'Rush Hour';
+}
 
 const DEFAULT_HUD: AutobahnHudSnapshot = {
   speedKmh: 0,
@@ -80,6 +92,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
   onBackToHub,
   onArcadeProgressChange,
 }) => {
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<AutobahnSimulationEngine | null>(null);
 
@@ -92,6 +105,19 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
   const [questsOpen, setQuestsOpen] = useState(false);
   const [radioVol, setRadioVol] = useState(0.4);
   const [sfxMuted, setSfxMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isTouchDevice, setIsTouchDevice] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      const touchCapable = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+      setIsTouchDevice(coarse || touchCapable || window.innerWidth < 768);
+    };
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
 
   const currentCar = getAutobahnCar(progress.selectedCarId);
 
@@ -113,6 +139,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
         timeOfDay: init.timeOfDay,
         radioStation: init.radioStation,
         cashEur: init.cashEur,
+        trafficDensity: init.trafficDensity,
       },
       {
         onHudUpdate: (snap) => setHud(snap),
@@ -173,6 +200,49 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
     engineRef.current?.setPaused(next);
   };
 
+  const handleToggleFullscreen = () => {
+    const el = rootRef.current;
+    if (!el) return;
+    if (isFullscreen) {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => {});
+      }
+      setIsFullscreen(false);
+      return;
+    }
+    setIsFullscreen(true);
+    if (typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen().catch(() => {
+        // Keep CSS fixed full-viewport fallback active when native fullscreen is blocked (e.g. iframe)
+      });
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen((prev) => (prev ? false : prev));
+      } else {
+        setIsFullscreen(true);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.code === 'KeyF') {
+        handleToggleFullscreen();
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFullscreen]);
+
   const handleShiftingMode = (mode: AutobahnShiftingMode) => {
     engineRef.current?.setShiftingMode(mode);
     setProgress(saveAutobahnProgress({ shiftingMode: mode }));
@@ -199,6 +269,25 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
     autobahnAudio.setSfxEnabled(!next);
   };
 
+  const handleTrafficDensity = (density: number) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(density)));
+    engineRef.current?.setTrafficDensity(clamped);
+    setProgress(saveAutobahnProgress({ trafficDensity: clamped }));
+  };
+
+  const handleMobileControlsMode = (mode: AutobahnMobileControlsMode) => {
+    setProgress(saveAutobahnProgress({ mobileControls: mode }));
+  };
+
+  const cycleMobileControls = () => {
+    const order: AutobahnMobileControlsMode[] = ['auto', 'on', 'off'];
+    const idx = order.indexOf(progress.mobileControls);
+    handleMobileControlsMode(order[(idx + 1) % order.length]);
+  };
+
+  const showMobileControls =
+    progress.mobileControls === 'on' || (progress.mobileControls === 'auto' && isTouchDevice);
+
   const handleBuyOrEquipCar = (carId: AutobahnCarId) => {
     const spec = getAutobahnCar(carId);
     const cur = progressRef.current;
@@ -223,7 +312,14 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
   const rpmPct = Math.min(100, Math.round((hud.rpm / Math.max(1000, hud.redlineRpm)) * 100));
 
   return (
-    <div className="relative w-full h-[calc(100vh-4rem)] min-h-[540px] bg-[#090d12] text-stone-100 overflow-hidden select-none">
+    <div
+      ref={rootRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 w-screen h-[100dvh] bg-[#090d12] text-stone-100 overflow-hidden select-none'
+          : 'relative w-full h-[calc(100vh-4rem)] min-h-[540px] bg-[#090d12] text-stone-100 overflow-hidden select-none'
+      }
+    >
       {/* Isolated empty mount container for WebGL renderer */}
       <div ref={canvasMountRef} className="absolute inset-0" />
 
@@ -301,6 +397,54 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
               </div>
             </div>
 
+            {/* AI Traffic Density & Mobile Controls */}
+            <div className="space-y-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-stone-300">AI Traffic</span>
+                  <span className="font-mono text-amber-400 font-semibold">
+                    {getTrafficLabel(progress.trafficDensity)} ({progress.trafficDensity}%)
+                  </span>
+                </div>
+                <input
+                  aria-label="AI Traffic Density"
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={progress.trafficDensity}
+                  onChange={(e) => handleTrafficDensity(Number(e.target.value))}
+                  className="w-full accent-emerald-500 cursor-pointer"
+                />
+                <p className="text-[10px] text-stone-400">
+                  0% clears the Autobahn · 15%+ activates Polizei, ambulance &amp; fire truck sirens.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-stone-300 inline-flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                  Mobile Controls
+                </span>
+                <div className="inline-flex rounded-lg bg-white/5 border border-white/10 p-0.5">
+                  {(['auto', 'on', 'off'] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => handleMobileControlsMode(m)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase transition cursor-pointer ${
+                        progress.mobileControls === m
+                          ? 'bg-emerald-600 text-white'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
             <div className="flex items-center gap-2.5 pt-1">
               <button
                 type="button"
@@ -312,6 +456,15 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
               </button>
               <button
                 type="button"
+                onClick={handleToggleFullscreen}
+                className="py-3 px-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-stone-200 text-sm font-medium transition cursor-pointer whitespace-nowrap"
+                title={isFullscreen ? 'Exit Full Screen (F)' : 'Full Screen (F)'}
+                aria-label={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
                 onClick={onBackToHub}
                 className="py-3 px-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-stone-200 text-sm font-medium transition cursor-pointer whitespace-nowrap"
                 title="Back to Hub"
@@ -320,7 +473,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
               </button>
             </div>
             <p className="text-[11px] text-stone-400 leading-snug">
-              W/S Gas &amp; Brake · A/D Steer · E/Q Manual Shift · T Auto/Manual · L Lights · Z/X Blinkers · H Horn · Drag to glance
+              W/S Gas &amp; Brake · A/D Steer · E/Q Manual Shift · T Auto/Manual · L Lights · F Full Screen · Z/X Blinkers · H Horn · Drag to glance
             </p>
           </div>
         </div>
@@ -428,6 +581,15 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
               </button>
               <button
                 type="button"
+                onClick={handleToggleFullscreen}
+                className="rounded-xl bg-[#10151d]/92 hover:bg-[#1a2230] border border-white/15 p-1.5 text-stone-200 cursor-pointer"
+                title={isFullscreen ? 'Exit Full Screen (F)' : 'Full Screen (F)'}
+                aria-label={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
                 onClick={onBackToHub}
                 className="rounded-xl bg-[#10151d]/92 hover:bg-[#1a2230] border border-white/15 p-1.5 text-stone-200 cursor-pointer"
                 title="Exit to Hub"
@@ -470,49 +632,142 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Mobile touch pedals/steering */}
-          <div className="md:hidden absolute bottom-24 inset-x-3 z-10 flex items-end justify-between pointer-events-none">
-            <div className="flex gap-2 pointer-events-auto">
-              <button
-                type="button"
-                onPointerDown={() => engineRef.current?.setTouchControl('left', true)}
-                onPointerUp={() => engineRef.current?.setTouchControl('left', false)}
-                onPointerLeave={() => engineRef.current?.setTouchControl('left', false)}
-                className="w-14 h-14 rounded-2xl bg-[#10151d]/88 border border-white/20 text-white font-bold text-lg active:bg-white/20"
-              >
-                ◀
-              </button>
-              <button
-                type="button"
-                onPointerDown={() => engineRef.current?.setTouchControl('right', true)}
-                onPointerUp={() => engineRef.current?.setTouchControl('right', false)}
-                onPointerLeave={() => engineRef.current?.setTouchControl('right', false)}
-                className="w-14 h-14 rounded-2xl bg-[#10151d]/88 border border-white/20 text-white font-bold text-lg active:bg-white/20"
-              >
-                ▶
-              </button>
+          {/* Ergonomic Mobile Touch Controls (auto on touch/narrow screens, or forced On/Off) */}
+          {showMobileControls && !paused && (
+            <div className="absolute bottom-24 inset-x-3 z-10 flex items-end justify-between gap-3 pointer-events-none select-none touch-none">
+              {/* Left thumb: Blinkers + Horn above Steering */}
+              <div className="flex flex-col gap-2 pointer-events-auto touch-none">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleTurnSignal(-1)}
+                    aria-label="Left Blinker"
+                    className={`w-10 h-9 rounded-xl border text-xs font-bold touch-none cursor-pointer ${
+                      hud.turnSignal === -1
+                        ? 'bg-emerald-600 border-emerald-300 text-white'
+                        : 'bg-[#10151d]/88 border-white/20 text-stone-200'
+                    }`}
+                  >
+                    ◀•
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleTurnSignal(1)}
+                    aria-label="Right Blinker"
+                    className={`w-10 h-9 rounded-xl border text-xs font-bold touch-none cursor-pointer ${
+                      hud.turnSignal === 1
+                        ? 'bg-emerald-600 border-emerald-300 text-white'
+                        : 'bg-[#10151d]/88 border-white/20 text-stone-200'
+                    }`}
+                  >
+                    •▶
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.honkHorn()}
+                    aria-label="Horn"
+                    className="h-9 px-2.5 rounded-xl bg-amber-500/25 border border-amber-400/60 text-amber-200 text-[11px] font-bold active:bg-amber-500/45 touch-none cursor-pointer"
+                  >
+                    HORN
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    aria-label="Steer Left"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      engineRef.current?.setTouchControl('left', true);
+                    }}
+                    onPointerUp={() => engineRef.current?.setTouchControl('left', false)}
+                    onPointerCancel={() => engineRef.current?.setTouchControl('left', false)}
+                    onPointerLeave={() => engineRef.current?.setTouchControl('left', false)}
+                    className="w-16 h-16 rounded-2xl bg-[#10151d]/90 border-2 border-white/25 text-white font-bold text-2xl active:bg-emerald-600/70 touch-none cursor-pointer shadow-lg"
+                  >
+                    ◀
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Steer Right"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      engineRef.current?.setTouchControl('right', true);
+                    }}
+                    onPointerUp={() => engineRef.current?.setTouchControl('right', false)}
+                    onPointerCancel={() => engineRef.current?.setTouchControl('right', false)}
+                    onPointerLeave={() => engineRef.current?.setTouchControl('right', false)}
+                    className="w-16 h-16 rounded-2xl bg-[#10151d]/90 border-2 border-white/25 text-white font-bold text-2xl active:bg-emerald-600/70 touch-none cursor-pointer shadow-lg"
+                  >
+                    ▶
+                  </button>
+                </div>
+              </div>
+
+              {/* Right thumb: Shift Paddles + Lights above Brake & Gas Pedals */}
+              <div className="flex flex-col items-end gap-2 pointer-events-auto touch-none">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.toggleHeadlights()}
+                    aria-label="Toggle Headlights"
+                    className={`w-10 h-9 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
+                      hud.headlights
+                        ? 'bg-sky-500/30 border-sky-300 text-sky-200'
+                        : 'bg-[#10151d]/88 border-white/20 text-stone-300'
+                    }`}
+                  >
+                    <Lightbulb className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.shiftDown()}
+                    aria-label="Shift Down"
+                    className="h-9 px-3 rounded-xl bg-[#10151d]/90 border border-white/25 text-white text-xs font-bold active:bg-white/25 touch-none cursor-pointer"
+                  >
+                    G−
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => engineRef.current?.shiftUp()}
+                    aria-label="Shift Up"
+                    className="h-9 px-3 rounded-xl bg-[#10151d]/90 border border-white/25 text-amber-300 text-xs font-bold active:bg-amber-500/35 touch-none cursor-pointer"
+                  >
+                    G+
+                  </button>
+                </div>
+                <div className="flex items-end gap-2">
+                  <button
+                    type="button"
+                    aria-label="Brake"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      engineRef.current?.setTouchControl('brake', true);
+                    }}
+                    onPointerUp={() => engineRef.current?.setTouchControl('brake', false)}
+                    onPointerCancel={() => engineRef.current?.setTouchControl('brake', false)}
+                    onPointerLeave={() => engineRef.current?.setTouchControl('brake', false)}
+                    className="w-15 h-16 rounded-2xl bg-rose-700/92 border-2 border-rose-300/60 text-white font-bold text-xs tracking-wide active:bg-rose-500 touch-none cursor-pointer shadow-lg"
+                  >
+                    BRK
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Gas"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      engineRef.current?.setTouchControl('gas', true);
+                    }}
+                    onPointerUp={() => engineRef.current?.setTouchControl('gas', false)}
+                    onPointerCancel={() => engineRef.current?.setTouchControl('gas', false)}
+                    onPointerLeave={() => engineRef.current?.setTouchControl('gas', false)}
+                    className="w-18 h-20 rounded-2xl bg-emerald-600/94 border-2 border-emerald-300/65 text-white font-bold text-sm tracking-wide active:bg-emerald-400 touch-none cursor-pointer shadow-lg"
+                  >
+                    GAS
+                  </button>
+                </div>
+              </div>
             </div>
-            <div className="flex gap-2 pointer-events-auto">
-              <button
-                type="button"
-                onPointerDown={() => engineRef.current?.setTouchControl('brake', true)}
-                onPointerUp={() => engineRef.current?.setTouchControl('brake', false)}
-                onPointerLeave={() => engineRef.current?.setTouchControl('brake', false)}
-                className="w-14 h-14 rounded-2xl bg-rose-700/90 border border-rose-300/40 text-white font-bold text-xs active:bg-rose-600"
-              >
-                BRK
-              </button>
-              <button
-                type="button"
-                onPointerDown={() => engineRef.current?.setTouchControl('gas', true)}
-                onPointerUp={() => engineRef.current?.setTouchControl('gas', false)}
-                onPointerLeave={() => engineRef.current?.setTouchControl('gas', false)}
-                className="w-16 h-14 rounded-2xl bg-emerald-600/92 border border-emerald-300/40 text-white font-bold text-xs active:bg-emerald-500"
-              >
-                GAS
-              </button>
-            </div>
-          </div>
+          )}
 
           {/* Collapsible Bottom Control Dock (keeps cockpit windshield clean) */}
           <div className="absolute bottom-2.5 left-1/2 -translate-x-1/2 z-10 max-w-[96vw] pointer-events-auto">
@@ -628,6 +883,38 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     </select>
                   </div>
 
+                  {/* Adjustable AI Traffic density */}
+                  <div className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-xl px-2 py-1">
+                    <CarFront className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="text-[11px] font-semibold text-stone-300 whitespace-nowrap">
+                      Traffic {progress.trafficDensity}%
+                    </span>
+                    <input
+                      aria-label="AI Traffic Density"
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={progress.trafficDensity}
+                      onChange={(e) => handleTrafficDensity(Number(e.target.value))}
+                      className="w-16 accent-emerald-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={cycleMobileControls}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                      showMobileControls
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                        : 'bg-white/5 border-white/10 text-stone-300'
+                    }`}
+                    title="Cycle Mobile Touch Controls (Auto / On / Off)"
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    Touch: {progress.mobileControls.toUpperCase()}
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => engineRef.current?.toggleHeadlights()}
@@ -675,6 +962,17 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                   >
                     {paused ? <Play className="w-3 h-3 fill-current" /> : <Pause className="w-3 h-3" />}
                     {paused ? 'Resume' : 'Pause'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleToggleFullscreen}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/8 hover:bg-white/16 border border-white/12 text-[11px] font-semibold text-white cursor-pointer whitespace-nowrap"
+                    title={isFullscreen ? 'Exit Full Screen (F)' : 'Full Screen (F)'}
+                    aria-label={isFullscreen ? 'Exit Full Screen' : 'Enter Full Screen'}
+                  >
+                    {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                    {isFullscreen ? 'Exit' : 'Full'}
                   </button>
                 </div>
               )}

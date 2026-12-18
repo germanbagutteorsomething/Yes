@@ -62,6 +62,7 @@ import {
 } from '../types/hookshot';
 import type {
   AutobahnCarId,
+  AutobahnMobileControlsMode,
   AutobahnProgressStats,
   AutobahnRadioStationId,
   AutobahnShiftingMode,
@@ -1211,6 +1212,12 @@ export function loadAutobahnProgress(): AutobahnProgressStats {
     shiftingMode: raw.shiftingMode === 'manual' ? 'manual' : 'auto',
     timeOfDay: raw.timeOfDay ?? 'golden',
     radioStation: raw.radioStation ?? 'berlin-house',
+    trafficDensity:
+      typeof raw.trafficDensity === 'number' && Number.isFinite(raw.trafficDensity)
+        ? Math.max(0, Math.min(100, Math.round(raw.trafficDensity)))
+        : 60,
+    mobileControls:
+      raw.mobileControls === 'on' || raw.mobileControls === 'off' ? raw.mobileControls : 'auto',
     questsCompleted: typeof raw.questsCompleted === 'number' ? raw.questsCompleted : 0,
     totalDistanceKm: typeof raw.totalDistanceKm === 'number' ? raw.totalDistanceKm : 0,
     bestSpeedKmh: typeof raw.bestSpeedKmh === 'number' ? raw.bestSpeedKmh : 0,
@@ -1226,6 +1233,8 @@ export function saveAutobahnProgress(updates: {
   shiftingMode?: AutobahnShiftingMode;
   timeOfDay?: AutobahnTimeOfDay;
   radioStation?: AutobahnRadioStationId;
+  trafficDensity?: number;
+  mobileControls?: AutobahnMobileControlsMode;
   addQuestsCompleted?: number;
   addDistanceKm?: number;
   bestSpeedKmh?: number;
@@ -1247,6 +1256,11 @@ export function saveAutobahnProgress(updates: {
     shiftingMode: updates.shiftingMode ?? cur.shiftingMode,
     timeOfDay: updates.timeOfDay ?? cur.timeOfDay,
     radioStation: updates.radioStation ?? cur.radioStation,
+    trafficDensity:
+      typeof updates.trafficDensity === 'number' && Number.isFinite(updates.trafficDensity)
+        ? Math.max(0, Math.min(100, Math.round(updates.trafficDensity)))
+        : cur.trafficDensity,
+    mobileControls: updates.mobileControls ?? cur.mobileControls,
     questsCompleted: cur.questsCompleted + (updates.addQuestsCompleted ?? 0),
     totalDistanceKm: Number((cur.totalDistanceKm + (updates.addDistanceKm ?? 0)).toFixed(2)),
     bestSpeedKmh: Math.max(cur.bestSpeedKmh, updates.bestSpeedKmh ?? 0),

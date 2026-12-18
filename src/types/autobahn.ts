@@ -225,6 +225,8 @@ export interface AutobahnHudSnapshot {
   minimapTraffic: AutobahnMinimapTraffic[];
 }
 
+export type AutobahnMobileControlsMode = 'auto' | 'on' | 'off';
+
 export interface AutobahnProgressStats {
   cashEur: number;
   ownedCars: AutobahnCarId[];
@@ -232,6 +234,8 @@ export interface AutobahnProgressStats {
   shiftingMode: AutobahnShiftingMode;
   timeOfDay: AutobahnTimeOfDay;
   radioStation: AutobahnRadioStationId;
+  trafficDensity: number; // 0..100
+  mobileControls: AutobahnMobileControlsMode;
   questsCompleted: number;
   totalDistanceKm: number;
   bestSpeedKmh: number;
