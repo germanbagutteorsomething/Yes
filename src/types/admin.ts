@@ -66,10 +66,216 @@ export interface OnlinePresenceRecord {
   lastSeenAtMs: number;
 }
 
+export type AdminPermissionKey =
+  | 'manageSiteControls'
+  | 'manageXpResets'
+  | 'viewOnlineUsers'
+  | 'moderateUsers'
+  | 'sendAlerts'
+  | 'manageLiveRooms'
+  | 'manageInbox'
+  | 'managePms'
+  | 'spectateSolo'
+  | 'viewAuditLog';
+
+export type AdminPermissionsMap = Record<AdminPermissionKey, boolean>;
+
+export type AdminRoleColor = 'emerald' | 'sky' | 'amber' | 'violet' | 'rose' | 'stone';
+
+export interface AdminRoleRecord {
+  id: string;
+  name: string;
+  description: string;
+  color: AdminRoleColor;
+  permissions: AdminPermissionsMap;
+  createdByUid: string;
+  updatedAtMs: number;
+}
+
+export interface AdminPermissionDefinition {
+  key: AdminPermissionKey;
+  label: string;
+  description: string;
+  category: 'Site & Economy' | 'Players & Moderation' | 'Games & Rooms' | 'Support & Logs';
+}
+
+export const ADMIN_PERMISSION_DEFINITIONS: AdminPermissionDefinition[] = [
+  {
+    key: 'manageSiteControls',
+    label: 'Site Controls & Live-Ops',
+    description: 'Edit banners, XP boost, featured games, word filters, update countdown, and maintenance mode.',
+    category: 'Site & Economy',
+  },
+  {
+    key: 'manageXpResets',
+    label: 'XP & Unlock Resets',
+    description: 'Reset individual player XP or trigger global XP & Locker unlock resets.',
+    category: 'Site & Economy',
+  },
+  {
+    key: 'viewOnlineUsers',
+    label: 'View Online Players',
+    description: 'See live online users, active games, hosts, and device types.',
+    category: 'Players & Moderation',
+  },
+  {
+    key: 'moderateUsers',
+    label: 'Ban & User Moderation',
+    description: 'Ban/unban players, reset player nicknames, and prune presence heartbeats.',
+    category: 'Players & Moderation',
+  },
+  {
+    key: 'sendAlerts',
+    label: 'Send Player Alerts',
+    description: 'Send and delete direct UID alerts or game-wide broadcast pop-ups.',
+    category: 'Players & Moderation',
+  },
+  {
+    key: 'manageLiveRooms',
+    label: 'Manage Live Rooms',
+    description: 'View, inspect, abort, or delete active Chess, Pool, Drift, and SketchRush rooms.',
+    category: 'Games & Rooms',
+  },
+  {
+    key: 'spectateSolo',
+    label: 'Spectate Solo & Bot Games',
+    description: 'Watch live singleplayer & bot sessions and delete solo match records.',
+    category: 'Games & Rooms',
+  },
+  {
+    key: 'manageInbox',
+    label: 'Triage Report Inbox',
+    description: 'Read, resolve, dismiss, and delete player bug and abuse reports.',
+    category: 'Support & Logs',
+  },
+  {
+    key: 'managePms',
+    label: 'Private Admin PMs',
+    description: 'Start, read, reply to, close, and delete 1-on-1 support threads with players.',
+    category: 'Support & Logs',
+  },
+  {
+    key: 'viewAuditLog',
+    label: 'View Audit Log',
+    description: 'Inspect the immutable chronological log of admin actions.',
+    category: 'Support & Logs',
+  },
+];
+
+export const OWNER_FULL_PERMISSIONS: AdminPermissionsMap = {
+  manageSiteControls: true,
+  manageXpResets: true,
+  viewOnlineUsers: true,
+  moderateUsers: true,
+  sendAlerts: true,
+  manageLiveRooms: true,
+  manageInbox: true,
+  managePms: true,
+  spectateSolo: true,
+  viewAuditLog: true,
+};
+
+export const DEFAULT_MODERATOR_PERMISSIONS: AdminPermissionsMap = {
+  manageSiteControls: false,
+  manageXpResets: false,
+  viewOnlineUsers: true,
+  moderateUsers: true,
+  sendAlerts: true,
+  manageLiveRooms: true,
+  manageInbox: true,
+  managePms: true,
+  spectateSolo: true,
+  viewAuditLog: false,
+};
+
+export const ADMIN_ROLE_PRESETS: {
+  id: string;
+  name: string;
+  description: string;
+  color: AdminRoleColor;
+  permissions: AdminPermissionsMap;
+}[] = [
+  {
+    id: 'preset-support',
+    name: 'Support Agent',
+    description: 'Handles player bug reports, 1-on-1 support PMs, and player alerts only.',
+    color: 'sky',
+    permissions: {
+      manageSiteControls: false,
+      manageXpResets: false,
+      viewOnlineUsers: true,
+      moderateUsers: false,
+      sendAlerts: true,
+      manageLiveRooms: false,
+      manageInbox: true,
+      managePms: true,
+      spectateSolo: false,
+      viewAuditLog: false,
+    },
+  },
+  {
+    id: 'preset-room-mod',
+    name: 'Room Moderator',
+    description: 'Monitors live multiplayer rooms, spectates games, and bans rule-breakers.',
+    color: 'emerald',
+    permissions: {
+      manageSiteControls: false,
+      manageXpResets: false,
+      viewOnlineUsers: true,
+      moderateUsers: true,
+      sendAlerts: true,
+      manageLiveRooms: true,
+      manageInbox: true,
+      managePms: true,
+      spectateSolo: true,
+      viewAuditLog: false,
+    },
+  },
+  {
+    id: 'preset-live-ops',
+    name: 'Live-Ops Manager',
+    description: 'Manages banners, XP boosts, featured games, and rooms without global XP resets.',
+    color: 'violet',
+    permissions: {
+      manageSiteControls: true,
+      manageXpResets: false,
+      viewOnlineUsers: true,
+      moderateUsers: false,
+      sendAlerts: true,
+      manageLiveRooms: true,
+      manageInbox: false,
+      managePms: false,
+      spectateSolo: true,
+      viewAuditLog: true,
+    },
+  },
+  {
+    id: 'preset-scout',
+    name: 'Read-Only Scout',
+    description: 'Can view online players, spectate solo sessions, and inspect the audit log without editing.',
+    color: 'amber',
+    permissions: {
+      manageSiteControls: false,
+      manageXpResets: false,
+      viewOnlineUsers: true,
+      moderateUsers: false,
+      sendAlerts: false,
+      manageLiveRooms: false,
+      manageInbox: false,
+      managePms: false,
+      spectateSolo: true,
+      viewAuditLog: true,
+    },
+  },
+];
+
 export interface AdminMemberRecord {
   uid: string;
   email: string;
   role: 'owner' | 'moderator';
+  roleId: string;
+  roleName: string;
+  permissions: AdminPermissionsMap;
   addedByUid: string;
   updatedAtMs: number;
 }

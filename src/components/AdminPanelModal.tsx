@@ -15,10 +15,12 @@ import {
   Inbox,
   Laptop,
   Loader2,
+  Lock,
   LogIn,
   LogOut,
   Megaphone,
   MessageSquare,
+  Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -26,7 +28,9 @@ import {
   Send,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   ShieldOff,
+  SlidersHorizontal,
   Smartphone,
   Snowflake,
   Sparkles,
@@ -42,7 +46,7 @@ import { firebaseConfig } from '../firebase';
 import { Chess, type Square } from 'chess.js';
 import {
   ADMIN_OWNER_EMAIL,
-  addAdminModerator,
+  EMPTY_ADMIN_PERMISSIONS,
   adminAbortRoom,
   adminBanUser,
   adminCleanupFinishedRooms,
@@ -64,9 +68,12 @@ import {
   adminUnbanUser,
   adminUpdateReportStatus,
   cancelUpdateMode,
+  deleteAdminRole,
   isBanActive,
   markAdminPmRead,
   removeAdminModerator,
+  saveAdminMember,
+  saveAdminRole,
   saveGlobalArcadeConfig,
   sendAdminPmMessage,
   subscribeToAdminAuditLogs,
@@ -77,6 +84,7 @@ import {
   subscribeToAdminPmMessages,
   subscribeToAdminPms,
   subscribeToAdminPoolRooms,
+  subscribeToAdminRoles,
   subscribeToAdminSingleplayerGames,
   subscribeToAdminSketchRooms,
   subscribeToBannedUsersAdmin,
@@ -85,6 +93,7 @@ import {
   subscribeToOnlinePresence,
   subscribeToPlayerAlertsAdmin,
   subscribeToSingleplayerGameMatch,
+  type AdminUserStatus,
   type SingleplayerMatchRecord,
   triggerUpdateMode,
 } from '../engine/adminService';
@@ -97,8 +106,12 @@ import {
 } from '../engine/onlineSketchService';
 import {
   ADMIN_CONTROLLED_GAMES,
+  ADMIN_PERMISSION_DEFINITIONS,
+  ADMIN_ROLE_PRESETS,
   DEFAULT_ARCADE_CONFIG,
+  DEFAULT_MODERATOR_PERMISSIONS,
   DEFAULT_UPDATE_MESSAGE,
+  OWNER_FULL_PERMISSIONS,
   type AdminActiveArea,
   type AdminAuditLogRecord,
   type AdminBannerTone,
@@ -108,6 +121,10 @@ import {
   type AdminFeaturedGame,
   type AdminForceTheme,
   type AdminMemberRecord,
+  type AdminPermissionKey,
+  type AdminPermissionsMap,
+  type AdminRoleColor,
+  type AdminRoleRecord,
   type AdminRoomGameType,
   type AdminRoomPreviewData,
   type AdminRoomSummary,
@@ -136,11 +153,7 @@ interface AdminPanelModalProps {
   open: boolean;
   onClose: () => void;
   user: User | null;
-  adminStatus: {
-    isAdmin: boolean;
-    isOwner: boolean;
-    role: 'owner' | 'moderator' | null;
-  };
+  adminStatus: AdminUserStatus;
   globalConfig: ArcadeGlobalConfig;
   updateRemainingSeconds: number | null;
   onSignInGoogle: () => Promise<void>;
@@ -157,6 +170,55 @@ type AdminTab =
   | 'audit'
   | 'access'
   | 'singleplayer';
+
+const ROLE_COLOR_CLASSES: Record<
+  AdminRoleColor,
+  { badge: string; dot: string; ring: string; label: string }
+> = {
+  emerald: {
+    badge: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30',
+    dot: 'bg-emerald-500',
+    ring: 'ring-emerald-500',
+    label: 'Emerald',
+  },
+  sky: {
+    badge: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
+    dot: 'bg-sky-500',
+    ring: 'ring-sky-500',
+    label: 'Sky',
+  },
+  amber: {
+    badge: 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30',
+    dot: 'bg-amber-500',
+    ring: 'ring-amber-500',
+    label: 'Amber',
+  },
+  violet: {
+    badge: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30',
+    dot: 'bg-violet-500',
+    ring: 'ring-violet-500',
+    label: 'Violet',
+  },
+  rose: {
+    badge: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+    dot: 'bg-rose-500',
+    ring: 'ring-rose-500',
+    label: 'Rose',
+  },
+  stone: {
+    badge: 'bg-stone-500/15 text-stone-700 dark:text-stone-300 border-stone-500/30',
+    dot: 'bg-stone-500',
+    ring: 'ring-stone-500',
+    label: 'Stone',
+  },
+};
+
+const PERMISSION_CATEGORIES = [
+  'Site & Economy',
+  'Players & Moderation',
+  'Games & Rooms',
+  'Support & Logs',
+] as const;
 
 const XP_OPTIONS = [1, 1.5, 2, 3];
 const UPDATE_DURATION_OPTIONS = [30, 60, 120];
@@ -307,10 +369,30 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogRecord[]>([]);
   const [auditSearch, setAuditSearch] = useState('');
 
-  // Moderators Access
+  // Roles, Moderators Access & Custom Permissions
+  const [adminRoles, setAdminRoles] = useState<AdminRoleRecord[]>([]);
+  const [roleEditorOpen, setRoleEditorOpen] = useState(false);
+  const [editingRoleId, setEditingRoleId] = useState<string | null>(null);
+  const [roleNameInput, setRoleNameInput] = useState('');
+  const [roleDescInput, setRoleDescInput] = useState('');
+  const [roleColorInput, setRoleColorInput] = useState<AdminRoleColor>('emerald');
+  const [rolePermsDraft, setRolePermsDraft] = useState<AdminPermissionsMap>({
+    ...DEFAULT_MODERATOR_PERMISSIONS,
+  });
+  const [roleBusy, setRoleBusy] = useState(false);
+
   const [adminMembers, setAdminMembers] = useState<AdminMemberRecord[]>([]);
   const [newModUid, setNewModUid] = useState('');
   const [newModEmail, setNewModEmail] = useState('');
+  const [newModRoleId, setNewModRoleId] = useState<string>('custom');
+  const [newModPermsDraft, setNewModPermsDraft] = useState<AdminPermissionsMap>({
+    ...DEFAULT_MODERATOR_PERMISSIONS,
+  });
+  const [editingMemberUid, setEditingMemberUid] = useState<string | null>(null);
+  const [editMemberRoleId, setEditMemberRoleId] = useState<string>('custom');
+  const [editMemberPermsDraft, setEditMemberPermsDraft] = useState<AdminPermissionsMap>({
+    ...DEFAULT_MODERATOR_PERMISSIONS,
+  });
   const [modBusy, setModBusy] = useState(false);
   const [copiedUid, setCopiedUid] = useState<string | null>(null);
 
@@ -335,20 +417,67 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [pmStartInitialMsg, setPmStartInitialMsg] = useState('');
   const [pmBusy, setPmBusy] = useState(false);
 
+  const perms: AdminPermissionsMap = useMemo(
+    () =>
+      adminStatus.isOwner
+        ? OWNER_FULL_PERMISSIONS
+        : adminStatus.permissions ?? EMPTY_ADMIN_PERMISSIONS,
+    [adminStatus.isOwner, adminStatus.permissions]
+  );
+
+  const canViewAnyControls =
+    perms.manageSiteControls || perms.manageXpResets || perms.sendAlerts;
+
+  const tabAllowedMap: Record<AdminTab, boolean> = useMemo(
+    () => ({
+      controls: canViewAnyControls,
+      presence: perms.viewOnlineUsers,
+      rooms: perms.manageLiveRooms,
+      inbox: perms.manageInbox,
+      pms: perms.managePms,
+      audit: perms.viewAuditLog,
+      access: true,
+      singleplayer: perms.spectateSolo,
+    }),
+    [canViewAnyControls, perms]
+  );
+
+  // Auto-switch away from restricted tabs when opening the modal as a delegated admin
   useEffect(() => {
     if (!open || !adminStatus.isAdmin) return;
+    if (tabAllowedMap[activeTab]) return;
+    const order: AdminTab[] = [
+      'controls',
+      'presence',
+      'rooms',
+      'inbox',
+      'pms',
+      'singleplayer',
+      'audit',
+      'access',
+    ];
+    const firstAllowed = order.find((t) => tabAllowedMap[t]) ?? 'access';
+    setActiveTab(firstAllowed);
+  }, [activeTab, adminStatus.isAdmin, open, tabAllowedMap]);
+
+  useEffect(() => {
+    if (!open || !adminStatus.isAdmin || !perms.spectateSolo) {
+      setSingleplayerMatches([]);
+      setLiveArcadeSessions([]);
+      return;
+    }
     const unsubChessSolo = subscribeToAdminSingleplayerGames(setSingleplayerMatches, () => {});
     const unsubArcadeLive = subscribeToAdminLiveArcadeSessions(setLiveArcadeSessions, () => {});
     return () => {
       unsubChessSolo();
       unsubArcadeLive();
     };
-  }, [adminStatus.isAdmin, open]);
+  }, [adminStatus.isAdmin, open, perms.spectateSolo]);
 
   // Real-time document subscription while spectating an open Chess match
   const inspectingMatchId = inspectingMatch?.id ?? null;
   useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !inspectingMatchId) return;
+    if (!open || !adminStatus.isAdmin || !perms.spectateSolo || !inspectingMatchId) return;
     return subscribeToSingleplayerGameMatch(
       inspectingMatchId,
       (updated) => {
@@ -356,12 +485,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       },
       () => {}
     );
-  }, [adminStatus.isAdmin, inspectingMatchId, open]);
+  }, [adminStatus.isAdmin, inspectingMatchId, open, perms.spectateSolo]);
 
   // Real-time document subscription while spectating an open Arcade singleplayer/bot session
   const spectatingArcadeId = spectatingArcadeSession?.id ?? null;
   useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !spectatingArcadeId) return;
+    if (!open || !adminStatus.isAdmin || !perms.spectateSolo || !spectatingArcadeId) return;
     return subscribeToLiveArcadeSession(
       spectatingArcadeId,
       (updated) => {
@@ -369,7 +498,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       },
       () => {}
     );
-  }, [adminStatus.isAdmin, open, spectatingArcadeId]);
+  }, [adminStatus.isAdmin, open, perms.spectateSolo, spectatingArcadeId]);
 
   const liveChessMatches = useMemo(
     () => singleplayerMatches.filter((m) => m.status === 'live'),
@@ -518,6 +647,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleDeleteSingleplayerMatch = async (matchId: string) => {
+    if (!perms.spectateSolo) return;
     setMatchBusyId(matchId);
     setFeedback(null);
     try {
@@ -535,6 +665,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleDeleteLiveArcadeSession = async (sessionId: string) => {
+    if (!perms.spectateSolo) return;
     setMatchBusyId(sessionId);
     setFeedback(null);
     try {
@@ -563,34 +694,70 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     return () => window.clearInterval(id);
   }, [adminStatus.isAdmin, open]);
 
-  // Owner subscriptions: Online Users, Bans, Rooms, Inbox, Alerts, PMs
+  // Permission-gated subscriptions: only subscribe to collections allowed by the admin's role
   useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner) return;
-    const unsubPresence = subscribeToOnlinePresence(setPresenceList, () => {});
-    const unsubBans = subscribeToBannedUsersAdmin(setBansList, () => {});
-    const unsubAlerts = subscribeToPlayerAlertsAdmin(setAlertsList, () => {});
-    const unsubChess = subscribeToAdminChessRooms(setChessRooms, () => {});
-    const unsubPool = subscribeToAdminPoolRooms(setPoolRooms, () => {});
-    const unsubDrift = subscribeToAdminDriftRooms(setDriftRooms, () => {});
-    const unsubSketch = subscribeToAdminSketchRooms(setSketchRooms, () => {});
-    const unsubReports = subscribeToFeedbackReportsAdmin(setReportsList, () => {});
-    const unsubPms = subscribeToAdminPms(setPmThreads, () => {});
+    if (!open || !adminStatus.isAdmin) return;
+    const unsubs: (() => void)[] = [];
+
+    if (perms.viewOnlineUsers) {
+      unsubs.push(subscribeToOnlinePresence(setPresenceList, () => {}));
+    } else {
+      setPresenceList([]);
+    }
+
+    if (perms.viewOnlineUsers || perms.moderateUsers) {
+      unsubs.push(subscribeToBannedUsersAdmin(setBansList, () => {}));
+    } else {
+      setBansList([]);
+    }
+
+    if (perms.viewOnlineUsers || perms.sendAlerts) {
+      unsubs.push(subscribeToPlayerAlertsAdmin(setAlertsList, () => {}));
+    } else {
+      setAlertsList([]);
+    }
+
+    if (perms.manageLiveRooms) {
+      unsubs.push(subscribeToAdminChessRooms(setChessRooms, () => {}));
+      unsubs.push(subscribeToAdminPoolRooms(setPoolRooms, () => {}));
+      unsubs.push(subscribeToAdminDriftRooms(setDriftRooms, () => {}));
+      unsubs.push(subscribeToAdminSketchRooms(setSketchRooms, () => {}));
+    } else {
+      setChessRooms([]);
+      setPoolRooms([]);
+      setDriftRooms([]);
+      setSketchRooms([]);
+    }
+
+    if (perms.manageInbox) {
+      unsubs.push(subscribeToFeedbackReportsAdmin(setReportsList, () => {}));
+    } else {
+      setReportsList([]);
+    }
+
+    if (perms.managePms) {
+      unsubs.push(subscribeToAdminPms(setPmThreads, () => {}));
+    } else {
+      setPmThreads([]);
+    }
+
     return () => {
-      unsubPresence();
-      unsubBans();
-      unsubAlerts();
-      unsubChess();
-      unsubPool();
-      unsubDrift();
-      unsubSketch();
-      unsubReports();
-      unsubPms();
+      for (const unsub of unsubs) unsub();
     };
-  }, [adminStatus.isAdmin, adminStatus.isOwner, open]);
+  }, [
+    adminStatus.isAdmin,
+    open,
+    perms.manageInbox,
+    perms.manageLiveRooms,
+    perms.managePms,
+    perms.moderateUsers,
+    perms.sendAlerts,
+    perms.viewOnlineUsers,
+  ]);
 
   // Real-time SketchRush room, players, chat & secret word subscriptions when inspecting a SketchRush room
   const inspectedSketchId =
-    open && adminStatus.isAdmin && adminStatus.isOwner && inspectedRoom?.gameType === 'sketch'
+    open && adminStatus.isAdmin && perms.manageLiveRooms && inspectedRoom?.gameType === 'sketch'
       ? inspectedRoom.id
       : null;
 
@@ -645,17 +812,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   }, [inspectedSketchId, inspectedSketchPhase, inspectedSketchTurnSeq]);
 
   useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'pms') return;
+    if (!open || !adminStatus.isAdmin || !perms.managePms || activeTab !== 'pms') return;
     if (!selectedPmChatId && pmThreads.length > 0) {
       setSelectedPmChatId(pmThreads[0].id);
     }
-  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open, pmThreads, selectedPmChatId]);
+  }, [activeTab, adminStatus.isAdmin, open, perms.managePms, pmThreads, selectedPmChatId]);
 
   useEffect(() => {
     if (
       !open ||
       !adminStatus.isAdmin ||
-      !adminStatus.isOwner ||
+      !perms.managePms ||
       activeTab !== 'pms' ||
       !selectedPmChatId
     ) {
@@ -663,7 +830,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       return;
     }
     return subscribeToAdminPmMessages(selectedPmChatId, setPmMessages, () => {});
-  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open, selectedPmChatId]);
+  }, [activeTab, adminStatus.isAdmin, open, perms.managePms, selectedPmChatId]);
 
   const selectedPmThread = useMemo(
     () => pmThreads.find((t) => t.id === selectedPmChatId) ?? null,
@@ -674,7 +841,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     if (
       !open ||
       !adminStatus.isAdmin ||
-      !adminStatus.isOwner ||
+      !perms.managePms ||
       activeTab !== 'pms' ||
       !selectedPmThread ||
       selectedPmThread.unreadForAdmin <= 0
@@ -682,16 +849,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       return;
     }
     void markAdminPmRead({ chatId: selectedPmThread.id, role: 'admin' });
-  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open, selectedPmThread, pmMessages.length]);
+  }, [activeTab, adminStatus.isAdmin, open, perms.managePms, selectedPmThread, pmMessages.length]);
 
   useEffect(() => {
-    if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'audit') return;
+    if (!open || !adminStatus.isAdmin || !perms.viewAuditLog || activeTab !== 'audit') return;
     return subscribeToAdminAuditLogs(setAuditLogs, () => {});
-  }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open]);
+  }, [activeTab, adminStatus.isAdmin, open, perms.viewAuditLog]);
 
   useEffect(() => {
     if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'access') return;
-    return subscribeToAdminMembers(setAdminMembers, () => {});
+    const unsubMembers = subscribeToAdminMembers(setAdminMembers, () => {});
+    const unsubRoles = subscribeToAdminRoles(setAdminRoles, () => {});
+    return () => {
+      unsubMembers();
+      unsubRoles();
+    };
   }, [activeTab, adminStatus.isAdmin, adminStatus.isOwner, open]);
 
   const allRooms = useMemo(() => {
@@ -838,7 +1010,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleSave = async () => {
-    if (!user || !adminStatus.isAdmin) return;
+    if (!user || !adminStatus.isAdmin || !perms.manageSiteControls) return;
     setSaveBusy(true);
     setFeedback(null);
     try {
@@ -861,7 +1033,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleToggleMultiplayerFreezeImmediate = async () => {
-    if (!user || !adminStatus.isAdmin) return;
+    if (!user || !adminStatus.isAdmin || !perms.manageSiteControls) return;
     setSaveBusy(true);
     setFeedback(null);
     const nextFrozen = !draft.multiplayerFrozen;
@@ -896,7 +1068,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleActivateUpdateMode = async () => {
-    if (!user || !adminStatus.isAdmin) return;
+    if (!user || !adminStatus.isAdmin || !perms.manageSiteControls) return;
     setUpdateBusy(true);
     setFeedback(null);
     try {
@@ -921,7 +1093,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleCancelUpdateMode = async () => {
-    if (!user || !adminStatus.isAdmin) return;
+    if (!user || !adminStatus.isAdmin || !perms.manageSiteControls) return;
     setUpdateBusy(true);
     setFeedback(null);
     try {
@@ -938,7 +1110,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleApplyQuickPreset = async (preset: 'xp2' | 'invite-only' | 'reset') => {
-    if (!user || !adminStatus.isAdmin) return;
+    if (!user || !adminStatus.isAdmin || !perms.manageSiteControls) return;
     setSaveBusy(true);
     setFeedback(null);
     try {
@@ -1001,7 +1173,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleResetAllPlayersXp = async () => {
-    if (!user || !adminStatus.isAdmin) return;
+    if (!user || !adminStatus.isAdmin || !perms.manageXpResets) return;
     if (!confirmGlobalReset) {
       setConfirmGlobalReset(true);
       return;
@@ -1030,7 +1202,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleResetPlayerXp = async (targetUid: string) => {
-    if (!user || !adminStatus.isAdmin) return;
+    if (!user || !adminStatus.isAdmin || !perms.manageXpResets) return;
     const cleanUid = targetUid.trim();
     if (!cleanUid) {
       setFeedback({ tone: 'err', text: 'Please enter a valid player UID.' });
@@ -1075,6 +1247,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleRemovePresence = async (uid: string) => {
+    if (!perms.moderateUsers) return;
     setPresenceBusyId(uid);
     setFeedback(null);
     try {
@@ -1091,7 +1264,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleResetNickname = async (uid: string) => {
-    if (!user) return;
+    if (!user || !perms.moderateUsers) return;
     setPresenceBusyId(uid);
     setFeedback(null);
     try {
@@ -1108,6 +1281,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handlePruneStalePresence = async () => {
+    if (!perms.moderateUsers) return;
     setPresenceBusyId('prune');
     setFeedback(null);
     try {
@@ -1135,7 +1309,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const handleBanSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !banTargetUid) return;
+    if (!user || !banTargetUid || !perms.moderateUsers) return;
     setPresenceBusyId(banTargetUid);
     setFeedback(null);
     try {
@@ -1162,7 +1336,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleUnban = async (uid: string) => {
-    if (!user) return;
+    if (!user || !perms.moderateUsers) return;
     setPresenceBusyId(uid);
     setFeedback(null);
     try {
@@ -1180,7 +1354,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const handleSendAlert = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || !perms.sendAlerts) return;
     setAlertBusy(true);
     setFeedback(null);
     try {
@@ -1212,7 +1386,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleDeleteAlert = async (id: string) => {
-    if (!user) return;
+    if (!user || !perms.sendAlerts) return;
     try {
       await adminDeletePlayerAlert(user, id);
     } catch (err) {
@@ -1224,6 +1398,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleInspectRoom = async (room: AdminRoomSummary) => {
+    if (!perms.manageLiveRooms) return;
     const key = `${room.gameType}-${room.id}`;
     if (inspectedRoom && `${inspectedRoom.gameType}-${inspectedRoom.id}` === key) {
       setInspectedRoom(null);
@@ -1250,6 +1425,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleAbortRoom = async (room: AdminRoomSummary) => {
+    if (!perms.manageLiveRooms) return;
     const key = `${room.gameType}-${room.id}`;
     setRoomBusyId(key);
     setFeedback(null);
@@ -1271,6 +1447,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleDeleteRoom = async (room: AdminRoomSummary) => {
+    if (!perms.manageLiveRooms) return;
     const key = `${room.gameType}-${room.id}`;
     setRoomBusyId(key);
     setFeedback(null);
@@ -1291,6 +1468,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleCleanupFinished = async () => {
+    if (!perms.manageLiveRooms) return;
     setRoomBusyId('cleanup');
     setFeedback(null);
     try {
@@ -1310,7 +1488,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleTriageReport = async (reportId: string, status: FeedbackReportStatus) => {
-    if (!user) return;
+    if (!user || !perms.manageInbox) return;
     setReportBusyId(reportId);
     setFeedback(null);
     try {
@@ -1326,7 +1504,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleDeleteReport = async (reportId: string) => {
-    if (!user) return;
+    if (!user || !perms.manageInbox) return;
     setReportBusyId(reportId);
     setFeedback(null);
     try {
@@ -1341,20 +1519,181 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const handleStartNewRole = () => {
+    setEditingRoleId(null);
+    setRoleNameInput('');
+    setRoleDescInput('');
+    setRoleColorInput('emerald');
+    setRolePermsDraft({ ...DEFAULT_MODERATOR_PERMISSIONS });
+    setRoleEditorOpen(true);
+  };
+
+  const handleEditRole = (role: AdminRoleRecord) => {
+    setEditingRoleId(role.id);
+    setRoleNameInput(role.name);
+    setRoleDescInput(role.description);
+    setRoleColorInput(role.color);
+    setRolePermsDraft({ ...role.permissions });
+    setRoleEditorOpen(true);
+  };
+
+  const handleLoadRolePreset = (presetId: string) => {
+    const preset = ADMIN_ROLE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setEditingRoleId(null);
+    setRoleNameInput(preset.name);
+    setRoleDescInput(preset.description);
+    setRoleColorInput(preset.color);
+    setRolePermsDraft({ ...preset.permissions });
+    setRoleEditorOpen(true);
+  };
+
+  const handleSaveRoleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !adminStatus.isOwner) return;
+    setRoleBusy(true);
+    setFeedback(null);
+    try {
+      const wasEdit = Boolean(editingRoleId);
+      await saveAdminRole(
+        user,
+        {
+          id: editingRoleId ?? undefined,
+          name: roleNameInput,
+          description: roleDescInput,
+          color: roleColorInput,
+          permissions: rolePermsDraft,
+        },
+        adminMembers
+      );
+      setRoleEditorOpen(false);
+      setEditingRoleId(null);
+      setFeedback({
+        tone: 'ok',
+        text: wasEdit
+          ? `Updated role "${roleNameInput.trim()}" and synced assigned admins.`
+          : `Created custom role "${roleNameInput.trim()}".`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Unable to save admin role.',
+      });
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleDeleteRole = async (role: AdminRoleRecord) => {
+    if (!user || !adminStatus.isOwner) return;
+    setRoleBusy(true);
+    setFeedback(null);
+    try {
+      await deleteAdminRole(role.id, user, role.name);
+      if (editingRoleId === role.id) {
+        setRoleEditorOpen(false);
+        setEditingRoleId(null);
+      }
+      if (newModRoleId === role.id) {
+        setNewModRoleId('custom');
+      }
+      setFeedback({
+        tone: 'ok',
+        text: `Deleted role "${role.name}". Existing members keep their current permissions as Custom.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Unable to delete admin role.',
+      });
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleSelectNewModRole = (roleId: string) => {
+    setNewModRoleId(roleId);
+    if (roleId === 'custom') return;
+    const found = adminRoles.find((r) => r.id === roleId);
+    if (found) {
+      setNewModPermsDraft({ ...found.permissions });
+    }
+  };
+
   const handleAddMod = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !adminStatus.isOwner) return;
     setModBusy(true);
     setFeedback(null);
     try {
-      await addAdminModerator(user, newModUid, newModEmail);
+      const selectedRole = adminRoles.find((r) => r.id === newModRoleId);
+      await saveAdminMember(user, {
+        uid: newModUid,
+        email: newModEmail,
+        roleId: selectedRole ? selectedRole.id : 'custom',
+        roleName: selectedRole ? selectedRole.name : 'Custom Role',
+        permissions: newModPermsDraft,
+        isUpdate: false,
+      });
       setNewModUid('');
       setNewModEmail('');
-      setFeedback({ tone: 'ok', text: 'Moderator access granted.' });
+      setFeedback({
+        tone: 'ok',
+        text: `Admin access granted (${selectedRole ? selectedRole.name : 'Custom Role'}).`,
+      });
     } catch (err) {
       setFeedback({
         tone: 'err',
-        text: err instanceof Error ? err.message : 'Unable to add moderator.',
+        text: err instanceof Error ? err.message : 'Unable to add admin member.',
+      });
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleStartEditMember = (member: AdminMemberRecord) => {
+    if (editingMemberUid === member.uid) {
+      setEditingMemberUid(null);
+      return;
+    }
+    setEditingMemberUid(member.uid);
+    const matchingRole = adminRoles.find((r) => r.id === member.roleId);
+    setEditMemberRoleId(matchingRole ? matchingRole.id : 'custom');
+    setEditMemberPermsDraft({ ...member.permissions });
+  };
+
+  const handleSelectEditMemberRole = (roleId: string) => {
+    setEditMemberRoleId(roleId);
+    if (roleId === 'custom') return;
+    const found = adminRoles.find((r) => r.id === roleId);
+    if (found) {
+      setEditMemberPermsDraft({ ...found.permissions });
+    }
+  };
+
+  const handleSaveMemberEdit = async (member: AdminMemberRecord) => {
+    if (!user || !adminStatus.isOwner) return;
+    setModBusy(true);
+    setFeedback(null);
+    try {
+      const matchedRole = adminRoles.find((r) => r.id === editMemberRoleId);
+      await saveAdminMember(user, {
+        uid: member.uid,
+        email: member.email,
+        roleId: matchedRole ? matchedRole.id : 'custom',
+        roleName: matchedRole ? matchedRole.name : 'Custom Role',
+        permissions: editMemberPermsDraft,
+        isUpdate: true,
+      });
+      setEditingMemberUid(null);
+      setFeedback({
+        tone: 'ok',
+        text: `Updated permissions for ${member.email}.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Unable to update member permissions.',
       });
     } finally {
       setModBusy(false);
@@ -1362,15 +1701,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleRemoveMod = async (uid: string) => {
+    if (!adminStatus.isOwner) return;
     setModBusy(true);
     setFeedback(null);
     try {
       await removeAdminModerator(uid, user ?? undefined);
-      setFeedback({ tone: 'ok', text: 'Moderator access revoked.' });
+      if (editingMemberUid === uid) setEditingMemberUid(null);
+      setFeedback({ tone: 'ok', text: 'Admin access revoked.' });
     } catch (err) {
       setFeedback({
         tone: 'err',
-        text: err instanceof Error ? err.message : 'Unable to remove moderator.',
+        text: err instanceof Error ? err.message : 'Unable to remove admin member.',
       });
     } finally {
       setModBusy(false);
@@ -1392,7 +1733,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     targetName?: string,
     initialMessage?: string
   ) => {
-    if (!user) return;
+    if (!user || !perms.managePms) return;
     setPmBusy(true);
     setFeedback(null);
     try {
@@ -1416,7 +1757,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const handleStartManualPm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !pmStartUid.trim()) return;
+    if (!user || !perms.managePms || !pmStartUid.trim()) return;
     await handleOpenPmForUser(
       pmStartUid.trim(),
       pmStartName.trim() || undefined,
@@ -1429,7 +1770,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const handleSendAdminPmReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !selectedPmThread || !pmReplyDraft.trim()) return;
+    if (!user || !perms.managePms || !selectedPmThread || !pmReplyDraft.trim()) return;
     setPmBusy(true);
     setFeedback(null);
     try {
@@ -1453,7 +1794,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleTogglePmStatus = async (chatId: string, nextStatus: 'open' | 'closed') => {
-    if (!user) return;
+    if (!user || !perms.managePms) return;
     setPmBusy(true);
     setFeedback(null);
     try {
@@ -1469,7 +1810,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleDeletePmThread = async (chatId: string) => {
-    if (!user) return;
+    if (!user || !perms.managePms) return;
     setPmBusy(true);
     setFeedback(null);
     try {
@@ -1608,36 +1949,50 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <nav aria-label="Admin sections" className="flex items-center gap-5 shrink-0">
                 {(
                   [
-                    { id: 'controls', label: 'Controls' },
+                    { id: 'controls', label: 'Controls', allowed: tabAllowedMap.controls },
                     {
                       id: 'presence',
-                      label: adminStatus.isOwner ? `Online Users (${onlineNowRecords.length})` : 'Online Users',
+                      label: perms.viewOnlineUsers
+                        ? `Online Users (${onlineNowRecords.length})`
+                        : 'Online Users',
+                      allowed: tabAllowedMap.presence,
                     },
                     {
                       id: 'rooms',
-                      label: adminStatus.isOwner ? `Live Rooms (${activeRoomsCount})` : 'Live Rooms',
+                      label: perms.manageLiveRooms
+                        ? `Live Rooms (${activeRoomsCount})`
+                        : 'Live Rooms',
+                      allowed: tabAllowedMap.rooms,
                     },
                     {
                       id: 'inbox',
-                      label: adminStatus.isOwner ? `Inbox (${openReportsCount})` : 'Inbox',
+                      label: perms.manageInbox ? `Inbox (${openReportsCount})` : 'Inbox',
+                      allowed: tabAllowedMap.inbox,
                     },
                     {
                       id: 'pms',
                       label:
-                        adminStatus.isOwner && unreadAdminPmsCount > 0
+                        perms.managePms && unreadAdminPmsCount > 0
                           ? `PMs (${unreadAdminPmsCount})`
                           : 'PMs',
+                      allowed: tabAllowedMap.pms,
                     },
-                    { id: 'audit', label: 'Audit Log' },
-                    { id: 'access', label: 'Access & Sites' },
+                    { id: 'audit', label: 'Audit Log', allowed: tabAllowedMap.audit },
+                    {
+                      id: 'access',
+                      label: adminStatus.isOwner ? 'Roles & Access' : 'My Access',
+                      allowed: tabAllowedMap.access,
+                    },
                     {
                       id: 'singleplayer',
-                      label:
-                        activeSingleplayerCount > 0
+                      label: !perms.spectateSolo
+                        ? 'Live & Solo'
+                        : activeSingleplayerCount > 0
                           ? `Live & Solo (${activeSingleplayerCount})`
                           : `Singleplayer (${singleplayerMatches.length})`,
+                      allowed: tabAllowedMap.singleplayer,
                     },
-                  ] as { id: AdminTab; label: string }[]
+                  ] as { id: AdminTab; label: string; allowed: boolean }[]
                 ).map((tab) => {
                   const active = activeTab === tab.id;
                   return (
@@ -1648,20 +2003,23 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         setActiveTab(tab.id);
                         setFeedback(null);
                       }}
-                      className={`py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap tabular-nums ${
+                      className={`inline-flex items-center gap-1 py-3 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap tabular-nums ${
                         active
                           ? 'border-emerald-700 dark:border-emerald-400 text-stone-900 dark:text-stone-100'
-                          : 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                          : tab.allowed
+                            ? 'border-transparent text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                            : 'border-transparent text-stone-400 dark:text-stone-600 hover:text-stone-500'
                       }`}
                     >
-                      {tab.label}
+                      {!tab.allowed && <Lock className="w-3 h-3 opacity-70" aria-hidden="true" />}
+                      <span>{tab.label}</span>
                     </button>
                   );
                 })}
               </nav>
 
               <span className="hidden lg:inline font-mono text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold truncate">
-                {adminStatus.role === 'owner' ? 'Owner' : 'Moderator'} · {user?.email}
+                {adminStatus.roleName || (adminStatus.isOwner ? 'Owner' : 'Moderator')} · {user?.email}
               </span>
             </div>
 
@@ -1672,7 +2030,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   Online Now
                 </div>
                 <div className="font-mono text-sm font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-                  {adminStatus.isOwner ? onlineNowRecords.length : '—'}
+                  {perms.viewOnlineUsers ? onlineNowRecords.length : 'Restricted'}
                 </div>
               </div>
               <div className="px-5 py-2.5">
@@ -1680,7 +2038,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   Active Rooms
                 </div>
                 <div className="font-mono text-sm font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-                  {adminStatus.isOwner ? activeRoomsCount : '—'}
+                  {perms.manageLiveRooms ? activeRoomsCount : 'Restricted'}
                 </div>
               </div>
               <div className="px-5 py-2.5">
@@ -1733,6 +2091,24 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* Tab 1: Cross-Site Controls */}
             {activeTab === 'controls' && (
               <div className="p-6 space-y-6 max-h-[68vh] overflow-y-auto">
+                {!canViewAnyControls ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      Site Controls, Broadcast Alerts, and Global XP Resets are restricted by your current role (<span className="font-semibold">{adminStatus.roleName || 'Moderator'}</span>).
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {!perms.manageSiteControls && (
+                      <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-2.5 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200">
+                        <Lock className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          Global site settings are read-only for your role (<span className="font-semibold">{adminStatus.roleName}</span>).
+                        </span>
+                      </div>
+                    )}
+                    <fieldset disabled={!perms.manageSiteControls} className="space-y-6 disabled:opacity-55">
                 {/* 1-Click Site Update & Auto-Refresh Rollout */}
                 <section className="rounded-xl border border-amber-300/80 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/25 p-4 space-y-3.5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -2353,6 +2729,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </section>
 
                 {/* Send Instant Broadcast Popup Alert */}
+                </fieldset>
+                {perms.sendAlerts ? (
                 <section className="space-y-3 pb-5 border-b border-stone-200/70 dark:border-stone-800/70">
                   <div className="flex items-center gap-2">
                     <Bell className="w-4 h-4 text-sky-600 dark:text-sky-400" aria-hidden="true" />
@@ -2454,7 +2832,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </div>
                   )}
                 </section>
+                ) : (
+                  <section className="rounded-xl border border-stone-200/70 dark:border-stone-800/70 bg-stone-50/50 dark:bg-stone-900/30 px-4 py-3 flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
+                    <Lock className="w-3.5 h-3.5 shrink-0" />
+                    <span>Sending broadcast &amp; direct player alerts is restricted by your role.</span>
+                  </section>
+                )}
 
+                <fieldset disabled={!perms.manageSiteControls} className="space-y-5 disabled:opacity-55">
                 {/* Maintenance Mode */}
                 <section className="space-y-3 pb-5 border-b border-stone-200/70 dark:border-stone-800/70">
                   <div className="flex items-center justify-between gap-3">
@@ -2536,6 +2921,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </section>
 
                 {/* Arcade XP & Unlock Reset Controls */}
+                </fieldset>
                 <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 p-4 space-y-3.5">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5">
@@ -2576,41 +2962,51 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <span>Reset My Local Browser XP</span>
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={xpResetBusy}
-                      onClick={() => void handleResetAllPlayersXp()}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                        confirmGlobalReset
-                          ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
-                          : 'border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40'
-                      }`}
-                    >
-                      {xpResetBusy ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                      )}
-                      <span>
-                        {confirmGlobalReset
-                          ? 'Confirm: Wipe All Players XP Globally?'
-                          : 'Trigger Global XP Reset (All Players)'}
-                      </span>
-                    </button>
+                    {perms.manageXpResets ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={xpResetBusy}
+                          onClick={() => void handleResetAllPlayersXp()}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                            confirmGlobalReset
+                              ? 'bg-rose-600 hover:bg-rose-700 text-white animate-pulse'
+                              : 'border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40'
+                          }`}
+                        >
+                          {xpResetBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {confirmGlobalReset
+                              ? 'Confirm: Wipe All Players XP Globally?'
+                              : 'Trigger Global XP Reset (All Players)'}
+                          </span>
+                        </button>
 
-                    {confirmGlobalReset && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmGlobalReset(false)}
-                        className="text-stone-500 dark:text-stone-400 hover:underline text-xs"
-                      >
-                        Cancel
-                      </button>
+                        {confirmGlobalReset && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmGlobalReset(false)}
+                            className="text-stone-500 dark:text-stone-400 hover:underline text-xs"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-stone-500 dark:text-stone-400">
+                        <Lock className="w-3 h-3" />
+                        <span>Global player XP resets restricted by role</span>
+                      </span>
                     )}
                   </div>
                 </section>
 
                 {/* Save Footer */}
+                {perms.manageSiteControls && (
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-stone-200/80 dark:border-stone-800/80">
                   <button
                     type="button"
@@ -2632,15 +3028,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     <span>{isDirty ? 'Publish Live Across All Sites' : 'Published & Up to Date'}</span>
                   </button>
                 </div>
+                )}
+                  </>
+                )}
               </div>
             )}
 
             {/* Tab 2: Live Online Users Tracker & Moderation */}
             {activeTab === 'presence' && (
               <div className="p-6 space-y-5 max-h-[68vh] overflow-y-auto">
-                {!adminStatus.isOwner ? (
-                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
-                    Live user moderation is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                {!perms.viewOnlineUsers ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      Viewing online users &amp; live player tracking is restricted for your role (<span className="font-semibold">{adminStatus.roleName || 'Moderator'}</span>).
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -2666,19 +3068,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={presenceBusyId === 'prune'}
-                        onClick={() => void handlePruneStalePresence()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50 transition-colors whitespace-nowrap"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Prune Stale</span>
-                      </button>
+                      {perms.moderateUsers && (
+                        <button
+                          type="button"
+                          disabled={presenceBusyId === 'prune'}
+                          onClick={() => void handlePruneStalePresence()}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Prune Stale</span>
+                        </button>
+                      )}
                     </div>
 
                     {/* Inline Ban Composer when Ban button clicked */}
-                    {banTargetUid && (
+                    {banTargetUid && perms.moderateUsers && (
                       <form
                         onSubmit={(e) => void handleBanSubmit(e)}
                         className="rounded-xl border border-rose-300/80 dark:border-rose-800/80 bg-rose-50/70 dark:bg-rose-950/30 p-4 space-y-3 text-xs"
@@ -2727,32 +3131,34 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     )}
 
                     {/* Direct Player XP Reset Bar */}
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 text-xs">
-                      <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 shrink-0 font-medium text-[11px]">
-                        <RotateCcw className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>Reset Player by UID:</span>
+                    {perms.manageXpResets && (
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 text-xs">
+                        <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 shrink-0 font-medium text-[11px]">
+                          <RotateCcw className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          <span>Reset Player by UID:</span>
+                        </div>
+                        <input
+                          type="text"
+                          value={directResetUid}
+                          onChange={(e) => setDirectResetUid(e.target.value)}
+                          placeholder="Paste UID to reset XP..."
+                          className="flex-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                        />
+                        <button
+                          type="button"
+                          disabled={xpResetBusy || !directResetUid.trim()}
+                          onClick={() => void handleResetPlayerXp(directResetUid)}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-stone-800 dark:bg-stone-700 hover:bg-stone-900 dark:hover:bg-stone-600 px-3.5 py-1.5 font-semibold text-white text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
+                        >
+                          {xpResetBusy ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <RotateCcw className="w-3.5 h-3.5" />
+                          )}
+                          <span>Reset Player XP</span>
+                        </button>
                       </div>
-                      <input
-                        type="text"
-                        value={directResetUid}
-                        onChange={(e) => setDirectResetUid(e.target.value)}
-                        placeholder="Paste UID to reset XP..."
-                        className="flex-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                      />
-                      <button
-                        type="button"
-                        disabled={xpResetBusy || !directResetUid.trim()}
-                        onClick={() => void handleResetPlayerXp(directResetUid)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-stone-800 dark:bg-stone-700 hover:bg-stone-900 dark:hover:bg-stone-600 px-3.5 py-1.5 font-semibold text-white text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
-                      >
-                        {xpResetBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <RotateCcw className="w-3.5 h-3.5" />
-                        )}
-                        <span>Reset Player XP</span>
-                      </button>
-                    </div>
+                    )}
 
                     {/* Search + Active Game Filter */}
                     <div className="flex flex-col sm:flex-row gap-2.5">
@@ -2874,6 +3280,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 {(() => {
                                   const liveTarget = liveTargetByUid.get(rec.uid);
                                   if (!liveTarget) return null;
+                                  const canSpectateTarget =
+                                    liveTarget.type === 'room' ? perms.manageLiveRooms : perms.spectateSolo;
+                                  if (!canSpectateTarget) return null;
                                   return (
                                     <button
                                       type="button"
@@ -2900,47 +3309,55 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     </button>
                                   );
                                 })()}
-                                <button
-                                  type="button"
-                                  disabled={pmBusy || busy}
-                                  onClick={() => void handleOpenPmForUser(rec.uid, rec.nickname)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
-                                >
-                                  <MessageSquare className="w-3 h-3" />
-                                  <span>PM</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setAlertTargetUid(rec.uid);
-                                    setAlertTargetGame('all');
-                                    setActiveTab('controls');
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
-                                >
-                                  <Bell className="w-3 h-3" />
-                                  <span>Alert</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy || rec.nickname === 'Player'}
-                                  onClick={() => void handleResetNickname(rec.uid)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40"
-                                >
-                                  <UserX className="w-3 h-3" />
-                                  <span>Reset Name</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy || xpResetBusy}
-                                  onClick={() => void handleResetPlayerXp(rec.uid)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40"
-                                  title="Reset XP for this user"
-                                >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Reset XP</span>
-                                </button>
-                                {!isSelf && (
+                                {perms.managePms && (
+                                  <button
+                                    type="button"
+                                    disabled={pmBusy || busy}
+                                    onClick={() => void handleOpenPmForUser(rec.uid, rec.nickname)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
+                                  >
+                                    <MessageSquare className="w-3 h-3" />
+                                    <span>PM</span>
+                                  </button>
+                                )}
+                                {perms.sendAlerts && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAlertTargetUid(rec.uid);
+                                      setAlertTargetGame('all');
+                                      setActiveTab('controls');
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                                  >
+                                    <Bell className="w-3 h-3" />
+                                    <span>Alert</span>
+                                  </button>
+                                )}
+                                {perms.moderateUsers && (
+                                  <button
+                                    type="button"
+                                    disabled={busy || rec.nickname === 'Player'}
+                                    onClick={() => void handleResetNickname(rec.uid)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40"
+                                  >
+                                    <UserX className="w-3 h-3" />
+                                    <span>Reset Name</span>
+                                  </button>
+                                )}
+                                {perms.manageXpResets && (
+                                  <button
+                                    type="button"
+                                    disabled={busy || xpResetBusy}
+                                    onClick={() => void handleResetPlayerXp(rec.uid)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40"
+                                    title="Reset XP for this user"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Reset XP</span>
+                                  </button>
+                                )}
+                                {perms.moderateUsers && !isSelf && (
                                   <button
                                     type="button"
                                     disabled={busy}
@@ -2954,14 +3371,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <span>Ban</span>
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void handleRemovePresence(rec.uid)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
+                                {perms.moderateUsers && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => void handleRemovePresence(rec.uid)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
                               </div>
                             </div>
                           );
@@ -3010,15 +3429,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     Reason: {ban.reason}
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  disabled={presenceBusyId === ban.uid}
-                                  onClick={() => void handleUnban(ban.uid)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                                >
-                                  <ShieldOff className="w-3 h-3" />
-                                  <span>Unban</span>
-                                </button>
+                                {perms.moderateUsers && (
+                                  <button
+                                    type="button"
+                                    disabled={presenceBusyId === ban.uid}
+                                    onClick={() => void handleUnban(ban.uid)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                                  >
+                                    <ShieldOff className="w-3 h-3" />
+                                    <span>Unban</span>
+                                  </button>
+                                )}
                               </div>
                             );
                           })}
@@ -3033,9 +3454,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* Tab 3: Live Room Moderator & Match Preview */}
             {activeTab === 'rooms' && (
               <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto">
-                {!adminStatus.isOwner ? (
-                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
-                    Full room directory inspection is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                {!perms.manageLiveRooms ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      Live room moderation &amp; inspection is restricted for your role (<span className="font-semibold">{adminStatus.roleName || 'Moderator'}</span>).
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -3435,9 +3859,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* Tab 4: Player Feedback & Bug/Abuse Inbox */}
             {activeTab === 'inbox' && (
               <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto">
-                {!adminStatus.isOwner ? (
-                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
-                    Inbox report triage is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                {!perms.manageInbox ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      Player report &amp; bug inbox triage is restricted for your role (<span className="font-semibold">{adminStatus.roleName || 'Moderator'}</span>).
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -3543,39 +3970,45 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <span>Dismiss</span>
                                   </button>
                                 )}
-                                <button
-                                  type="button"
-                                  disabled={pmBusy || busy}
-                                  onClick={() =>
-                                    void handleOpenPmForUser(rep.reporterUid, rep.reporterName)
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
-                                >
-                                  <MessageSquare className="w-3 h-3" />
-                                  <span>PM Reporter</span>
-                                </button>
+                                {perms.managePms && (
+                                  <button
+                                    type="button"
+                                    disabled={pmBusy || busy}
+                                    onClick={() =>
+                                      void handleOpenPmForUser(rep.reporterUid, rep.reporterName)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
+                                  >
+                                    <MessageSquare className="w-3 h-3" />
+                                    <span>PM Reporter</span>
+                                  </button>
+                                )}
                                 {rep.reportedUid && (
                                   <>
-                                    <button
-                                      type="button"
-                                      disabled={pmBusy || busy}
-                                      onClick={() => void handleOpenPmForUser(rep.reportedUid)}
-                                      className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
-                                    >
-                                      <MessageSquare className="w-3 h-3" />
-                                      <span>PM Reported</span>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setBanTargetUid(rep.reportedUid);
-                                        setActiveTab('presence');
-                                      }}
-                                      className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                                    >
-                                      <Ban className="w-3 h-3" />
-                                      <span>Inspect UID</span>
-                                    </button>
+                                    {perms.managePms && (
+                                      <button
+                                        type="button"
+                                        disabled={pmBusy || busy}
+                                        onClick={() => void handleOpenPmForUser(rep.reportedUid)}
+                                        className="inline-flex items-center gap-1 rounded-md border border-emerald-300 dark:border-emerald-800 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 disabled:opacity-40"
+                                      >
+                                        <MessageSquare className="w-3 h-3" />
+                                        <span>PM Reported</span>
+                                      </button>
+                                    )}
+                                    {perms.viewOnlineUsers && perms.moderateUsers && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setBanTargetUid(rep.reportedUid);
+                                          setActiveTab('presence');
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded-md border border-amber-300 dark:border-amber-800 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                                      >
+                                        <Ban className="w-3 h-3" />
+                                        <span>Inspect UID</span>
+                                      </button>
+                                    )}
                                   </>
                                 )}
                                 <button
@@ -3601,9 +4034,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* Tab 4b: Private Messages (1-on-1 Direct Chats) */}
             {activeTab === 'pms' && (
               <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto text-xs">
-                {!adminStatus.isOwner ? (
-                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
-                    Full PM thread directory is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                {!perms.managePms ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      Private admin-to-player support threads are restricted for your role (<span className="font-semibold">{adminStatus.roleName || 'Moderator'}</span>).
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -3821,9 +4257,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* Tab 5: Immutable Admin Audit Log */}
             {activeTab === 'audit' && (
               <div className="p-6 space-y-4 max-h-[68vh] overflow-y-auto">
-                {!adminStatus.isOwner ? (
-                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 text-xs text-stone-600 dark:text-stone-300">
-                    Full audit log viewing is restricted to the primary owner account (<span className="font-mono">{ADMIN_OWNER_EMAIL}</span>).
+                {!perms.viewAuditLog ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      Viewing the immutable admin audit log is restricted for your role (<span className="font-semibold">{adminStatus.roleName || 'Moderator'}</span>).
+                    </div>
                   </div>
                 ) : (
                   <>
@@ -3892,98 +4331,657 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </div>
             )}
 
-            {/* Tab 6: Cross-Site Sync & Moderators */}
+            {/* Tab 6: Admin Roles, Permissions & Cross-Site Sync */}
             {activeTab === 'access' && (
               <div className="p-6 space-y-6 max-h-[68vh] overflow-y-auto text-xs">
+                {/* Signed-in Role Summary for non-owner delegated admins */}
+                {!adminStatus.isOwner && (
+                  <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900/60 p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold text-stone-900 dark:text-stone-100">
+                        <ShieldCheck className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                        <span>Your Role: {adminStatus.roleName || 'Moderator'}</span>
+                      </div>
+                      <span className="font-mono text-[11px] text-stone-500 dark:text-stone-400">
+                        {Object.values(perms).filter(Boolean).length}/{ADMIN_PERMISSION_DEFINITIONS.length} permissions enabled
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      The site owner controls what your role can and cannot access. Disabled capabilities are enforced both here and in Firestore rules.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {ADMIN_PERMISSION_DEFINITIONS.map((def) => {
+                        const allowed = perms[def.key];
+                        return (
+                          <div
+                            key={def.key}
+                            className={`flex items-start gap-2.5 rounded-lg border px-3 py-2 ${
+                              allowed
+                                ? 'border-emerald-200 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/25'
+                                : 'border-stone-200/80 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/40 opacity-75'
+                            }`}
+                          >
+                            {allowed ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                            ) : (
+                              <Lock className="w-3.5 h-3.5 text-stone-400 shrink-0 mt-0.5" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                                <span>{def.label}</span>
+                                <span
+                                  className={`font-mono text-[9px] uppercase ${
+                                    allowed
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-stone-400'
+                                  }`}
+                                >
+                                  {allowed ? 'Allowed' : 'Blocked'}
+                                </span>
+                              </div>
+                              <div className="text-[10px] text-stone-500 dark:text-stone-400 leading-snug">
+                                {def.description}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                )}
+
+                {adminStatus.isOwner && (
+                  <>
+                    {/* Owner Section 1: Custom Admin Roles Builder */}
+                    <section className="space-y-3.5 pb-6 border-b border-stone-200/80 dark:border-stone-800/80">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex items-center gap-2 font-bold text-stone-900 dark:text-stone-100">
+                            <SlidersHorizontal className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                            <span>Custom Admin Roles</span>
+                          </div>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                            Create reusable roles defining exactly what delegated admins can and cannot do. Updating a role automatically syncs every member assigned to it.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={roleEditorOpen ? () => setRoleEditorOpen(false) : handleStartNewRole}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
+                        >
+                          {roleEditorOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                          <span>{roleEditorOpen ? 'Close Builder' : 'Create Custom Role'}</span>
+                        </button>
+                      </div>
+
+                      {/* Quick Role Templates */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400 mr-1">
+                          Quick Templates:
+                        </span>
+                        {ADMIN_ROLE_PRESETS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => handleLoadRolePreset(preset.id)}
+                            className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+                          >
+                            + {preset.name}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Role Builder Form */}
+                      {roleEditorOpen && (
+                        <form
+                          onSubmit={(e) => void handleSaveRoleSubmit(e)}
+                          className="rounded-xl border border-emerald-300/80 dark:border-emerald-800/70 bg-stone-50/80 dark:bg-stone-900/70 p-4 space-y-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-stone-900 dark:text-stone-100">
+                              {editingRoleId ? `Edit Role: ${roleNameInput}` : 'New Custom Admin Role'}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setRolePermsDraft({ ...OWNER_FULL_PERMISSIONS })}
+                                className="rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-2 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                              >
+                                Allow All
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRolePermsDraft({ ...EMPTY_ADMIN_PERMISSIONS })}
+                                className="rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-2 py-1 text-[10px] font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700"
+                              >
+                                Block All
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                            <input
+                              type="text"
+                              required
+                              maxLength={40}
+                              value={roleNameInput}
+                              onChange={(e) => setRoleNameInput(e.target.value)}
+                              placeholder="Role name (e.g. Support Agent)"
+                              className="sm:col-span-4 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                            />
+                            <input
+                              type="text"
+                              maxLength={160}
+                              value={roleDescInput}
+                              onChange={(e) => setRoleDescInput(e.target.value)}
+                              placeholder="Short description of what this role handles..."
+                              className="sm:col-span-5 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                            />
+                            <div className="sm:col-span-3 flex items-center justify-between gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1.5">
+                              <span className="text-[10px] font-medium text-stone-500">Badge</span>
+                              <div className="flex items-center gap-1.5">
+                                {(Object.keys(ROLE_COLOR_CLASSES) as AdminRoleColor[]).map((col) => (
+                                  <button
+                                    key={col}
+                                    type="button"
+                                    aria-label={ROLE_COLOR_CLASSES[col].label}
+                                    onClick={() => setRoleColorInput(col)}
+                                    className={`w-4 h-4 rounded-full ${ROLE_COLOR_CLASSES[col].dot} transition-transform ${
+                                      roleColorInput === col
+                                        ? `ring-2 ring-offset-2 ring-offset-white dark:ring-offset-stone-900 ${ROLE_COLOR_CLASSES[col].ring} scale-110`
+                                        : 'opacity-55 hover:opacity-100'
+                                    }`}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Grouped Can / Cannot Matrix */}
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {PERMISSION_CATEGORIES.map((category) => {
+                              const items = ADMIN_PERMISSION_DEFINITIONS.filter(
+                                (d) => d.category === category
+                              );
+                              return (
+                                <div
+                                  key={category}
+                                  className="rounded-lg border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-950/60 p-3 space-y-2"
+                                >
+                                  <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                                    {category}
+                                  </div>
+                                  <div className="space-y-1.5">
+                                    {items.map((def) => {
+                                      const enabled = rolePermsDraft[def.key];
+                                      return (
+                                        <button
+                                          key={def.key}
+                                          type="button"
+                                          onClick={() =>
+                                            setRolePermsDraft((prev) => ({
+                                              ...prev,
+                                              [def.key]: !prev[def.key],
+                                            }))
+                                          }
+                                          className={`w-full text-left flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 transition-colors ${
+                                            enabled
+                                              ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/25'
+                                              : 'border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/40'
+                                          }`}
+                                        >
+                                          <div className="min-w-0">
+                                            <div className="font-semibold text-[11px] text-stone-900 dark:text-stone-100">
+                                              {def.label}
+                                            </div>
+                                            <div className="text-[10px] text-stone-500 dark:text-stone-400 leading-snug">
+                                              {def.description}
+                                            </div>
+                                          </div>
+                                          <span
+                                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                                              enabled
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-stone-200 dark:bg-stone-800 text-stone-500 dark:text-stone-400'
+                                            }`}
+                                          >
+                                            {enabled ? 'CAN' : 'CANNOT'}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRoleEditorOpen(false);
+                                setEditingRoleId(null);
+                              }}
+                              className="rounded-lg border border-stone-200 dark:border-stone-700 px-3 py-1.5 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={roleBusy || !roleNameInput.trim()}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-45"
+                            >
+                              {roleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                              <span>{editingRoleId ? 'Save Role & Sync Members' : 'Save Role'}</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* Saved Custom Roles List */}
+                      {adminRoles.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 px-4 py-5 text-center text-[11px] text-stone-500 dark:text-stone-400">
+                          No custom roles created yet. Click a Quick Template or <span className="font-semibold">Create Custom Role</span> above to define fine-grained admin roles.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {adminRoles.map((role) => {
+                            const style = ROLE_COLOR_CLASSES[role.color] ?? ROLE_COLOR_CLASSES.emerald;
+                            const allowedList = ADMIN_PERMISSION_DEFINITIONS.filter(
+                              (d) => role.permissions[d.key]
+                            );
+                            const blockedCount =
+                              ADMIN_PERMISSION_DEFINITIONS.length - allowedList.length;
+                            const assignedCount = adminMembers.filter(
+                              (m) => m.roleId === role.id
+                            ).length;
+
+                            return (
+                              <div
+                                key={role.id}
+                                className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-white dark:bg-stone-900/50 p-3.5 flex flex-col justify-between gap-2.5"
+                              >
+                                <div className="space-y-1.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                                      <span
+                                        className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-bold ${style.badge}`}
+                                      >
+                                        <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
+                                        <span>{role.name}</span>
+                                      </span>
+                                      <span className="font-mono text-[10px] text-stone-500 dark:text-stone-400 tabular-nums">
+                                        {assignedCount} {assignedCount === 1 ? 'admin' : 'admins'}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={roleBusy}
+                                        onClick={() => handleEditRole(role)}
+                                        className="rounded-md border border-stone-200 dark:border-stone-700 p-1 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                                        title="Edit role permissions"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={roleBusy}
+                                        onClick={() => void handleDeleteRole(role)}
+                                        className="rounded-md border border-rose-200 dark:border-rose-900 p-1 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                        title="Delete role"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {role.description && (
+                                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                                      {role.description}
+                                    </p>
+                                  )}
+
+                                  <div className="flex flex-wrap gap-1 pt-0.5">
+                                    {allowedList.length === 0 ? (
+                                      <span className="text-[10px] font-mono text-rose-600 dark:text-rose-400">
+                                        0/10 permissions allowed
+                                      </span>
+                                    ) : (
+                                      allowedList.map((d) => (
+                                        <span
+                                          key={d.key}
+                                          className="rounded bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                                        >
+                                          {d.label}
+                                        </span>
+                                      ))
+                                    )}
+                                    {blockedCount > 0 && (
+                                      <span className="rounded bg-stone-100 dark:bg-stone-800 px-1.5 py-0.5 text-[10px] font-mono text-stone-500 dark:text-stone-400">
+                                        {blockedCount} blocked
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+
+                    {/* Owner Section 2: Delegated Admin Members & Per-Member Permission Overrides */}
+                    <section className="space-y-3.5 pb-4 border-b border-stone-200/80 dark:border-stone-800/80">
+                      <div>
+                        <h3 className="font-bold text-stone-900 dark:text-stone-100">
+                          Delegated Admin Team &amp; Restrictions
+                        </h3>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          Primary Owners: <span className="font-mono">{ADMIN_OWNER_EMAIL}</span>. Assign any user a custom role or pick exact Can / Cannot permissions for them.
+                        </p>
+                      </div>
+
+                      <form
+                        onSubmit={(e) => void handleAddMod(e)}
+                        className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/40 p-3.5 space-y-3"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                          <input
+                            type="text"
+                            value={newModUid}
+                            onChange={(e) => setNewModUid(e.target.value)}
+                            placeholder="Firebase UID"
+                            className="sm:col-span-4 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                          />
+                          <input
+                            type="email"
+                            value={newModEmail}
+                            onChange={(e) => setNewModEmail(e.target.value)}
+                            placeholder="Verified Google email"
+                            className="sm:col-span-4 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
+                          />
+                          <select
+                            value={newModRoleId}
+                            onChange={(e) => handleSelectNewModRole(e.target.value)}
+                            className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-2 text-xs text-stone-900 dark:text-stone-100"
+                          >
+                            <option value="custom">Custom Permissions</option>
+                            {adminRoles.map((r) => (
+                              <option key={r.id} value={r.id}>
+                                {r.name}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="submit"
+                            disabled={modBusy || !newModUid.trim() || !newModEmail.trim()}
+                            className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-2 text-xs font-semibold text-white disabled:opacity-45 whitespace-nowrap"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Grant</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
+                            <span>
+                              Permissions preview ({Object.values(newModPermsDraft).filter(Boolean).length}/10 allowed — toggle any item to override):
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewModRoleId('custom');
+                                setNewModPermsDraft({ ...EMPTY_ADMIN_PERMISSIONS });
+                              }}
+                              className="text-[10px] font-semibold hover:underline"
+                            >
+                              Clear all
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                            {ADMIN_PERMISSION_DEFINITIONS.map((def) => {
+                              const on = newModPermsDraft[def.key];
+                              return (
+                                <button
+                                  key={def.key}
+                                  type="button"
+                                  onClick={() => {
+                                    setNewModRoleId('custom');
+                                    setNewModPermsDraft((prev) => ({
+                                      ...prev,
+                                      [def.key]: !prev[def.key],
+                                    }));
+                                  }}
+                                  className={`rounded-md border px-2 py-1.5 text-left text-[10px] font-semibold transition-colors flex items-center justify-between gap-1 ${
+                                    on
+                                      ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                                      : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-500 dark:text-stone-400'
+                                  }`}
+                                >
+                                  <span className="truncate">{def.label}</span>
+                                  {on ? (
+                                    <Check className="w-3 h-3 shrink-0" />
+                                  ) : (
+                                    <Lock className="w-2.5 h-2.5 shrink-0 opacity-60" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </form>
+
+                      <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden bg-white dark:bg-stone-900/40">
+                        {adminMembers.length === 0 ? (
+                          <div className="px-4 py-5 text-center text-[11px] text-stone-500 dark:text-stone-400">
+                            Only the primary owners currently have admin access.
+                          </div>
+                        ) : (
+                          adminMembers.map((m) => {
+                            const matchedRole = adminRoles.find((r) => r.id === m.roleId);
+                            const roleStyle = matchedRole
+                              ? ROLE_COLOR_CLASSES[matchedRole.color]
+                              : ROLE_COLOR_CLASSES.stone;
+                            const allowedDefs = ADMIN_PERMISSION_DEFINITIONS.filter(
+                              (d) => m.permissions[d.key]
+                            );
+                            const isEditing = editingMemberUid === m.uid;
+
+                            return (
+                              <div key={m.uid} className="p-3.5 space-y-3">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div className="min-w-0 space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                        {m.email}
+                                      </span>
+                                      <span
+                                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold ${roleStyle.badge}`}
+                                      >
+                                        <span>{matchedRole ? matchedRole.name : m.roleName}</span>
+                                      </span>
+                                      <span className="font-mono text-[10px] text-stone-500 dark:text-stone-400 tabular-nums">
+                                        {allowedDefs.length}/10 allowed
+                                      </span>
+                                    </div>
+                                    <div className="font-mono text-[10px] text-stone-500 dark:text-stone-400 truncate">
+                                      UID: {m.uid}
+                                    </div>
+                                    <div className="flex flex-wrap gap-1 pt-0.5">
+                                      {allowedDefs.length === 0 ? (
+                                        <span className="text-[10px] text-rose-600 dark:text-rose-400 font-mono">
+                                          All permissions blocked (view-only shell)
+                                        </span>
+                                      ) : (
+                                        allowedDefs.map((d) => (
+                                          <span
+                                            key={d.key}
+                                            className="rounded bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300"
+                                          >
+                                            {d.label}
+                                          </span>
+                                        ))
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center gap-1.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      disabled={modBusy}
+                                      onClick={() => handleStartEditMember(m)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800"
+                                    >
+                                      <SlidersHorizontal className="w-3 h-3" />
+                                      <span>{isEditing ? 'Close' : 'Permissions'}</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={modBusy}
+                                      onClick={() => void handleRemoveMod(m.uid)}
+                                      className="rounded-md border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                                    >
+                                      Revoke
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {isEditing && (
+                                  <div className="rounded-lg border border-emerald-300/70 dark:border-emerald-800/70 bg-stone-50 dark:bg-stone-950/50 p-3 space-y-2.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div className="flex items-center gap-2">
+                                        <span className="text-[11px] font-semibold text-stone-700 dark:text-stone-300">
+                                          Assign Role:
+                                        </span>
+                                        <select
+                                          value={editMemberRoleId}
+                                          onChange={(e) => handleSelectEditMemberRole(e.target.value)}
+                                          className="rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1 text-xs text-stone-900 dark:text-stone-100"
+                                        >
+                                          <option value="custom">Custom Permissions</option>
+                                          {adminRoles.map((r) => (
+                                            <option key={r.id} value={r.id}>
+                                              {r.name}
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      <div className="flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditMemberRoleId('custom');
+                                            setEditMemberPermsDraft({ ...OWNER_FULL_PERMISSIONS });
+                                          }}
+                                          className="rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400"
+                                        >
+                                          All
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditMemberRoleId('custom');
+                                            setEditMemberPermsDraft({ ...EMPTY_ADMIN_PERMISSIONS });
+                                          }}
+                                          className="rounded border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-2 py-0.5 text-[10px] font-semibold text-stone-500"
+                                        >
+                                          None
+                                        </button>
+                                      </div>
+                                    </div>
+
+                                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                                      {ADMIN_PERMISSION_DEFINITIONS.map((def) => {
+                                        const allowed = editMemberPermsDraft[def.key];
+                                        return (
+                                          <button
+                                            key={def.key}
+                                            type="button"
+                                            onClick={() => {
+                                              setEditMemberRoleId('custom');
+                                              setEditMemberPermsDraft((prev) => ({
+                                                ...prev,
+                                                [def.key]: !prev[def.key],
+                                              }));
+                                            }}
+                                            className={`rounded-md border px-2 py-1.5 text-left text-[10px] font-semibold transition-colors flex items-center justify-between gap-1 ${
+                                              allowed
+                                                ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                                                : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 text-stone-500 dark:text-stone-400'
+                                            }`}
+                                          >
+                                            <span className="truncate">{def.label}</span>
+                                            {allowed ? (
+                                              <Check className="w-3 h-3 shrink-0" />
+                                            ) : (
+                                              <Lock className="w-2.5 h-2.5 shrink-0 opacity-60" />
+                                            )}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+
+                                    <div className="flex items-center justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingMemberUid(null)}
+                                        className="rounded-md border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300"
+                                      >
+                                        Cancel
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={modBusy}
+                                        onClick={() => void handleSaveMemberEdit(m)}
+                                        className="inline-flex items-center gap-1 rounded-md bg-emerald-700 hover:bg-emerald-800 px-3 py-1 text-[11px] font-semibold text-white disabled:opacity-45"
+                                      >
+                                        {modBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                                        <span>Save Permissions</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </section>
+                  </>
+                )}
+
                 <section className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 p-4 space-y-2">
                   <div className="flex items-center gap-2 font-bold text-stone-900 dark:text-stone-100">
                     <Globe className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
                     <span>Shared Cross-Site Backend</span>
                   </div>
                   <p className="text-stone-600 dark:text-stone-300 leading-relaxed">
-                    Every deployment using this Firebase config—including <span className="font-mono">squareeight.runs-on.dev</span>, preview mirrors, and localhost—reads <span className="font-mono">arcadeConfig/global</span> and enforces suspensions, alerts, and inbox triage in real time. Verify your domain in Firebase Authentication → Settings → Authorized domains for Google Admin sign-in.
+                    Every deployment using this Firebase config—including <span className="font-mono">squareeight.runs-on.dev</span>, preview mirrors, and localhost—reads <span className="font-mono">arcadeConfig/global</span> and enforces suspensions, alerts, role restrictions, and inbox triage in real time. Verify your domain in Firebase Authentication → Settings → Authorized domains for Google Admin sign-in.
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 font-mono text-[11px] text-stone-600 dark:text-stone-400">
                     <div className="truncate">Project: {firebaseConfig.projectId}</div>
                     <div className="truncate">Host: {currentHost}</div>
                   </div>
                 </section>
-
-                {adminStatus.isOwner && (
-                  <section className="space-y-3">
-                    <div>
-                      <h3 className="font-bold text-stone-900 dark:text-stone-100">
-                        Delegated Moderators
-                      </h3>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                        Primary Owners: <span className="font-mono">{ADMIN_OWNER_EMAIL}</span>. Add additional verified Google UIDs here to edit site controls.
-                      </p>
-                    </div>
-
-                    <form onSubmit={(e) => void handleAddMod(e)} className="grid grid-cols-1 sm:grid-cols-5 gap-2">
-                      <input
-                        type="text"
-                        value={newModUid}
-                        onChange={(e) => setNewModUid(e.target.value)}
-                        placeholder="Firebase UID"
-                        className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
-                      />
-                      <input
-                        type="email"
-                        value={newModEmail}
-                        onChange={(e) => setNewModEmail(e.target.value)}
-                        placeholder="Verified Google email"
-                        className="sm:col-span-2 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400"
-                      />
-                      <button
-                        type="submit"
-                        disabled={modBusy || !newModUid.trim() || !newModEmail.trim()}
-                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 px-3 py-2 text-xs font-semibold text-white disabled:opacity-45 whitespace-nowrap"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add</span>
-                      </button>
-                    </form>
-
-                    <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden">
-                      {adminMembers.length === 0 ? (
-                        <div className="px-4 py-4 text-center text-[11px] text-stone-500 dark:text-stone-400">
-                          Only the primary owner currently has admin access.
-                        </div>
-                      ) : (
-                        adminMembers.map((m) => (
-                          <div
-                            key={m.uid}
-                            className="flex items-center justify-between gap-3 px-4 py-2.5"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
-                                {m.email}
-                              </div>
-                              <div className="font-mono text-[10px] text-stone-500 dark:text-stone-400 truncate">
-                                {m.uid} · {m.role}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={modBusy}
-                              onClick={() => void handleRemoveMod(m.uid)}
-                              className="rounded-md border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                            >
-                              Revoke
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </section>
-                )}
               </div>
             )}
 
             {/* Tab 7: Live Singleplayer, Bot Games & Chess History */}
             {activeTab === 'singleplayer' && (
               <div className="p-6 space-y-6 max-h-[68vh] overflow-y-auto text-xs">
+                {!perms.spectateSolo ? (
+                  <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
+                    <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                      Spectating live singleplayer &amp; bot sessions is restricted for your role (<span className="font-semibold">{adminStatus.roleName || 'Moderator'}</span>).
+                    </div>
+                  </div>
+                ) : (
+                  <>
                 {/* Live Singleplayer & Bot Games Feed */}
                 <section className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -4297,6 +5295,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     )}
                   </div>
                 </section>
+                  </>
+                )}
               </div>
             )}
 

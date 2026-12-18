@@ -20,7 +20,9 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   ADMIN_CONTROLLED_GAMES,
   DEFAULT_ARCADE_CONFIG,
+  DEFAULT_MODERATOR_PERMISSIONS,
   DEFAULT_UPDATE_MESSAGE,
+  OWNER_FULL_PERMISSIONS,
   type AdminActiveArea,
   type AdminAuditLogRecord,
   type AdminBannerTone,
@@ -32,6 +34,10 @@ import {
   type AdminFeaturedGame,
   type AdminForceTheme,
   type AdminMemberRecord,
+  type AdminPermissionKey,
+  type AdminPermissionsMap,
+  type AdminRoleColor,
+  type AdminRoleRecord,
   type AdminRoomGameType,
   type AdminRoomPreviewData,
   type AdminRoomSummary,
@@ -123,31 +129,128 @@ export function isOwnerAdminUser(user: User | null): boolean {
   return ADMIN_OWNER_EMAILS.some((email) => email.toLowerCase() === userEmail);
 }
 
-export async function checkIsUserAdmin(user: User | null): Promise<{
+export const EMPTY_ADMIN_PERMISSIONS: AdminPermissionsMap = {
+  manageSiteControls: false,
+  manageXpResets: false,
+  viewOnlineUsers: false,
+  moderateUsers: false,
+  sendAlerts: false,
+  manageLiveRooms: false,
+  manageInbox: false,
+  managePms: false,
+  spectateSolo: false,
+  viewAuditLog: false,
+};
+
+const ALL_PERMISSION_KEYS: AdminPermissionKey[] = [
+  'manageSiteControls',
+  'manageXpResets',
+  'viewOnlineUsers',
+  'moderateUsers',
+  'sendAlerts',
+  'manageLiveRooms',
+  'manageInbox',
+  'managePms',
+  'spectateSolo',
+  'viewAuditLog',
+];
+
+export function normalizeAdminPermissions(
+  raw: unknown,
+  fallback: AdminPermissionsMap = DEFAULT_MODERATOR_PERMISSIONS
+): AdminPermissionsMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ...fallback };
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: AdminPermissionsMap = { ...EMPTY_ADMIN_PERMISSIONS };
+  for (const key of ALL_PERMISSION_KEYS) {
+    out[key] = obj[key] === true;
+  }
+  return out;
+}
+
+function normalizeRoleColor(val: unknown): AdminRoleColor {
+  if (
+    val === 'emerald' ||
+    val === 'sky' ||
+    val === 'amber' ||
+    val === 'violet' ||
+    val === 'rose' ||
+    val === 'stone'
+  ) {
+    return val;
+  }
+  return 'emerald';
+}
+
+export interface AdminUserStatus {
   isAdmin: boolean;
   isOwner: boolean;
   role: 'owner' | 'moderator' | null;
-}> {
+  roleName: string;
+  permissions: AdminPermissionsMap;
+}
+
+export async function checkIsUserAdmin(user: User | null): Promise<AdminUserStatus> {
   if (!user || user.isAnonymous) {
-    return { isAdmin: false, isOwner: false, role: null };
+    return {
+      isAdmin: false,
+      isOwner: false,
+      role: null,
+      roleName: '',
+      permissions: { ...EMPTY_ADMIN_PERMISSIONS },
+    };
   }
   const isGoogle = user.providerData?.some((p) => p.providerId === 'google.com');
   if (!user.emailVerified && !isGoogle) {
-    return { isAdmin: false, isOwner: false, role: null };
+    return {
+      isAdmin: false,
+      isOwner: false,
+      role: null,
+      roleName: '',
+      permissions: { ...EMPTY_ADMIN_PERMISSIONS },
+    };
   }
   if (isOwnerAdminUser(user)) {
-    return { isAdmin: true, isOwner: true, role: 'owner' };
+    return {
+      isAdmin: true,
+      isOwner: true,
+      role: 'owner',
+      roleName: 'Owner',
+      permissions: { ...OWNER_FULL_PERMISSIONS },
+    };
   }
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
     if (snap.exists()) {
-      const role = snap.data()?.role === 'owner' ? 'owner' : 'moderator';
-      return { isAdmin: true, isOwner: role === 'owner', role };
+      const data = snap.data() as Record<string, unknown>;
+      const role = data.role === 'owner' ? 'owner' : 'moderator';
+      const isRoleOwner = role === 'owner';
+      const roleName =
+        String(data.roleName ?? (isRoleOwner ? 'Owner' : 'Moderator')).trim().slice(0, 40) ||
+        (isRoleOwner ? 'Owner' : 'Moderator');
+      const permissions = isRoleOwner
+        ? { ...OWNER_FULL_PERMISSIONS }
+        : normalizeAdminPermissions(data.permissions, EMPTY_ADMIN_PERMISSIONS);
+      return {
+        isAdmin: true,
+        isOwner: isRoleOwner,
+        role,
+        roleName,
+        permissions,
+      };
     }
   } catch {
     // Fail closed if lookup denied or offline
   }
-  return { isAdmin: false, isOwner: false, role: null };
+  return {
+    isAdmin: false,
+    isOwner: false,
+    role: null,
+    roleName: '',
+    permissions: { ...EMPTY_ADMIN_PERMISSIONS },
+  };
 }
 
 function normalizeBannerTone(tone: unknown): AdminBannerTone {
@@ -1328,6 +1431,135 @@ export async function adminCleanupFinishedRooms(
   return targets.length;
 }
 
+export function subscribeToAdminRoles(
+  onData: (roles: AdminRoleRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'adminRoles'), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const roles: AdminRoleRecord[] = snap.docs
+        .map((d) => {
+          const data = d.data() as Record<string, unknown>;
+          return {
+            id: String(data.id ?? d.id),
+            name: String(data.name ?? 'Custom Role').slice(0, 40),
+            description: String(data.description ?? '').slice(0, 160),
+            color: normalizeRoleColor(data.color),
+            permissions: normalizeAdminPermissions(data.permissions, EMPTY_ADMIN_PERMISSIONS),
+            createdByUid: String(data.createdByUid ?? ''),
+            updatedAtMs: toTimestampMs(data.updatedAt),
+          };
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+      onData(roles);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
+export async function saveAdminRole(
+  ownerUser: User,
+  params: {
+    id?: string;
+    name: string;
+    description: string;
+    color: AdminRoleColor;
+    permissions: AdminPermissionsMap;
+  },
+  assignedMembers: AdminMemberRecord[] = []
+): Promise<string> {
+  const cleanName = params.name.trim().slice(0, 40);
+  if (!cleanName) {
+    throw new Error('Provide a role name.');
+  }
+  const cleanDesc = params.description.trim().slice(0, 160);
+  const cleanColor = normalizeRoleColor(params.color);
+  const cleanPerms = normalizeAdminPermissions(params.permissions, EMPTY_ADMIN_PERMISSIONS);
+  const isUpdate = Boolean(params.id);
+  const roleId = isUpdate
+    ? String(params.id).trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32)
+    : generateRecordId('ROLE');
+  if (roleId.length < 4) {
+    throw new Error('Invalid role ID.');
+  }
+
+  const path = `adminRoles/${roleId}`;
+  try {
+    if (isUpdate) {
+      await updateDoc(doc(db, 'adminRoles', roleId), {
+        name: cleanName,
+        description: cleanDesc,
+        color: cleanColor,
+        permissions: cleanPerms,
+        updatedAt: serverTimestamp(),
+      });
+
+      // Propagate updated role name & permissions to all members assigned this role
+      const linkedMembers = assignedMembers.filter((m) => m.roleId === roleId);
+      if (linkedMembers.length > 0) {
+        const batch = writeBatch(db);
+        for (const member of linkedMembers) {
+          batch.update(doc(db, 'admins', member.uid), {
+            roleName: cleanName,
+            permissions: cleanPerms,
+            addedByUid: ownerUser.uid,
+            updatedAt: serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+    } else {
+      await setDoc(doc(db, 'adminRoles', roleId), {
+        id: roleId,
+        name: cleanName,
+        description: cleanDesc,
+        color: cleanColor,
+        permissions: cleanPerms,
+        createdByUid: ownerUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    const allowedCount = Object.values(cleanPerms).filter(Boolean).length;
+    void appendAdminAuditLog({
+      actorUser: ownerUser,
+      action: isUpdate ? 'ROLE_UPDATE' : 'ROLE_CREATE',
+      target: roleId,
+      detail: `${isUpdate ? 'Updated' : 'Created'} role "${cleanName}" (${allowedCount}/10 permissions)`,
+    });
+    return roleId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteAdminRole(
+  roleId: string,
+  ownerUser?: User,
+  roleName?: string
+): Promise<void> {
+  const cleanId = roleId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+  if (!cleanId) return;
+  const path = `adminRoles/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'adminRoles', cleanId));
+    if (ownerUser) {
+      void appendAdminAuditLog({
+        actorUser: ownerUser,
+        action: 'ROLE_DELETE',
+        target: cleanId,
+        detail: `Deleted custom admin role ${roleName ? `"${roleName}"` : cleanId}`,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export function subscribeToAdminMembers(
   onData: (members: AdminMemberRecord[]) => void,
   onError?: (err: unknown) => void
@@ -1338,10 +1570,19 @@ export function subscribeToAdminMembers(
     (snap) => {
       const members: AdminMemberRecord[] = snap.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
+        const role = data.role === 'owner' ? 'owner' : 'moderator';
         return {
           uid: String(data.uid ?? d.id),
           email: String(data.email ?? ''),
-          role: data.role === 'owner' ? 'owner' : 'moderator',
+          role,
+          roleId: String(data.roleId ?? 'custom').slice(0, 32) || 'custom',
+          roleName:
+            String(data.roleName ?? (role === 'owner' ? 'Owner' : 'Moderator')).slice(0, 40) ||
+            'Moderator',
+          permissions:
+            role === 'owner'
+              ? { ...OWNER_FULL_PERMISSIONS }
+              : normalizeAdminPermissions(data.permissions, EMPTY_ADMIN_PERMISSIONS),
           addedByUid: String(data.addedByUid ?? ''),
           updatedAtMs: toTimestampMs(data.updatedAt),
         };
@@ -1354,34 +1595,63 @@ export function subscribeToAdminMembers(
   );
 }
 
-export async function addAdminModerator(
+export async function saveAdminMember(
   ownerUser: User,
-  targetUid: string,
-  targetEmail: string
+  params: {
+    uid: string;
+    email: string;
+    roleId?: string;
+    roleName?: string;
+    permissions: AdminPermissionsMap;
+    isUpdate?: boolean;
+  }
 ): Promise<void> {
-  const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
-  const cleanEmail = targetEmail.trim().toLowerCase().slice(0, 160);
+  const cleanUid = params.uid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  const cleanEmail = params.email.trim().toLowerCase().slice(0, 160);
   if (!cleanUid || cleanEmail.length < 3 || !cleanEmail.includes('@')) {
     throw new Error('Provide a valid Firebase UID and verified email address.');
   }
+  const cleanRoleId =
+    (params.roleId ?? 'custom').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'custom';
+  const cleanRoleName = (params.roleName ?? 'Moderator').trim().slice(0, 40) || 'Moderator';
+  const cleanPerms = normalizeAdminPermissions(params.permissions, EMPTY_ADMIN_PERMISSIONS);
+  const allowedCount = Object.values(cleanPerms).filter(Boolean).length;
+
   const path = `admins/${cleanUid}`;
   try {
     await setDoc(doc(db, 'admins', cleanUid), {
       uid: cleanUid,
       email: cleanEmail,
       role: 'moderator',
+      roleId: cleanRoleId,
+      roleName: cleanRoleName,
+      permissions: cleanPerms,
       addedByUid: ownerUser.uid,
       updatedAt: serverTimestamp(),
     });
     void appendAdminAuditLog({
       actorUser: ownerUser,
-      action: 'MOD_GRANT',
+      action: params.isUpdate ? 'MOD_PERMS_UPDATE' : 'MOD_GRANT',
       target: cleanUid,
-      detail: `Granted moderator role to ${cleanEmail}`,
+      detail: `${params.isUpdate ? 'Updated' : 'Granted'} "${cleanRoleName}" (${allowedCount}/10 permissions) for ${cleanEmail}`,
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
+}
+
+export async function addAdminModerator(
+  ownerUser: User,
+  targetUid: string,
+  targetEmail: string
+): Promise<void> {
+  return saveAdminMember(ownerUser, {
+    uid: targetUid,
+    email: targetEmail,
+    roleId: 'default-mod',
+    roleName: 'Moderator',
+    permissions: DEFAULT_MODERATOR_PERMISSIONS,
+  });
 }
 
 export async function removeAdminModerator(
@@ -2203,16 +2473,38 @@ export async function adminResetAllPlayersXp(params: {
 }): Promise<void> {
   const { adminUser, currentConfig, resetUnlocks } = params;
   const nextEpoch = (currentConfig.xpResetEpoch || 0) + 1;
-  await saveGlobalArcadeConfig(
-    adminUser,
-    {
-      ...currentConfig,
-      xpResetEpoch: nextEpoch,
-      xpResetUnlocks: Boolean(resetUnlocks),
-    },
-    'XP_RESET_GLOBAL',
-    `Triggered cross-site XP reset epoch ${nextEpoch} (wipe unlocks: ${Boolean(resetUnlocks)})`
-  );
+  const path = 'arcadeConfig/global';
+  try {
+    const ref = doc(db, 'arcadeConfig', 'global');
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        xpResetEpoch: nextEpoch,
+        xpResetUnlocks: Boolean(resetUnlocks),
+        updatedByUid: adminUser.uid,
+        updatedAt: serverTimestamp(),
+      });
+      void appendAdminAuditLog({
+        actorUser: adminUser,
+        action: 'XP_RESET_GLOBAL',
+        target: path,
+        detail: `Triggered cross-site XP reset epoch ${nextEpoch} (wipe unlocks: ${Boolean(resetUnlocks)})`,
+      });
+      return;
+    }
+    await saveGlobalArcadeConfig(
+      adminUser,
+      {
+        ...currentConfig,
+        xpResetEpoch: nextEpoch,
+        xpResetUnlocks: Boolean(resetUnlocks),
+      },
+      'XP_RESET_GLOBAL',
+      `Triggered cross-site XP reset epoch ${nextEpoch} (wipe unlocks: ${Boolean(resetUnlocks)})`
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
 }
 
 export function subscribeToMyXpReset(

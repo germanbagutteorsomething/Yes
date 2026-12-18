@@ -83,6 +83,7 @@ import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from 
 import {
   checkIsUserAdmin,
   clearOnlinePresence,
+  EMPTY_ADMIN_PERMISSIONS,
   generateLiveSessionId,
   isBanActive,
   publishOnlinePresence,
@@ -94,6 +95,7 @@ import {
   subscribeToMyPresenceReset,
   subscribeToMyXpReset,
   syncLiveSingleplayerMatch,
+  type AdminUserStatus,
 } from './engine/adminService';
 import { getBotMove } from './engine/botService';
 import {
@@ -421,11 +423,13 @@ export default function App() {
   const [globalArcadeConfig, setGlobalArcadeConfig] = useState<ArcadeGlobalConfig>(
     DEFAULT_ARCADE_CONFIG
   );
-  const [adminStatus, setAdminStatus] = useState<{
-    isAdmin: boolean;
-    isOwner: boolean;
-    role: 'owner' | 'moderator' | null;
-  }>({ isAdmin: false, isOwner: false, role: null });
+  const [adminStatus, setAdminStatus] = useState<AdminUserStatus>({
+    isAdmin: false,
+    isOwner: false,
+    role: null,
+    roleName: '',
+    permissions: { ...EMPTY_ADMIN_PERMISSIONS },
+  });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
@@ -6888,7 +6892,7 @@ export default function App() {
             className="inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-stone-900/90 text-white px-3.5 py-2 text-xs font-bold shadow-xl hover:bg-stone-800 transition-all backdrop-blur-md"
           >
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Admin Active ({adminStatus.role === 'owner' ? 'Owner' : 'Mod'})</span>
+            <span>Admin Active ({adminStatus.roleName || (adminStatus.role === 'owner' ? 'Owner' : 'Mod')})</span>
           </button>
         </div>
       )}

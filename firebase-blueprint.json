@@ -496,9 +496,49 @@
         "updatedAt"
       ]
     },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Owner-defined custom admin role template specifying granular permissions for what assigned admins can and cannot do.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "color": {
+          "type": "string",
+          "enum": ["emerald", "sky", "amber", "violet", "rose", "stone"]
+        },
+        "permissions": {
+          "type": "object"
+        },
+        "createdByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "description", "color", "permissions", "createdByUid", "updatedAt"]
+    },
     "AdminMember": {
       "title": "AdminMember",
-      "description": "Server-verified administrator allowlist document keyed by Firebase Auth UID.",
+      "description": "Server-verified administrator allowlist document keyed by Firebase Auth UID with assigned role and granular permissions.",
       "type": "object",
       "properties": {
         "uid": {
@@ -516,6 +556,20 @@
           "type": "string",
           "enum": ["owner", "moderator"]
         },
+        "roleId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roleName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "permissions": {
+          "type": "object"
+        },
         "addedByUid": {
           "type": "string",
           "minLength": 1,
@@ -527,7 +581,7 @@
           "format": "date-time"
         }
       },
-      "required": ["uid", "email", "role", "addedByUid", "updatedAt"]
+      "required": ["uid", "email", "role", "roleId", "roleName", "permissions", "addedByUid", "updatedAt"]
     },
     "ArcadeConfig": {
       "title": "ArcadeConfig",
@@ -1461,6 +1515,12 @@
         "$ref": "#/entities/UserProfile"
       },
       "description": "Stores a signed-in user's own non-PII online chess nickname."
+    },
+    "/adminRoles/{roleId}": {
+      "schema": {
+        "$ref": "#/entities/AdminRole"
+      },
+      "description": "Owner-defined custom admin role templates and permission presets."
     },
     "/admins/{userId}": {
       "schema": {

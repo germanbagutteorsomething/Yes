@@ -59,6 +59,23 @@ service cloud.firestore {
         );
     }
 
+    // Granular permission check backed by /admins/{uid}.permissions (request-constant lookup)
+    function hasAdminPerm(perm) {
+      return isEmailAdmin()
+        || (
+          isVerifiedAccount()
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && (
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'moderator') == 'owner'
+            || (
+              'permissions' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data
+              && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions is map
+              && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions.get(perm, false) == true
+            )
+          )
+        );
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 4 && id.size() <= 32 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -106,12 +123,59 @@ service cloud.firestore {
         && data.updatedAt is timestamp && data.updatedAt == request.time;
     }
 
+    function isValidAdminPermissionsMap(perms) {
+      return perms is map
+        && perms.keys().hasAll([
+          'manageSiteControls', 'manageXpResets', 'viewOnlineUsers',
+          'moderateUsers', 'sendAlerts', 'manageLiveRooms',
+          'manageInbox', 'managePms', 'spectateSolo', 'viewAuditLog'
+        ])
+        && perms.keys().hasOnly([
+          'manageSiteControls', 'manageXpResets', 'viewOnlineUsers',
+          'moderateUsers', 'sendAlerts', 'manageLiveRooms',
+          'manageInbox', 'managePms', 'spectateSolo', 'viewAuditLog'
+        ])
+        && perms.manageSiteControls is bool
+        && perms.manageXpResets is bool
+        && perms.viewOnlineUsers is bool
+        && perms.moderateUsers is bool
+        && perms.sendAlerts is bool
+        && perms.manageLiveRooms is bool
+        && perms.manageInbox is bool
+        && perms.managePms is bool
+        && perms.spectateSolo is bool
+        && perms.viewAuditLog is bool;
+    }
+
+    function isValidAdminRole(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'description', 'color', 'permissions', 'createdByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'description', 'color', 'permissions', 'createdByUid', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 40
+        && data.description is string && data.description.size() <= 160
+        && data.color in ['emerald', 'sky', 'amber', 'violet', 'rose', 'stone']
+        && isValidAdminPermissionsMap(data.permissions)
+        && isValidUid(data.createdByUid)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAdminMember(data) {
-      return data.keys().hasAll(['uid', 'email', 'role', 'addedByUid', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'role', 'addedByUid', 'updatedAt'])
+      return data.keys().hasAll([
+          'uid', 'email', 'role', 'roleId', 'roleName', 'permissions', 'addedByUid', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'role', 'roleId', 'roleName', 'permissions', 'addedByUid', 'updatedAt'
+        ])
         && isValidUid(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.role in ['owner', 'moderator']
+        && data.roleId is string && data.roleId.size() >= 1 && data.roleId.size() <= 32 && data.roleId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.roleName is string && data.roleName.size() >= 1 && data.roleName.size() <= 40
+        && isValidAdminPermissionsMap(data.permissions)
         && isValidUid(data.addedByUid)
         && data.updatedAt is timestamp;
     }
@@ -275,6 +339,24 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    match /adminRoles/{roleId} {
+      allow get: if isEmailAdmin() && isValidId(roleId);
+      allow list: if isEmailAdmin();
+      allow create: if isEmailAdmin()
+        && isValidId(roleId)
+        && isValidAdminRole(incoming())
+        && incoming().id == roleId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isEmailAdmin()
+        && isValidId(roleId)
+        && isValidAdminRole(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time;
+      allow delete: if isEmailAdmin() && isValidId(roleId);
+    }
+
     match /admins/{userId} {
       allow get: if (
           isVerifiedAccount()
@@ -294,11 +376,30 @@ service cloud.firestore {
     match /arcadeConfig/{configId} {
       allow get: if isAuthorizedPlayer() && configId == 'global';
       allow list: if false;
-      allow create, update: if isAdmin()
+      allow create: if hasAdminPerm('manageSiteControls')
         && configId == 'global'
         && isValidArcadeConfig(incoming())
         && incoming().updatedByUid == request.auth.uid
         && incoming().updatedAt == request.time;
+      allow update: if configId == 'global'
+        && isValidArcadeConfig(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          (
+            hasAdminPerm('manageSiteControls')
+            && (
+              (incoming().xpResetEpoch == existing().xpResetEpoch && incoming().xpResetUnlocks == existing().xpResetUnlocks)
+              || hasAdminPerm('manageXpResets')
+            )
+          )
+          || (
+            hasAdminPerm('manageXpResets')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'xpResetEpoch', 'xpResetUnlocks', 'updatedByUid', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
     }
 
@@ -307,8 +408,8 @@ service cloud.firestore {
           isAuthorizedPlayer()
           && isValidUid(userId)
           && request.auth.uid == userId
-        ) || (isAdmin() && isValidUid(userId));
-      allow list: if isEmailAdmin();
+        ) || (hasAdminPerm('viewOnlineUsers') && isValidUid(userId));
+      allow list: if hasAdminPerm('viewOnlineUsers');
       allow create: if isAuthorizedPlayer()
         && isValidUid(userId)
         && request.auth.uid == userId
@@ -329,7 +430,7 @@ service cloud.firestore {
             || (incoming().accountType == 'google' && isNonAnonymousToken())
           )
         ) || (
-          isAdmin()
+          hasAdminPerm('moderateUsers')
           && isValidUid(userId)
           && isValidOnlinePresence(incoming())
           && incoming().uid == existing().uid
@@ -341,24 +442,24 @@ service cloud.firestore {
           isAuthorizedPlayer()
           && isValidUid(userId)
           && request.auth.uid == userId
-        ) || (isAdmin() && isValidUid(userId));
+        ) || (hasAdminPerm('moderateUsers') && isValidUid(userId));
     }
 
     match /bannedUsers/{userId} {
-      allow get: if (isAdmin() && isValidUid(userId))
+      allow get: if ((hasAdminPerm('moderateUsers') || hasAdminPerm('viewOnlineUsers')) && isValidUid(userId))
         || (isAuthorizedPlayer() && isValidUid(userId) && request.auth.uid == userId);
-      allow list: if isEmailAdmin();
-      allow create, update: if isAdmin()
+      allow list: if hasAdminPerm('moderateUsers') || hasAdminPerm('viewOnlineUsers');
+      allow create, update: if hasAdminPerm('moderateUsers')
         && isValidUid(userId)
         && isValidBannedUser(incoming())
         && incoming().uid == userId
         && incoming().bannedByUid == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidUid(userId);
+      allow delete: if hasAdminPerm('moderateUsers') && isValidUid(userId);
     }
 
     match /playerAlerts/{alertId} {
-      allow get: if (isAdmin() && isValidId(alertId))
+      allow get: if (hasAdminPerm('sendAlerts') && isValidId(alertId))
         || (
           isAuthorizedPlayer()
           && isValidId(alertId)
@@ -368,29 +469,29 @@ service cloud.firestore {
             || resource.data.targetUid == ''
           )
         );
-      allow list: if isEmailAdmin()
+      allow list: if hasAdminPerm('sendAlerts')
         || (
           isAuthorizedPlayer()
           && (resource.data.targetUid == request.auth.uid || resource.data.targetUid == '')
         );
-      allow create: if isAdmin()
+      allow create: if hasAdminPerm('sendAlerts')
         && isValidId(alertId)
         && isValidPlayerAlert(incoming())
         && incoming().id == alertId
         && incoming().createdByUid == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isAdmin() && isValidId(alertId);
+      allow delete: if hasAdminPerm('sendAlerts') && isValidId(alertId);
     }
 
     match /feedbackReports/{reportId} {
-      allow get: if (isAdmin() && isValidId(reportId))
+      allow get: if (hasAdminPerm('manageInbox') && isValidId(reportId))
         || (
           isAuthorizedPlayer()
           && isValidId(reportId)
           && (resource == null || resource.data.reporterUid == request.auth.uid)
         );
-      allow list: if isEmailAdmin()
+      allow list: if hasAdminPerm('manageInbox')
         || (isAuthorizedPlayer() && resource.data.reporterUid == request.auth.uid);
       allow create: if isAuthorizedPlayer()
         && isValidId(reportId)
@@ -400,7 +501,7 @@ service cloud.firestore {
         && incoming().status == 'open'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
+      allow update: if hasAdminPerm('manageInbox')
         && isValidId(reportId)
         && isValidFeedbackReport(incoming())
         && incoming().id == existing().id
@@ -415,12 +516,12 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
-      allow delete: if isAdmin() && isValidId(reportId);
+      allow delete: if hasAdminPerm('manageInbox') && isValidId(reportId);
     }
 
     match /adminAuditLogs/{logId} {
-      allow get: if isAdmin() && isValidId(logId);
-      allow list: if isEmailAdmin();
+      allow get: if hasAdminPerm('viewAuditLog') && isValidId(logId);
+      allow list: if hasAdminPerm('viewAuditLog');
       allow create: if isAdmin()
         && isValidId(logId)
         && isValidAdminAuditLog(incoming())
@@ -582,7 +683,7 @@ service cloud.firestore {
     }
 
     function isAdminChessAbort() {
-      return isAdmin()
+      return hasAdminPerm('manageLiveRooms')
         && incoming().status == 'aborted'
         && incoming().endReason == 'aborted'
         && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -594,7 +695,7 @@ service cloud.firestore {
       allow get: if (isAuthorizedPlayer()
         && isValidUid(userId)
         && request.auth.uid == userId)
-        || (isAdmin() && isValidUid(userId));
+        || ((hasAdminPerm('viewOnlineUsers') || hasAdminPerm('moderateUsers')) && isValidUid(userId));
       allow list: if false;
       allow create: if isAuthorizedPlayer()
         && isValidUid(userId)
@@ -609,7 +710,7 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
         ) || (
-          isAdmin()
+          hasAdminPerm('moderateUsers')
           && isValidUid(userId)
           && isValidUserProfile(incoming())
           && incoming().uid == existing().uid
@@ -628,9 +729,9 @@ service cloud.firestore {
           || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
-        )) || (isAdmin() && isValidId(gameId));
+        )) || (hasAdminPerm('manageLiveRooms') && isValidId(gameId));
 
-      allow list: if isEmailAdmin()
+      allow list: if hasAdminPerm('manageLiveRooms')
         || (
           isAuthorizedPlayer()
           && (
@@ -676,7 +777,7 @@ service cloud.firestore {
         && isValidId(gameId)
         && resource.data.status == 'open'
         && resource.data.hostUid == request.auth.uid)
-        || (isAdmin() && isValidId(gameId));
+        || (hasAdminPerm('manageLiveRooms') && isValidId(gameId));
     }
 
     function isValidChessChatMessage(data) {
@@ -706,7 +807,7 @@ service cloud.firestore {
       allow get: if isValidId(gameId)
         && isValidId(messageId)
         && (
-          isAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/chessGames/$(gameId))
@@ -715,7 +816,7 @@ service cloud.firestore {
         );
       allow list: if isValidId(gameId)
         && (
-          isEmailAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/chessGames/$(gameId))
@@ -739,7 +840,7 @@ service cloud.firestore {
           || (incoming().senderColor == 'b' && get(/databases/$(database)/documents/chessGames/$(gameId)).data.blackUid == request.auth.uid)
         );
       allow update: if false;
-      allow delete: if isAdmin() && isValidId(gameId) && isValidId(messageId);
+      allow delete: if hasAdminPerm('manageLiveRooms') && isValidId(gameId) && isValidId(messageId);
     }
 
     function isValidSingleplayerChessGame(data) {
@@ -778,8 +879,8 @@ service cloud.firestore {
           isAuthorizedPlayer()
           && isValidMatchId(matchId)
           && (resource == null || resource.data.uid == request.auth.uid)
-        ) || (isAdmin() && isValidMatchId(matchId));
-      allow list: if isAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
+        ) || (hasAdminPerm('spectateSolo') && isValidMatchId(matchId));
+      allow list: if hasAdminPerm('spectateSolo') || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
       allow create: if isAuthorizedPlayer()
         && isValidMatchId(matchId)
         && isValidSingleplayerChessGame(incoming())
@@ -802,7 +903,7 @@ service cloud.firestore {
           'playedAt', 'updatedAt'
         ]);
       allow delete: if (isAuthorizedPlayer() && isValidMatchId(matchId) && resource.data.uid == request.auth.uid)
-        || (isAdmin() && isValidMatchId(matchId));
+        || (hasAdminPerm('spectateSolo') && isValidMatchId(matchId));
     }
 
     function isValidAdminChatThread(data) {
@@ -849,15 +950,15 @@ service cloud.firestore {
     match /adminChats/{chatId} {
       allow get: if isValidChatId(chatId)
         && (
-          isAdmin()
+          hasAdminPerm('managePms')
           || (
             isAuthorizedPlayer()
             && (resource == null || resource.data.playerUid == request.auth.uid)
           )
         );
-      allow list: if isEmailAdmin()
+      allow list: if hasAdminPerm('managePms')
         || (isAuthorizedPlayer() && resource.data.playerUid == request.auth.uid);
-      allow create: if isAdmin()
+      allow create: if hasAdminPerm('managePms')
         && isValidChatId(chatId)
         && isValidAdminChatThread(incoming())
         && incoming().id == chatId
@@ -873,7 +974,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            isAdmin()
+            hasAdminPerm('managePms')
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'playerName', 'adminUid', 'adminName', 'status',
               'lastMessageText', 'lastSenderRole', 'unreadForPlayer', 'unreadForAdmin', 'updatedAt'
@@ -901,14 +1002,14 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isAdmin() && isValidChatId(chatId);
+      allow delete: if hasAdminPerm('managePms') && isValidChatId(chatId);
     }
 
     match /adminChats/{chatId}/messages/{messageId} {
       allow get: if isValidChatId(chatId)
         && isValidId(messageId)
         && (
-          isAdmin()
+          hasAdminPerm('managePms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/adminChats/$(chatId))
@@ -917,7 +1018,7 @@ service cloud.firestore {
         );
       allow list: if isValidChatId(chatId)
         && (
-          isEmailAdmin()
+          hasAdminPerm('managePms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/adminChats/$(chatId))
@@ -934,7 +1035,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && existsAfter(/databases/$(database)/documents/adminChats/$(chatId))
         && (
-          (isAdmin() && incoming().senderRole == 'admin')
+          (hasAdminPerm('managePms') && incoming().senderRole == 'admin')
           || (
             exists(/databases/$(database)/documents/adminChats/$(chatId))
             && get(/databases/$(database)/documents/adminChats/$(chatId)).data.playerUid == request.auth.uid
@@ -943,7 +1044,7 @@ service cloud.firestore {
           )
         );
       allow update: if false;
-      allow delete: if isAdmin() && isValidChatId(chatId) && isValidId(messageId);
+      allow delete: if hasAdminPerm('managePms') && isValidChatId(chatId) && isValidId(messageId);
     }
 
     function isValidPoolGame(data) {
@@ -1044,7 +1145,7 @@ service cloud.firestore {
     }
 
     function isAdminPoolAbort() {
-      return isAdmin()
+      return hasAdminPerm('manageLiveRooms')
         && incoming().status == 'aborted'
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'endReason', 'lastStatusText', 'updatedAt'
@@ -1060,9 +1161,9 @@ service cloud.firestore {
           || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
-        )) || (isAdmin() && isValidId(gameId));
+        )) || (hasAdminPerm('manageLiveRooms') && isValidId(gameId));
 
-      allow list: if isEmailAdmin()
+      allow list: if hasAdminPerm('manageLiveRooms')
         || (
           isAuthorizedPlayer()
           && (
@@ -1106,7 +1207,7 @@ service cloud.firestore {
         && isValidId(gameId)
         && resource.data.status == 'open'
         && resource.data.hostUid == request.auth.uid)
-        || (isAdmin() && isValidId(gameId));
+        || (hasAdminPerm('manageLiveRooms') && isValidId(gameId));
     }
 
     function isValidDriftRoom(data) {
@@ -1212,7 +1313,7 @@ service cloud.firestore {
     }
 
     function isAdminDriftAbort() {
-      return isAdmin()
+      return hasAdminPerm('manageLiveRooms')
         && incoming().status == 'aborted'
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'endReason', 'updatedAt'
@@ -1228,9 +1329,9 @@ service cloud.firestore {
           || resource.data.visibility in ['public', 'link']
           || resource.data.hostUid == request.auth.uid
           || resource.data.guestUid == request.auth.uid
-        )) || (isAdmin() && isValidId(roomId));
+        )) || (hasAdminPerm('manageLiveRooms') && isValidId(roomId));
 
-      allow list: if isEmailAdmin()
+      allow list: if hasAdminPerm('manageLiveRooms')
         || (
           isAuthorizedPlayer()
           && (
@@ -1277,7 +1378,7 @@ service cloud.firestore {
         && isValidId(roomId)
         && resource.data.status == 'open'
         && resource.data.hostUid == request.auth.uid)
-        || (isAdmin() && isValidId(roomId));
+        || (hasAdminPerm('manageLiveRooms') && isValidId(roomId));
     }
 
     function isValidSketchRoom(data) {
@@ -1479,7 +1580,7 @@ service cloud.firestore {
     }
 
     function isAdminSketchAbort() {
-      return isAdmin()
+      return hasAdminPerm('manageLiveRooms')
         && hasUnchangedSketchHost()
         && incoming().status == 'aborted'
         && incoming().phase == 'game-over'
@@ -1496,9 +1597,9 @@ service cloud.firestore {
           || resource.data.status == 'open'
           || resource.data.visibility in ['public', 'link']
           || (request.auth.uid in resource.data.playerUids)
-        )) || (isAdmin() && isValidId(roomId));
+        )) || (hasAdminPerm('manageLiveRooms') && isValidId(roomId));
 
-      allow list: if isEmailAdmin()
+      allow list: if hasAdminPerm('manageLiveRooms')
         || (
           isAuthorizedPlayer()
           && (
@@ -1559,7 +1660,7 @@ service cloud.firestore {
         && isValidId(roomId)
         && resource.data.status == 'open'
         && resource.data.hostUid == request.auth.uid)
-        || (isAdmin() && isValidId(roomId));
+        || (hasAdminPerm('manageLiveRooms') && isValidId(roomId));
     }
 
     function isValidSketchPlayer(data) {
@@ -1588,7 +1689,7 @@ service cloud.firestore {
       allow get: if isValidId(roomId)
         && isValidUid(playerId)
         && (
-          isAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
@@ -1600,7 +1701,7 @@ service cloud.firestore {
         );
       allow list: if isValidId(roomId)
         && (
-          isEmailAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
@@ -1642,7 +1743,7 @@ service cloud.firestore {
           'nickname', 'avatarColor', 'score', 'roundDelta', 'streak', 'guessedTurnSeq', 'updatedAt'
         ]);
       allow delete: if (isAuthorizedPlayer() && isValidId(roomId) && isValidUid(playerId) && request.auth.uid == playerId)
-        || (isAdmin() && isValidId(roomId) && isValidUid(playerId));
+        || (hasAdminPerm('manageLiveRooms') && isValidId(roomId) && isValidUid(playerId));
     }
 
     function isValidSketchStroke(data) {
@@ -1669,7 +1770,7 @@ service cloud.firestore {
       allow get: if isValidId(roomId)
         && isValidSketchItemId(strokeId)
         && (
-          isAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
@@ -1678,7 +1779,7 @@ service cloud.firestore {
         );
       allow list: if isValidId(roomId)
         && (
-          isEmailAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
@@ -1700,7 +1801,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid
         && incoming().turnSeq == get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.turnSeq;
       allow update: if false;
-      allow delete: if isAdmin()
+      allow delete: if (hasAdminPerm('manageLiveRooms') && isValidId(roomId) && isValidSketchItemId(strokeId))
         || (
           isAuthorizedPlayer()
           && isValidId(roomId)
@@ -1732,7 +1833,7 @@ service cloud.firestore {
       allow get: if isValidId(roomId)
         && isValidSketchItemId(messageId)
         && (
-          isAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
@@ -1741,7 +1842,7 @@ service cloud.firestore {
         );
       allow list: if isValidId(roomId)
         && (
-          isEmailAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
@@ -1760,7 +1861,7 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
         && (request.auth.uid in get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.playerUids);
       allow update: if false;
-      allow delete: if isAdmin() && isValidId(roomId) && isValidSketchItemId(messageId);
+      allow delete: if hasAdminPerm('manageLiveRooms') && isValidId(roomId) && isValidSketchItemId(messageId);
     }
 
     function isValidSketchDrawerSecret(data) {
@@ -1784,7 +1885,7 @@ service cloud.firestore {
       allow get: if isValidId(roomId)
         && secretId == 'current'
         && (
-          isAdmin()
+          hasAdminPerm('manageLiveRooms')
           || (
             isAuthorizedPlayer()
             && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
@@ -1801,7 +1902,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/sketchRooms/$(roomId))
         && get(/databases/$(database)/documents/sketchRooms/$(roomId)).data.drawerUid == request.auth.uid;
-      allow delete: if isAdmin() && isValidId(roomId) && secretId == 'current';
+      allow delete: if hasAdminPerm('manageLiveRooms') && isValidId(roomId) && secretId == 'current';
     }
 
     function isValidLiveArcadeSession(data) {
@@ -1832,8 +1933,8 @@ service cloud.firestore {
           isAuthorizedPlayer()
           && isValidMatchId(sessionId)
           && (resource == null || resource.data.uid == request.auth.uid)
-        ) || (isAdmin() && isValidMatchId(sessionId));
-      allow list: if isAdmin() || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
+        ) || (hasAdminPerm('spectateSolo') && isValidMatchId(sessionId));
+      allow list: if hasAdminPerm('spectateSolo') || (isAuthorizedPlayer() && resource.data.uid == request.auth.uid);
       allow create: if isAuthorizedPlayer()
         && isValidMatchId(sessionId)
         && isValidLiveArcadeSession(incoming())
@@ -1855,7 +1956,7 @@ service cloud.firestore {
           'status', 'headline', 'stateJson', 'startedAtMs', 'updatedAt'
         ]);
       allow delete: if (isAuthorizedPlayer() && isValidMatchId(sessionId) && resource.data.uid == request.auth.uid)
-        || (isAdmin() && isValidMatchId(sessionId));
+        || (hasAdminPerm('spectateSolo') && isValidMatchId(sessionId));
     }
 
     function isValidXpResetCommand(data) {
@@ -1869,16 +1970,16 @@ service cloud.firestore {
     }
 
     match /xpResets/{userId} {
-      allow get: if (isAdmin() && isValidUid(userId))
+      allow get: if (hasAdminPerm('manageXpResets') && isValidUid(userId))
         || (isAuthorizedPlayer() && isValidUid(userId) && request.auth.uid == userId);
-      allow list: if isEmailAdmin();
-      allow create, update: if isAdmin()
+      allow list: if hasAdminPerm('manageXpResets');
+      allow create, update: if hasAdminPerm('manageXpResets')
         && isValidUid(userId)
         && isValidXpResetCommand(incoming())
         && incoming().uid == userId
         && incoming().resetByUid == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidUid(userId);
+      allow delete: if hasAdminPerm('manageXpResets') && isValidUid(userId);
     }
   }
 }
