@@ -496,63 +496,160 @@ function computeSideSummary(analyses: MoveAnalysis[]): SideAccuracySummary {
   };
 }
 
+interface SearchJobOptions {
+  skillLevel: number;
+  depth?: number;
+  movetime: number;
+  multiPv?: number;
+  startFen?: string;
+}
+
+interface SearchResult {
+  bestMove: string;
+  cp: number;
+  mate: number | null;
+  candidates: CandidateMove[];
+}
+
+interface ActiveSearchHandle {
+  id: number;
+  aborted: boolean;
+  abort: (reason?: string) => void;
+  onBestMove: (uciMove: string) => void;
+  onWorkerFatal: (err: Error) => void;
+}
+
 class StockfishEngineService {
   private worker: Worker | null = null;
   private workerBlobUrl: string | null = null;
   private readyPromise: Promise<void> | null = null;
   private isReady = false;
   private isSearching = false;
-  private drainPromise: Promise<void> | null = null;
-  private drainResolve: (() => void) | null = null;
   private lastMultiPv: number | null = null;
   private lastSkillLevel: number | null = null;
-  private activeRequestId = 0;
-  private pendingResolve:
-    | ((result: {
-        bestMove: string;
-        cp: number;
-        mate: number | null;
-        candidates: CandidateMove[];
-      }) => void)
-    | null = null;
-  private pendingReject: ((err: Error) => void) | null = null;
-  private pendingId = 0;
+
+  private searchQueueTail: Promise<void> = Promise.resolve();
+  private nextSearchId = 0;
+  private cancelAllBeforeId = 0;
+
+  private activeSearch: ActiveSearchHandle | null = null;
+  private drainWaiter: ((kind: 'bestmove' | 'readyok' | 'reset') => void) | null = null;
+
   private lastInfoScore: { cp: number; mate: number | null } = { cp: 0, mate: null };
   private multiPvMap: Map<number, CandidateMove> = new Map();
 
   private createWorker(): Worker {
-    const workerUrl = new URL(
-      './stockfish/stockfish-19-lite-single.js',
-      window.location.href
-    ).toString();
+    const baseHref =
+      typeof document !== 'undefined' && document.baseURI
+        ? document.baseURI
+        : window.location.href;
+    const workerUrl = new URL('./stockfish/stockfish-19-lite-single.js', baseHref).toString();
     return new Worker(workerUrl);
   }
 
-  private requestStopAndDrain(): Promise<void> {
-    if (!this.worker || !this.isReady) {
+  private resetWorkerState(): void {
+    const active = this.activeSearch;
+    this.activeSearch = null;
+    if (active && !active.aborted) {
+      active.onWorkerFatal(new Error('Stockfish worker reset'));
+    }
+
+    this.drainWaiter?.('reset');
+    this.drainWaiter = null;
+
+    this.isSearching = false;
+    this.lastMultiPv = null;
+    this.lastSkillLevel = null;
+
+    if (this.worker) {
+      try {
+        this.worker.onmessage = null;
+        this.worker.onerror = null;
+        this.worker.onmessageerror = null;
+        this.worker.terminate();
+      } catch {
+        // Ignore worker termination failures
+      }
+      this.worker = null;
+    }
+
+    if (this.workerBlobUrl) {
+      URL.revokeObjectURL(this.workerBlobUrl);
+      this.workerBlobUrl = null;
+    }
+
+    this.isReady = false;
+    this.readyPromise = null;
+  }
+
+  private waitForWorkerDrain(worker: Worker): Promise<void> {
+    if (this.worker !== worker) {
       return Promise.resolve();
     }
-    if (this.drainPromise) {
-      return this.drainPromise;
-    }
-    this.drainPromise = new Promise<void>((resolve) => {
-      const timeout = window.setTimeout(() => {
-        this.isSearching = false;
-        this.drainResolve = null;
-        this.drainPromise = null;
-        resolve();
-      }, 2000);
-      this.drainResolve = () => {
-        window.clearTimeout(timeout);
-        this.isSearching = false;
-        this.drainResolve = null;
-        this.drainPromise = null;
-        resolve();
-      };
-      this.worker?.postMessage('stop');
-      this.worker?.postMessage('isready');
-    });
-    return this.drainPromise;
+
+    const waitForLine = (
+      expected: 'bestmove' | 'readyok',
+      timeoutMs: number
+    ): Promise<boolean> =>
+      new Promise<boolean>((resolve) => {
+        if (this.worker !== worker) {
+          resolve(false);
+          return;
+        }
+        const timer = window.setTimeout(() => {
+          if (this.drainWaiter === handler) {
+            this.drainWaiter = null;
+          }
+          resolve(false);
+        }, timeoutMs);
+
+        const handler = (kind: 'bestmove' | 'readyok' | 'reset') => {
+          if (kind === 'reset') {
+            window.clearTimeout(timer);
+            if (this.drainWaiter === handler) {
+              this.drainWaiter = null;
+            }
+            resolve(false);
+            return;
+          }
+          if (kind !== expected) return;
+          window.clearTimeout(timer);
+          if (this.drainWaiter === handler) {
+            this.drainWaiter = null;
+          }
+          resolve(true);
+        };
+
+        this.drainWaiter = handler;
+      });
+
+    return (async () => {
+      if (this.isSearching) {
+        try {
+          worker.postMessage('stop');
+        } catch {
+          this.resetWorkerState();
+          return;
+        }
+        const gotBestMove = await waitForLine('bestmove', 1200);
+        if (!gotBestMove || this.worker !== worker) {
+          this.resetWorkerState();
+          return;
+        }
+      }
+
+      // Send isready ONLY after bestmove has arrived so readyok cannot arrive before bestmove
+      try {
+        const readyWait = waitForLine('readyok', 800);
+        worker.postMessage('isready');
+        const gotReadyOk = await readyWait;
+        if (!gotReadyOk && this.worker === worker) {
+          this.resetWorkerState();
+        }
+      } catch {
+        this.resetWorkerState();
+      }
+    })();
   }
 
   private init(): Promise<void> {
@@ -563,7 +660,7 @@ class StockfishEngineService {
       return this.readyPromise;
     }
 
-    this.readyPromise = new Promise<void>((resolve, reject) => {
+    const readyPromise = new Promise<void>((resolve, reject) => {
       try {
         const worker = this.createWorker();
         this.worker = worker;
@@ -571,15 +668,17 @@ class StockfishEngineService {
         this.lastSkillLevel = null;
 
         let uciOk = false;
+        let settled = false;
 
         const timeout = window.setTimeout(() => {
-          if (!this.isReady) {
-            reject(new Error('Stockfish engine timed out while initializing.'));
-            this.terminate();
-          }
-        }, 20000);
+          if (settled || this.worker !== worker) return;
+          settled = true;
+          this.resetWorkerState();
+          reject(new Error('Stockfish engine timed out while initializing.'));
+        }, 15000);
 
-        worker.onmessage = (event: MessageEvent<string>) => {
+        worker.onmessage = (event: MessageEvent<unknown>) => {
+          if (this.worker !== worker) return;
           const line = typeof event.data === 'string' ? event.data.trim() : '';
           if (!line) return;
 
@@ -592,18 +691,19 @@ class StockfishEngineService {
           if (line === 'readyok') {
             if (!this.isReady) {
               this.isReady = true;
+              settled = true;
               window.clearTimeout(timeout);
               resolve();
               return;
             }
-            this.drainResolve?.();
+            this.drainWaiter?.('readyok');
             return;
           }
 
-          if (this.drainPromise) {
-            // Ignore info/bestmove lines belonging to an aborted/stopped search
+          if (this.drainWaiter) {
             if (line.startsWith('bestmove ')) {
               this.isSearching = false;
+              this.drainWaiter('bestmove');
             }
             return;
           }
@@ -642,44 +742,37 @@ class StockfishEngineService {
           if (line.startsWith('bestmove ')) {
             this.isSearching = false;
             const parts = line.split(/\s+/);
-            const uciMove = parts[1];
-            const resolver = this.pendingResolve;
-            const rejecter = this.pendingReject;
-            const reqId = this.pendingId;
-            const capturedScore = { ...this.lastInfoScore };
-            const candidates = Array.from(this.multiPvMap.entries())
-              .sort((a, b) => a[0] - b[0])
-              .map((entry) => entry[1]);
-
-            this.pendingResolve = null;
-            this.pendingReject = null;
-
-            if (reqId !== this.activeRequestId) {
-              return;
+            const uciMove = parts[1] ?? '';
+            const current = this.activeSearch;
+            if (current && !current.aborted) {
+              current.onBestMove(uciMove);
             }
+          }
+        };
 
-            if (!uciMove || uciMove === '(none)') {
-              rejecter?.(new Error('Stockfish returned no legal move.'));
-              return;
-            }
-
-            resolver?.({
-              bestMove: uciMove,
-              cp: capturedScore.cp,
-              mate: capturedScore.mate,
-              candidates,
-            });
+        const handleWorkerFailure = (msg: string) => {
+          if (this.worker !== worker) return;
+          window.clearTimeout(timeout);
+          const error = new Error(msg);
+          const wasInitPending = !settled;
+          settled = true;
+          const active = this.activeSearch;
+          this.activeSearch = null;
+          this.resetWorkerState();
+          if (wasInitPending) {
+            reject(error);
+          }
+          if (active && !active.aborted) {
+            active.onWorkerFatal(error);
           }
         };
 
         worker.onerror = (err) => {
-          window.clearTimeout(timeout);
-          const error = new Error(err.message || 'Stockfish worker error');
-          if (!this.isReady) {
-            reject(error);
-          }
-          this.pendingReject?.(error);
-          this.terminate();
+          handleWorkerFailure(err.message || 'Stockfish worker error');
+        };
+
+        worker.onmessageerror = () => {
+          handleWorkerFailure('Stockfish worker message decoding error');
         };
 
         worker.postMessage('uci');
@@ -689,44 +782,60 @@ class StockfishEngineService {
       }
     });
 
-    return this.readyPromise;
+    this.readyPromise = readyPromise;
+    return readyPromise;
   }
 
-  private async runSearch(
+  private async executeSingleSearchAttempt(
+    jobId: number,
     lanHistory: string[],
-    options: {
-      skillLevel: number;
-      depth?: number;
-      movetime: number;
-      multiPv?: number;
-      startFen?: string;
-    },
+    options: SearchJobOptions,
     signal?: AbortSignal
-  ): Promise<{
-    bestMove: string;
-    cp: number;
-    mate: number | null;
-    candidates: CandidateMove[];
-  }> {
-    this.activeRequestId += 1;
-    const requestId = this.activeRequestId;
-
-    await this.init();
-
-    if (signal?.aborted || requestId !== this.activeRequestId) {
-      throw new Error('Search cancelled');
-    }
-
-    if (this.isSearching || this.drainPromise) {
-      await this.requestStopAndDrain();
-      if (signal?.aborted || requestId !== this.activeRequestId) {
-        throw new Error('Search cancelled');
+  ): Promise<SearchResult> {
+    await new Promise<void>((resolve, reject) => {
+      if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+        reject(new Error('Search cancelled'));
+        return;
       }
-    }
+      let done = false;
+      const onAbort = () => {
+        if (done) return;
+        done = true;
+        reject(new Error('Search cancelled'));
+      };
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.init()
+        .then(() => {
+          signal?.removeEventListener('abort', onAbort);
+          if (done) return;
+          done = true;
+          if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+            reject(new Error('Search cancelled'));
+          } else {
+            resolve();
+          }
+        })
+        .catch((err) => {
+          signal?.removeEventListener('abort', onAbort);
+          if (done) return;
+          done = true;
+          reject(err instanceof Error ? err : new Error('Failed to initialize Stockfish'));
+        });
+    });
 
     const worker = this.worker;
-    if (!worker) {
+    if (!worker || !this.isReady) {
       throw new Error('Stockfish worker unavailable');
+    }
+
+    if (this.isSearching) {
+      await this.waitForWorkerDrain(worker);
+      if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+        throw new Error('Search cancelled');
+      }
+      if (this.worker !== worker || !this.isReady) {
+        throw new Error('Stockfish worker restarted');
+      }
     }
 
     this.lastInfoScore = { cp: 0, mate: null };
@@ -738,56 +847,217 @@ class StockfishEngineService {
         ? `position fen ${options.startFen}`
         : 'position startpos';
 
-    return new Promise((resolve, reject) => {
-      if (signal?.aborted || requestId !== this.activeRequestId) {
-        reject(new Error('Search cancelled'));
-        return;
-      }
+    let drainAfterAbortPromise: Promise<void> | null = null;
 
-      const onAbort = () => {
-        if (this.pendingId === requestId) {
-          this.pendingResolve = null;
-          this.pendingReject = null;
-          if (this.isSearching) {
-            void this.requestStopAndDrain();
+    try {
+      const result = await new Promise<SearchResult>((resolve, reject) => {
+        if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+          reject(new Error('Search cancelled'));
+          return;
+        }
+
+        let settled = false;
+        let watchdogTimer: number | null = null;
+
+        const cleanupTimersAndListeners = () => {
+          if (watchdogTimer !== null) {
+            window.clearTimeout(watchdogTimer);
+            watchdogTimer = null;
+          }
+          signal?.removeEventListener('abort', onAbort);
+          if (this.activeSearch === handle) {
+            this.activeSearch = null;
+          }
+        };
+
+        const abortSearch = (reason = 'Search cancelled') => {
+          if (settled) return;
+          settled = true;
+          handle.aborted = true;
+          cleanupTimersAndListeners();
+          if (this.isSearching && this.worker === worker) {
+            drainAfterAbortPromise = this.waitForWorkerDrain(worker);
+          }
+          reject(new Error(reason));
+        };
+
+        const onAbort = () => {
+          abortSearch('Search cancelled');
+        };
+
+        const handle: ActiveSearchHandle = {
+          id: jobId,
+          aborted: false,
+          abort: abortSearch,
+          onBestMove: (uciMove: string) => {
+            if (settled) return;
+            settled = true;
+            const capturedScore = { ...this.lastInfoScore };
+            const candidates = Array.from(this.multiPvMap.entries())
+              .sort((a, b) => a[0] - b[0])
+              .map((entry) => entry[1]);
+            cleanupTimersAndListeners();
+
+            if (!uciMove || uciMove === '(none)') {
+              reject(new Error('Stockfish returned no legal move.'));
+              return;
+            }
+
+            resolve({
+              bestMove: uciMove,
+              cp: capturedScore.cp,
+              mate: capturedScore.mate,
+              candidates,
+            });
+          },
+          onWorkerFatal: (err: Error) => {
+            if (settled) return;
+            settled = true;
+            cleanupTimersAndListeners();
+            reject(err);
+          },
+        };
+
+        this.activeSearch = handle;
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        const watchdogMs = Math.max(5000, options.movetime * 4 + 3500);
+        watchdogTimer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          handle.aborted = true;
+          cleanupTimersAndListeners();
+          if (this.worker === worker) {
+            this.resetWorkerState();
+          }
+          reject(new Error('Stockfish search timed out.'));
+        }, watchdogMs);
+
+        try {
+          const targetMultiPv = options.multiPv ?? 1;
+          if (this.lastMultiPv !== targetMultiPv) {
+            this.lastMultiPv = targetMultiPv;
+            worker.postMessage(`setoption name MultiPV value ${targetMultiPv}`);
+          }
+          if (this.lastSkillLevel !== options.skillLevel) {
+            this.lastSkillLevel = options.skillLevel;
+            worker.postMessage(`setoption name Skill Level value ${options.skillLevel}`);
+          }
+          if (lanHistory.length > 0) {
+            worker.postMessage(`${basePosition} moves ${lanHistory.join(' ')}`);
+          } else {
+            worker.postMessage(basePosition);
+          }
+
+          this.isSearching = true;
+          const goCmd = options.depth
+            ? `go depth ${options.depth} movetime ${options.movetime}`
+            : `go movetime ${options.movetime}`;
+          worker.postMessage(goCmd);
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            cleanupTimersAndListeners();
+            this.resetWorkerState();
+            reject(err instanceof Error ? err : new Error('Failed to post Stockfish command'));
           }
         }
-        reject(new Error('Search cancelled'));
-      };
+      });
 
-      signal?.addEventListener('abort', onAbort, { once: true });
-
-      this.pendingId = requestId;
-      this.pendingResolve = (res) => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve(res);
-      };
-      this.pendingReject = (err) => {
-        signal?.removeEventListener('abort', onAbort);
-        reject(err);
-      };
-
-      const targetMultiPv = options.multiPv ?? 1;
-      if (this.lastMultiPv !== targetMultiPv) {
-        this.lastMultiPv = targetMultiPv;
-        worker.postMessage(`setoption name MultiPV value ${targetMultiPv}`);
+      return result;
+    } finally {
+      if (drainAfterAbortPromise) {
+        await drainAfterAbortPromise;
       }
-      if (this.lastSkillLevel !== options.skillLevel) {
-        this.lastSkillLevel = options.skillLevel;
-        worker.postMessage(`setoption name Skill Level value ${options.skillLevel}`);
-      }
-      if (lanHistory.length > 0) {
-        worker.postMessage(`${basePosition} moves ${lanHistory.join(' ')}`);
-      } else {
-        worker.postMessage(basePosition);
-      }
+    }
+  }
 
-      this.isSearching = true;
-      const goCmd = options.depth
-        ? `go depth ${options.depth} movetime ${options.movetime}`
-        : `go movetime ${options.movetime}`;
-      worker.postMessage(goCmd);
+  private async executeSerializedSearch(
+    jobId: number,
+    lanHistory: string[],
+    options: SearchJobOptions,
+    signal?: AbortSignal
+  ): Promise<SearchResult> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+        throw new Error('Search cancelled');
+      }
+      try {
+        return await this.executeSingleSearchAttempt(jobId, lanHistory, options, signal);
+      } catch (err) {
+        if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+          throw new Error('Search cancelled');
+        }
+        const msg = err instanceof Error ? err.message : '';
+        if (msg === 'Search cancelled' || msg === 'Stockfish returned no legal move.') {
+          throw err;
+        }
+        if (attempt === 0) {
+          this.resetWorkerState();
+          continue;
+        }
+        throw err instanceof Error ? err : new Error('Stockfish search failed');
+      }
+    }
+    throw new Error('Stockfish search failed');
+  }
+
+  private async runSearch(
+    lanHistory: string[],
+    options: SearchJobOptions,
+    signal?: AbortSignal
+  ): Promise<SearchResult> {
+    const jobId = ++this.nextSearchId;
+    if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+      throw new Error('Search cancelled');
+    }
+
+    let releaseTurn!: () => void;
+    const myTurnDone = new Promise<void>((resolve) => {
+      releaseTurn = resolve;
     });
+
+    const prevTail = this.searchQueueTail;
+    this.searchQueueTail = myTurnDone;
+
+    let turnAcquired = false;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+          reject(new Error('Search cancelled'));
+          return;
+        }
+        let settled = false;
+        const onAbort = () => {
+          if (settled) return;
+          settled = true;
+          reject(new Error('Search cancelled'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        prevTail
+          .catch(() => {})
+          .finally(() => {
+            signal?.removeEventListener('abort', onAbort);
+            if (settled) return;
+            settled = true;
+            if (signal?.aborted || jobId <= this.cancelAllBeforeId) {
+              reject(new Error('Search cancelled'));
+            } else {
+              resolve();
+            }
+          });
+      });
+
+      turnAcquired = true;
+      return await this.executeSerializedSearch(jobId, lanHistory, options, signal);
+    } finally {
+      if (turnAcquired) {
+        releaseTurn();
+      } else {
+        void prevTail.catch(() => {}).finally(() => releaseTurn());
+      }
+    }
   }
 
   public async getBestMove(
@@ -1017,34 +1287,21 @@ class StockfishEngineService {
   }
 
   public cancelPending() {
-    this.activeRequestId += 1;
-    this.pendingResolve = null;
-    this.pendingReject = null;
-    if (this.worker && this.isReady && this.isSearching) {
-      void this.requestStopAndDrain();
+    this.cancelAllBeforeId = Math.max(this.cancelAllBeforeId, this.nextSearchId);
+    const active = this.activeSearch;
+    if (active && !active.aborted) {
+      active.abort('Search cancelled');
     }
   }
 
   public terminate() {
-    this.activeRequestId += 1;
-    this.pendingResolve = null;
-    this.pendingReject = null;
-    this.drainResolve?.();
-    this.drainResolve = null;
-    this.drainPromise = null;
-    this.isSearching = false;
-    this.lastMultiPv = null;
-    this.lastSkillLevel = null;
-    if (this.worker) {
-      this.worker.terminate();
-      this.worker = null;
+    this.cancelAllBeforeId = Math.max(this.cancelAllBeforeId, this.nextSearchId);
+    const active = this.activeSearch;
+    this.activeSearch = null;
+    if (active && !active.aborted) {
+      active.abort('Search cancelled');
     }
-    if (this.workerBlobUrl) {
-      URL.revokeObjectURL(this.workerBlobUrl);
-      this.workerBlobUrl = null;
-    }
-    this.isReady = false;
-    this.readyPromise = null;
+    this.resetWorkerState();
   }
 }
 

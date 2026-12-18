@@ -31,6 +31,8 @@ const GAME_TITLES: Record<AdminControlledGameId, string> = {
   heist: 'Metro Heist 3D',
   referee: 'Pitch Official: Referee Sim',
   sketch: 'SketchRush Solo',
+  hookshot: 'Hookshot Courier',
+  autobahn: 'Autobahn Sim',
 };
 
 const POOL_BALL_COLORS: Record<number, string> = {

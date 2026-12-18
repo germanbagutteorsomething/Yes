@@ -45,6 +45,7 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
 
   const chessRef = useRef<Chess>(new Chess(drill.fen));
   const abortRef = useRef<AbortController | null>(null);
+  const hintAbortRef = useRef<AbortController | null>(null);
 
   const [fen, setFen] = useState<string>(drill.fen);
   const [lanMoves, setLanMoves] = useState<string[]>([]);
@@ -62,6 +63,7 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
 
   const resetDrill = useCallback((target: EndgameDrillDefinition) => {
     abortRef.current?.abort();
+    hintAbortRef.current?.abort();
     stockfishService.cancelPending();
     chessRef.current = new Chess(target.fen);
     setFen(target.fen);
@@ -79,6 +81,7 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
     resetDrill(drill);
     return () => {
       abortRef.current?.abort();
+      hintAbortRef.current?.abort();
       stockfishService.cancelPending();
     };
   }, [drill, resetDrill]);
@@ -99,7 +102,7 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
   }, [chessInstance, turn]);
 
   const applyMove = useCallback(
-    (from: Square, to: Square, promotion?: PromotionPiece) => {
+    (from: Square, to: Square, promotion?: PromotionPiece): boolean => {
       const chess = chessRef.current;
       try {
         const move = chess.move({ from, to, promotion });
@@ -142,8 +145,10 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
         } else {
           playChessSound('move', soundEnabled);
         }
+        return true;
       } catch {
         playChessSound('illegal', soundEnabled);
+        return false;
       }
     },
     [drill.humanColor, drill.id, drill.objective, onStatsChange, soundEnabled]
@@ -170,11 +175,21 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
         }
         if (controller.signal.aborted) return;
         setIsThinking(false);
-        applyMove(best.from as Square, best.to as Square, best.promotion);
+        const applied = applyMove(best.from as Square, best.to as Square, best.promotion);
+        if (!applied) {
+          const fallback = chessRef.current.moves({ verbose: true })[0];
+          if (fallback) {
+            applyMove(fallback.from, fallback.to, fallback.promotion as PromotionPiece | undefined);
+          }
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setIsThinking(false);
+          const fallback = chessRef.current.moves({ verbose: true })[0];
+          if (fallback) {
+            applyMove(fallback.from, fallback.to, fallback.promotion as PromotionPiece | undefined);
+          }
         }
       });
 
@@ -204,8 +219,9 @@ export const EndgamesWorkspace: React.FC<EndgamesWorkspaceProps> = ({
 
   const handleRequestHint = () => {
     if (resultText || turn !== drill.humanColor || isThinking) return;
+    hintAbortRef.current?.abort();
     const controller = new AbortController();
-    abortRef.current = controller;
+    hintAbortRef.current = controller;
     stockfishService
       .getHintMove(lanMoves, drill.fen, controller.signal)
       .then((best) => {

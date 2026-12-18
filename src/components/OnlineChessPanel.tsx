@@ -157,9 +157,26 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
 
   if (!authReady) {
     return (
-      <section className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
-        <Loader2 className="w-4 h-4 animate-spin text-emerald-700 dark:text-emerald-400" />
-        <span>Connecting to Online Arena…</span>
+      <section
+        role="status"
+        aria-live="polite"
+        className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-4 space-y-3"
+      >
+        <div className="flex items-center gap-2 text-xs font-medium text-stone-700 dark:text-stone-300">
+          <Loader2
+            className="w-4 h-4 animate-spin text-emerald-700 dark:text-emerald-400 shrink-0"
+            aria-hidden="true"
+          />
+          <span>Connecting to Online Arena…</span>
+        </div>
+        <div className="space-y-2" aria-hidden="true">
+          <div className="h-9 w-full overflow-hidden rounded-lg bg-stone-100 dark:bg-stone-800">
+            <div className="h-full w-full bg-gradient-to-r from-transparent via-stone-200/70 dark:via-white/10 to-transparent animate-sq8-shimmer" />
+          </div>
+          <div className="h-9 w-4/5 overflow-hidden rounded-lg bg-stone-100 dark:bg-stone-800">
+            <div className="h-full w-full bg-gradient-to-r from-transparent via-stone-200/70 dark:via-white/10 to-transparent animate-sq8-shimmer" />
+          </div>
+        </div>
       </section>
     );
   }

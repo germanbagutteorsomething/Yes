@@ -235,6 +235,8 @@ const AREA_LABELS: Record<AdminActiveArea, string> = {
   striker: 'Striker 3D',
   referee: 'Referee Sim',
   sketch: 'SketchRush Online',
+  hookshot: 'Hookshot Courier',
+  autobahn: 'Autobahn Sim',
 };
 
 const QUEST_METRICS_BY_GAME: Record<
@@ -276,6 +278,14 @@ const QUEST_METRICS_BY_GAME: Record<
   sketch: [
     { id: 'sketchGuesses', label: 'SketchRush Words Guessed' },
     { id: 'sketchWins', label: 'SketchRush Party Wins' },
+  ],
+  hookshot: [
+    { id: 'hookshotDeliveries', label: 'Hookshot Rooftop Deliveries' },
+    { id: 'hookshotMedals', label: 'Hookshot Medals Earned' },
+  ],
+  autobahn: [
+    { id: 'autobahnKm', label: 'Autobahn Kilometers Driven' },
+    { id: 'autobahnQuests', label: 'Autobahn Side Quests Completed' },
   ],
 };
 

@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type PieceSymbol, type Square } from 'chess.js';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  Anchor,
   Archive,
   ArrowUpDown,
   BarChart3,
   BookOpen,
+  CarFront,
   ChevronLeft,
   ChevronRight,
   CircleDot,
@@ -47,19 +49,13 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { AdminPanelModal } from './components/AdminPanelModal';
-import { ArchiveWorkspace } from './components/ArchiveWorkspace';
-import { BrawlGameWorkspace } from './components/BrawlGameWorkspace';
 import { ChessBoard } from './components/ChessBoard';
 import { ChessStartScreen, type SetupOpponentChoice } from './components/ChessStartScreen';
 import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
-import { DriftGameWorkspace } from './components/DriftGameWorkspace';
-import { EndgamesWorkspace } from './components/EndgamesWorkspace';
 import { EvalBar, formatEvalLabel } from './components/EvalBar';
 import { GamesHub } from './components/GamesHub';
-import { HeistGameWorkspace } from './components/HeistGameWorkspace';
-import { LearnWorkspace } from './components/LearnWorkspace';
 import { LiveCoachPanel } from './components/LiveCoachPanel';
+import { GameLoadingScreen, ModalLoadingScreen } from './components/LoadingScreen';
 import { MatchAnalysisPanel } from './components/MatchAnalysisPanel';
 import { MoveHistoryPanel } from './components/MoveHistoryPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -67,15 +63,60 @@ import { OnlineChessChatPanel } from './components/OnlineChessChatPanel';
 import { OnlineChessPanel } from './components/OnlineChessPanel';
 import { OpeningCoachPanel } from './components/OpeningCoachPanel';
 import { PlayerBar } from './components/PlayerBar';
-import { PlayerPmModal } from './components/PlayerPmModal';
-import { PlayerReportModal } from './components/PlayerReportModal';
-import { PoolGameWorkspace } from './components/PoolGameWorkspace';
-import { PuzzlesWorkspace } from './components/PuzzlesWorkspace';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { RefereeGameWorkspace } from './components/RefereeGameWorkspace';
-import { SketchGameWorkspace } from './components/SketchGameWorkspace';
-import { SkiGameWorkspace } from './components/SkiGameWorkspace';
-import { StrikerGameWorkspace } from './components/StrikerGameWorkspace';
+import { chunkLoaders, prefetchGameChunk } from './utils/lazyChunks';
+
+const AdminPanelModal = lazy(() =>
+  chunkLoaders.admin().then((m) => ({ default: m.AdminPanelModal }))
+);
+const ArchiveWorkspace = lazy(() =>
+  chunkLoaders.archive().then((m) => ({ default: m.ArchiveWorkspace }))
+);
+const BrawlGameWorkspace = lazy(() =>
+  chunkLoaders.brawl().then((m) => ({ default: m.BrawlGameWorkspace }))
+);
+const DriftGameWorkspace = lazy(() =>
+  chunkLoaders.drift().then((m) => ({ default: m.DriftGameWorkspace }))
+);
+const EndgamesWorkspace = lazy(() =>
+  chunkLoaders.endgames().then((m) => ({ default: m.EndgamesWorkspace }))
+);
+const HeistGameWorkspace = lazy(() =>
+  chunkLoaders.heist().then((m) => ({ default: m.HeistGameWorkspace }))
+);
+const LearnWorkspace = lazy(() =>
+  chunkLoaders.learn().then((m) => ({ default: m.LearnWorkspace }))
+);
+const PlayerPmModal = lazy(() =>
+  chunkLoaders.pm().then((m) => ({ default: m.PlayerPmModal }))
+);
+const PlayerReportModal = lazy(() =>
+  chunkLoaders.report().then((m) => ({ default: m.PlayerReportModal }))
+);
+const PoolGameWorkspace = lazy(() =>
+  chunkLoaders.pool().then((m) => ({ default: m.PoolGameWorkspace }))
+);
+const PuzzlesWorkspace = lazy(() =>
+  chunkLoaders.puzzles().then((m) => ({ default: m.PuzzlesWorkspace }))
+);
+const RefereeGameWorkspace = lazy(() =>
+  chunkLoaders.referee().then((m) => ({ default: m.RefereeGameWorkspace }))
+);
+const HookshotGameWorkspace = lazy(() =>
+  chunkLoaders.hookshot().then((m) => ({ default: m.HookshotGameWorkspace }))
+);
+const AutobahnGameWorkspace = lazy(() =>
+  chunkLoaders.autobahn().then((m) => ({ default: m.AutobahnGameWorkspace }))
+);
+const SketchGameWorkspace = lazy(() =>
+  chunkLoaders.sketch().then((m) => ({ default: m.SketchGameWorkspace }))
+);
+const SkiGameWorkspace = lazy(() =>
+  chunkLoaders.ski().then((m) => ({ default: m.SkiGameWorkspace }))
+);
+const StrikerGameWorkspace = lazy(() =>
+  chunkLoaders.striker().then((m) => ({ default: m.StrikerGameWorkspace }))
+);
 import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
 import { detectOpening } from './data/openings';
 import { useFullscreen } from './hooks/useFullscreen';
@@ -233,6 +274,7 @@ import {
   findKingSquare,
   generateVariantStartFen,
   getThreeCheckCounts,
+  getVariantLegalMoves,
   isVariantMoveLegal,
 } from './utils/variants';
 
@@ -387,11 +429,12 @@ export default function App() {
   const engineAbortRef = useRef<AbortController | null>(null);
   const analysisAbortRef = useRef<AbortController | null>(null);
   const hintAbortRef = useRef<AbortController | null>(null);
+  const coachPlanAbortRef = useRef<AbortController | null>(null);
   const currentMatchIdRef = useRef<string | null>(null);
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
   const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
@@ -492,6 +535,7 @@ export default function App() {
   const [viewIndex, setViewIndex] = useState<number | null>(null);
   const [isEngineThinking, setIsEngineThinking] = useState<boolean>(false);
   const [engineError, setEngineError] = useState<string | null>(null);
+  const [retryEngineTurnNonce, setRetryEngineTurnNonce] = useState<number>(0);
 
   // Premoves, hints, annotations
   const [premove, setPremove] = useState<Premove | null>(null);
@@ -1672,6 +1716,7 @@ export default function App() {
       engineAbortRef.current?.abort();
       analysisAbortRef.current?.abort();
       hintAbortRef.current?.abort();
+      coachPlanAbortRef.current?.abort();
       stockfishService.terminate();
     };
   }, []);
@@ -2983,13 +3028,33 @@ export default function App() {
           const plyBeforeReply = moves.length;
 
           if (best.dropPiece) {
-            executeCrazyhouseDropRef.current(best.dropPiece, best.to as Square);
+            const dropped = executeCrazyhouseDropRef.current(best.dropPiece, best.to as Square);
+            if (!dropped) {
+              const fallback = getVariantLegalMoves(chessRef.current, variant)[0];
+              if (fallback) {
+                executeMoveRef.current(
+                  fallback.from,
+                  fallback.to,
+                  fallback.promotion as PromotionPiece | undefined
+                );
+              }
+            }
           } else {
-            const moved = executeMoveRef.current(
+            let moved = executeMoveRef.current(
               best.from as Square,
               best.to as Square,
               best.promotion
             );
+            if (!moved) {
+              const fallback = getVariantLegalMoves(chessRef.current, variant)[0];
+              if (fallback) {
+                moved = executeMoveRef.current(
+                  fallback.from,
+                  fallback.to,
+                  fallback.promotion as PromotionPiece | undefined
+                );
+              }
+            }
             if (moved && variant !== 'crazyhouse' && variant !== 'bomb') {
               const afterChess = chessRef.current;
               const lastPlayed = afterChess.history({ verbose: true }).at(-1);
@@ -3026,9 +3091,10 @@ export default function App() {
           if (cancelled || controller.signal.aborted) return;
           setIsCoachEvaluating(false);
           setIsEngineThinking(false);
-          setEngineError(
-            err instanceof Error ? err.message : 'Coach failed to respond.'
-          );
+          const msg = err instanceof Error ? err.message : 'Coach failed to respond.';
+          if (msg !== 'Search cancelled') {
+            setEngineError(msg);
+          }
         }
       };
 
@@ -3076,17 +3142,42 @@ export default function App() {
         if (controller.signal.aborted) return;
         setIsEngineThinking(false);
         if (best.dropPiece) {
-          executeCrazyhouseDropRef.current(best.dropPiece, best.to as Square);
+          const dropped = executeCrazyhouseDropRef.current(best.dropPiece, best.to as Square);
+          if (!dropped) {
+            const fallback = getVariantLegalMoves(chessRef.current, variant)[0];
+            if (fallback) {
+              executeMoveRef.current(
+                fallback.from,
+                fallback.to,
+                fallback.promotion as PromotionPiece | undefined
+              );
+            }
+          }
         } else {
-          executeMoveRef.current(best.from as Square, best.to as Square, best.promotion);
+          const moved = executeMoveRef.current(
+            best.from as Square,
+            best.to as Square,
+            best.promotion
+          );
+          if (!moved) {
+            const fallback = getVariantLegalMoves(chessRef.current, variant)[0];
+            if (fallback) {
+              executeMoveRef.current(
+                fallback.from,
+                fallback.to,
+                fallback.promotion as PromotionPiece | undefined
+              );
+            }
+          }
         }
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
         setIsEngineThinking(false);
-        setEngineError(
-          err instanceof Error ? err.message : 'Engine failed to respond.'
-        );
+        const msg = err instanceof Error ? err.message : 'Engine failed to respond.';
+        if (msg !== 'Search cancelled') {
+          setEngineError(msg);
+        }
       });
 
     return () => {
@@ -3117,6 +3208,7 @@ export default function App() {
     moves,
     openingInfo,
     opponentKind,
+    retryEngineTurnNonce,
     soundEnabled,
     startFen,
     turn,
@@ -3361,7 +3453,9 @@ export default function App() {
     }
     setIsCoachFetchingPlan(true);
     try {
+      coachPlanAbortRef.current?.abort();
       const controller = new AbortController();
+      coachPlanAbortRef.current = controller;
       const cached = liveEvalCacheRef.current.get(fen);
       const evalResult =
         cached ??
@@ -3373,6 +3467,7 @@ export default function App() {
           fen,
           12
         ));
+      if (controller.signal.aborted) return;
       liveEvalCacheRef.current.set(fen, evalResult);
       const tip = buildCoachPositionPlanTip({
         coach: currentCoach,
@@ -4163,10 +4258,20 @@ export default function App() {
     return analysisResult.moves[idx]?.evalAfter ?? analysisResult.startEval;
   }, [analysisResult, moves.length, viewIndex]);
 
+  const isAiTurnPending =
+    activeGame === 'chess' &&
+    activeView === 'play' &&
+    chessPlayPhase === 'playing' &&
+    !isPlanningMode &&
+    gameMode === 'stockfish' &&
+    !gameResult &&
+    !isAnalyzing &&
+    turn !== humanColor;
+
   // Real-time check for brilliant rook sacrifices during play or planning
   useEffect(() => {
     if (!pendingRookSacCheck) return;
-    if (isAnalyzing || isEngineThinking || isFetchingHint) return;
+    if (isAnalyzing || isEngineThinking || isFetchingHint || isAiTurnPending) return;
 
     let cancelled = false;
     const controller = new AbortController();
@@ -4249,13 +4354,13 @@ export default function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [isAnalyzing, isEngineThinking, isFetchingHint, pendingRookSacCheck, soundEnabled, triggerBrilliantEdit]);
+  }, [isAiTurnPending, isAnalyzing, isEngineThinking, isFetchingHint, pendingRookSacCheck, soundEnabled, triggerBrilliantEdit]);
 
   // Live background Stockfish evaluation for the Advantage Bar (solo, planning, and review)
   useEffect(() => {
     if (!canShowEvalBar || !showEvalBar) return;
     if (!isPlanningMode && analysisDisplayedEval) return;
-    if (isAnalyzing || isEngineThinking || isFetchingHint || pendingRookSacCheck) return;
+    if (isAnalyzing || isEngineThinking || isFetchingHint || pendingRookSacCheck || isAiTurnPending) return;
 
     const cached = liveEvalCacheRef.current.get(effectiveDisplayFen);
     if (cached) {
@@ -4309,6 +4414,7 @@ export default function App() {
     canShowEvalBar,
     effectiveDisplayFen,
     effectiveTurn,
+    isAiTurnPending,
     isAnalyzing,
     isEngineThinking,
     isFetchingHint,
@@ -4577,6 +4683,24 @@ export default function App() {
     setActiveGame('sketch');
   }, []);
 
+  const handleSelectHookshot = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('hookshot');
+  }, []);
+
+  const handleSelectAutobahn = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('autobahn');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -4586,7 +4710,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -4650,6 +4774,18 @@ export default function App() {
       label: 'SketchRush',
       icon: <Palette className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectSketch,
+    },
+    {
+      id: 'hookshot',
+      label: 'Hookshot',
+      icon: <Anchor className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectHookshot,
+    },
+    {
+      id: 'autobahn',
+      label: 'Autobahn',
+      icon: <CarFront className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectAutobahn,
     },
   ];
 
@@ -4948,7 +5084,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -5167,6 +5303,8 @@ export default function App() {
             onSelectStriker={handleSelectStriker}
             onSelectReferee={handleSelectReferee}
             onSelectSketch={handleSelectSketch}
+            onSelectHookshot={handleSelectHookshot}
+            onSelectAutobahn={handleSelectAutobahn}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
@@ -5195,105 +5333,142 @@ export default function App() {
             isAdminUser={adminStatus.isAdmin}
             onOpenAdmin={() => setAdminModalOpen(true)}
             onOpenReport={() => setReportModalOpen(true)}
+            onPrefetchGame={prefetchGameChunk}
           />
         )}
 
         {activeGame === 'ski' && (
-          <SkiGameWorkspace
-            soundEnabled={soundEnabled}
-            legacyPhysics={skiLegacyPhysics}
-            onToggleLegacyPhysics={() => setSkiLegacyPhysics((prev) => !prev)}
-            requestedMapId={requestedSkiMapId}
-            requestedStartNonce={requestedSkiNonce}
-            featuredMapId={globalArcadeConfig.featuredSkiMapId}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            playerNickname={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="ski" />}>
+            <SkiGameWorkspace
+              soundEnabled={soundEnabled}
+              legacyPhysics={skiLegacyPhysics}
+              onToggleLegacyPhysics={() => setSkiLegacyPhysics((prev) => !prev)}
+              requestedMapId={requestedSkiMapId}
+              requestedStartNonce={requestedSkiNonce}
+              featuredMapId={globalArcadeConfig.featuredSkiMapId}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              playerNickname={onlineNickname}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'pool' && (
-          <PoolGameWorkspace
-            soundEnabled={soundEnabled}
-            initialOnlineRoomCode={requestedPoolRoomCode}
-            onClearInitialRoomCode={() => setRequestedPoolRoomCode(null)}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
-            guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
-            multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
-            activeBan={myBanRecord}
-            adminNicknameOverride={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="pool" />}>
+            <PoolGameWorkspace
+              soundEnabled={soundEnabled}
+              initialOnlineRoomCode={requestedPoolRoomCode}
+              onClearInitialRoomCode={() => setRequestedPoolRoomCode(null)}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+              guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+              multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+              activeBan={myBanRecord}
+              adminNicknameOverride={onlineNickname}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'heist' && (
-          <HeistGameWorkspace
-            soundEnabled={soundEnabled}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            playerNickname={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="heist" />}>
+            <HeistGameWorkspace
+              soundEnabled={soundEnabled}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              playerNickname={onlineNickname}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'drift' && (
-          <DriftGameWorkspace
-            soundEnabled={soundEnabled}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            initialDriftRoomCode={requestedDriftRoomCode}
-            onClearInitialDriftRoomCode={() => setRequestedDriftRoomCode(null)}
-            publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
-            guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
-            multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
-            activeBan={myBanRecord}
-            featuredTrackId={globalArcadeConfig.featuredDriftTrackId}
-            adminNicknameOverride={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="drift" />}>
+            <DriftGameWorkspace
+              soundEnabled={soundEnabled}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              initialDriftRoomCode={requestedDriftRoomCode}
+              onClearInitialDriftRoomCode={() => setRequestedDriftRoomCode(null)}
+              publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+              guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+              multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+              activeBan={myBanRecord}
+              featuredTrackId={globalArcadeConfig.featuredDriftTrackId}
+              adminNicknameOverride={onlineNickname}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'brawl' && (
-          <BrawlGameWorkspace
-            soundEnabled={soundEnabled}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            playerNickname={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="brawl" />}>
+            <BrawlGameWorkspace
+              soundEnabled={soundEnabled}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              playerNickname={onlineNickname}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'striker' && (
-          <StrikerGameWorkspace
-            soundEnabled={soundEnabled}
-            onToggleSound={() => setSoundEnabled((s) => !s)}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            playerNickname={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="striker" />}>
+            <StrikerGameWorkspace
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              playerNickname={onlineNickname}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'referee' && (
-          <RefereeGameWorkspace
-            soundEnabled={soundEnabled}
-            onToggleSound={() => setSoundEnabled((s) => !s)}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            playerNickname={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="referee" />}>
+            <RefereeGameWorkspace
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              playerNickname={onlineNickname}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'sketch' && (
-          <SketchGameWorkspace
-            soundEnabled={soundEnabled}
-            initialOnlineRoomCode={requestedSketchRoomCode}
-            onClearInitialRoomCode={() => setRequestedSketchRoomCode(null)}
-            onBackToHub={handleSelectHub}
-            onStatsChange={refreshArchiveData}
-            publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
-            guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
-            multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
-            activeBan={myBanRecord}
-            adminNicknameOverride={onlineNickname}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="sketch" />}>
+            <SketchGameWorkspace
+              soundEnabled={soundEnabled}
+              initialOnlineRoomCode={requestedSketchRoomCode}
+              onClearInitialRoomCode={() => setRequestedSketchRoomCode(null)}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+              publicLobbiesEnabled={globalArcadeConfig.publicLobbiesEnabled}
+              guestPlayEnabled={globalArcadeConfig.guestPlayEnabled}
+              multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
+              activeBan={myBanRecord}
+              adminNicknameOverride={onlineNickname}
+            />
+          </Suspense>
+        )}
+
+        {activeGame === 'hookshot' && (
+          <Suspense fallback={<GameLoadingScreen scene="hookshot" />}>
+            <HookshotGameWorkspace
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onStatsChange={refreshArchiveData}
+            />
+          </Suspense>
+        )}
+
+        {activeGame === 'autobahn' && (
+          <Suspense fallback={<GameLoadingScreen scene="autobahn" />}>
+            <AutobahnGameWorkspace
+              onBackToHub={handleSelectHub}
+              onArcadeProgressChange={refreshArchiveData}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'chess' && (
@@ -5909,13 +6084,26 @@ export default function App() {
                     className="flex items-center justify-between gap-3 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/60 px-3.5 py-2.5 text-xs text-red-800 dark:text-red-200"
                   >
                     <span>Engine notice: {engineError}</span>
-                    <button
-                      type="button"
-                      onClick={() => startNewGame()}
-                      className="font-semibold underline whitespace-nowrap"
-                    >
-                      Restart
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEngineError(null);
+                          stockfishService.terminate();
+                          setRetryEngineTurnNonce((n) => n + 1);
+                        }}
+                        className="font-semibold underline whitespace-nowrap"
+                      >
+                        Retry Move
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startNewGame()}
+                        className="font-semibold underline whitespace-nowrap"
+                      >
+                        Restart
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -6542,55 +6730,63 @@ export default function App() {
         )}
 
         {activeView === 'puzzles' && (
-          <PuzzlesWorkspace
-            boardTheme={boardTheme}
-            pieceSet={pieceSet}
-            soundEnabled={soundEnabled}
-            onStatsChange={refreshArchiveData}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="puzzles" />}>
+            <PuzzlesWorkspace
+              boardTheme={boardTheme}
+              pieceSet={pieceSet}
+              soundEnabled={soundEnabled}
+              onStatsChange={refreshArchiveData}
+            />
+          </Suspense>
         )}
 
         {activeView === 'learn' && (
-          <LearnWorkspace
-            boardTheme={boardTheme}
-            pieceSet={pieceSet}
-            soundEnabled={soundEnabled}
-            onOpenOpeningCoach={(lineId) => {
-              const target =
-                OPENING_COACH_LINES.find((l) => l.id === lineId) ?? OPENING_COACH_LINES[0];
-              if (target) {
-                handleSelectCoachLine(target);
-              }
-            }}
-            onOpenPlayVsCoach={() => {
-              setGameMode('stockfish');
-              setOpponentKind('coach');
-              setActiveView('play');
-              setChessPlayPhase('setup');
-            }}
-            onStatsChange={refreshArchiveData}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="learn" />}>
+            <LearnWorkspace
+              boardTheme={boardTheme}
+              pieceSet={pieceSet}
+              soundEnabled={soundEnabled}
+              onOpenOpeningCoach={(lineId) => {
+                const target =
+                  OPENING_COACH_LINES.find((l) => l.id === lineId) ?? OPENING_COACH_LINES[0];
+                if (target) {
+                  handleSelectCoachLine(target);
+                }
+              }}
+              onOpenPlayVsCoach={() => {
+                setGameMode('stockfish');
+                setOpponentKind('coach');
+                setActiveView('play');
+                setChessPlayPhase('setup');
+              }}
+              onStatsChange={refreshArchiveData}
+            />
+          </Suspense>
         )}
 
         {activeView === 'endgames' && (
-          <EndgamesWorkspace
-            boardTheme={boardTheme}
-            pieceSet={pieceSet}
-            soundEnabled={soundEnabled}
-            onStatsChange={refreshArchiveData}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="endgames" />}>
+            <EndgamesWorkspace
+              boardTheme={boardTheme}
+              pieceSet={pieceSet}
+              soundEnabled={soundEnabled}
+              onStatsChange={refreshArchiveData}
+            />
+          </Suspense>
         )}
 
         {activeView === 'archive' && (
-          <ArchiveWorkspace
-            matches={savedMatches}
-            defeatedBots={defeatedBots}
-            defeatedLevels={defeatedLevels}
-            onLoadSavedMatch={handleLoadSavedMatch}
-            onDeleteMatch={(id) => setSavedMatches(deleteSavedMatch(id))}
-            onClearMatches={() => setSavedMatches(clearSavedMatches())}
-            onImportPositionOrGame={handleImportPositionOrGame}
-          />
+          <Suspense fallback={<GameLoadingScreen scene="archive" />}>
+            <ArchiveWorkspace
+              matches={savedMatches}
+              defeatedBots={defeatedBots}
+              defeatedLevels={defeatedLevels}
+              onLoadSavedMatch={handleLoadSavedMatch}
+              onDeleteMatch={(id) => setSavedMatches(deleteSavedMatch(id))}
+              onClearMatches={() => setSavedMatches(clearSavedMatches())}
+              onImportPositionOrGame={handleImportPositionOrGame}
+            />
+          </Suspense>
         )}
             </div>
           </div>
@@ -6809,59 +7005,71 @@ export default function App() {
         </div>
       )}
 
-      <AdminPanelModal
-        open={adminModalOpen}
-        onClose={() => setAdminModalOpen(false)}
-        user={firebaseUser}
-        adminStatus={adminStatus}
-        globalConfig={globalArcadeConfig}
-        updateRemainingSeconds={updateRemainingSeconds}
-        onSignInGoogle={async () => {
-          const u = await signInWithGoogle();
-          setFirebaseUser(u);
-        }}
-        onSignOut={async () => {
-          await signOutFirebase();
-          setFirebaseUser(null);
-          setActiveOnlineGame(null);
-        }}
-        onResetLocalXp={(alsoResetUnlocks) => {
-          const updated = resetArcadeXp({ alsoResetUnlocks });
-          setArcadeState(updated);
-          if (alsoResetUnlocks) {
-            setBoardTheme((cur) =>
-              cur === 'tournament' || cur === 'walnut' || cur === 'slate' ? cur : 'tournament'
-            );
-          }
-        }}
-      />
+      {adminModalOpen && (
+        <Suspense fallback={<ModalLoadingScreen label="Opening Admin Console…" />}>
+          <AdminPanelModal
+            open={adminModalOpen}
+            onClose={() => setAdminModalOpen(false)}
+            user={firebaseUser}
+            adminStatus={adminStatus}
+            globalConfig={globalArcadeConfig}
+            updateRemainingSeconds={updateRemainingSeconds}
+            onSignInGoogle={async () => {
+              const u = await signInWithGoogle();
+              setFirebaseUser(u);
+            }}
+            onSignOut={async () => {
+              await signOutFirebase();
+              setFirebaseUser(null);
+              setActiveOnlineGame(null);
+            }}
+            onResetLocalXp={(alsoResetUnlocks) => {
+              const updated = resetArcadeXp({ alsoResetUnlocks });
+              setArcadeState(updated);
+              if (alsoResetUnlocks) {
+                setBoardTheme((cur) =>
+                  cur === 'tournament' || cur === 'walnut' || cur === 'slate' ? cur : 'tournament'
+                );
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
-      <PlayerReportModal
-        open={reportModalOpen}
-        onClose={() => setReportModalOpen(false)}
-        user={firebaseUser}
-        playerName={onlineNickname}
-        currentArea={activeGame}
-        onEnsureAuth={async () => {
-          if (auth.currentUser) return auth.currentUser;
-          try {
-            const guest = await signInGuestAnonymously();
-            setFirebaseUser(guest);
-            return guest;
-          } catch {
-            return null;
-          }
-        }}
-      />
+      {reportModalOpen && (
+        <Suspense fallback={<ModalLoadingScreen label="Opening Report Form…" />}>
+          <PlayerReportModal
+            open={reportModalOpen}
+            onClose={() => setReportModalOpen(false)}
+            user={firebaseUser}
+            playerName={onlineNickname}
+            currentArea={activeGame}
+            onEnsureAuth={async () => {
+              if (auth.currentUser) return auth.currentUser;
+              try {
+                const guest = await signInGuestAnonymously();
+                setFirebaseUser(guest);
+                return guest;
+              } catch {
+                return null;
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
-      <PlayerPmModal
-        open={pmModalOpen}
-        onClose={() => setPmModalOpen(false)}
-        user={firebaseUser}
-        playerName={onlineNickname}
-        threads={myAdminPms}
-        initialChatId={selectedPmChatId}
-      />
+      {pmModalOpen && (
+        <Suspense fallback={<ModalLoadingScreen label="Opening Messages…" />}>
+          <PlayerPmModal
+            open={pmModalOpen}
+            onClose={() => setPmModalOpen(false)}
+            user={firebaseUser}
+            playerName={onlineNickname}
+            threads={myAdminPms}
+            initialChatId={selectedPmChatId}
+          />
+        </Suspense>
+      )}
 
       {myAdminPms.length > 0 && !pmModalOpen && (
         <div className="fixed bottom-4 right-4 z-40">

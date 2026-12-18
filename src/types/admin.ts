@@ -2,7 +2,7 @@ import type { DailyChallengeMetric } from './arcade';
 
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
-export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch';
+export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn';
 
 export type AdminActiveArea = 'hub' | AdminControlledGameId;
 
@@ -459,6 +459,8 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'striker', label: 'Striker Shootout 3D', subtitle: '3D Flick-to-Curve Penalties & Free Kicks' },
   { id: 'referee', label: 'Pitch Official: Referee Sim', subtitle: 'Live Officiating, VAR Replay & Cards' },
   { id: 'sketch', label: 'SketchRush Online', subtitle: 'Multiplayer Drawing & Guessing Rooms' },
+  { id: 'hookshot', label: 'Hookshot Courier', subtitle: '2D Rooftop Swing Platformer & Time Trials' },
+  { id: 'autobahn', label: 'Autobahn Sim', subtitle: 'First-Person German Driving Simulator' },
 ];
 
 export const DEFAULT_UPDATE_MESSAGE =

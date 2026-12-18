@@ -226,7 +226,7 @@ service cloud.firestore {
         && data.updateCountdownSeconds >= 10 && data.updateCountdownSeconds <= 300
         && data.updateMessage is string && data.updateMessage.size() <= 180
         && data.guestPlayEnabled is bool
-        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch', 'hookshot', 'autobahn']
         && data.forceTheme in ['user', 'dark', 'light']
         && data.multiplayerFrozen is bool
         && data.blockedWords is list && data.blockedWords.size() <= 30
@@ -237,13 +237,13 @@ service cloud.firestore {
         && data.bonusQuestEnabled is bool
         && data.bonusQuestTitle is string && data.bonusQuestTitle.size() <= 60
         && data.bonusQuestDescription is string && data.bonusQuestDescription.size() <= 140
-        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch', 'hookshot', 'autobahn']
         && data.bonusQuestMetric in [
           'puzzlesSolved', 'chessWins', 'skiRuns', 'skiBestScore',
           'poolWins', 'poolBallsPotted', 'heistRuns', 'heistBestScore',
           'driftRaces', 'driftBestScore', 'brawlWins', 'brawlKos',
           'strikerGoals', 'strikerWins', 'refereeMatches', 'refereeAccurateCalls',
-          'sketchGuesses', 'sketchWins'
+          'sketchGuesses', 'sketchWins', 'hookshotDeliveries', 'hookshotMedals', 'autobahnKm', 'autobahnQuests'
         ]
         && data.bonusQuestTarget is int && data.bonusQuestTarget >= 1 && data.bonusQuestTarget <= 100000
         && data.bonusQuestRewardXp is int && data.bonusQuestRewardXp >= 10 && data.bonusQuestRewardXp <= 2000
@@ -266,7 +266,7 @@ service cloud.firestore {
         && isValidUid(data.uid)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
         && data.accountType in ['guest', 'google']
-        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch', 'hookshot', 'autobahn']
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
         && data.userAgentKind in ['desktop', 'mobile']
         && data.lastSeenAt is timestamp
@@ -292,7 +292,7 @@ service cloud.firestore {
         ])
         && isValidId(data.id)
         && (data.targetUid == '' || isValidUid(data.targetUid))
-        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch', 'hookshot', 'autobahn']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
         && data.tone in ['info', 'warning']
@@ -314,7 +314,7 @@ service cloud.firestore {
         && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 40
         && data.reportedUid is string && data.reportedUid.size() <= 128
         && data.category in ['bug', 'player', 'suggestion']
-        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch', 'hookshot', 'autobahn']
         && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
@@ -1917,7 +1917,7 @@ service cloud.firestore {
         && isValidMatchId(data.id)
         && isValidUid(data.uid)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
-        && data.gameId in ['chess', 'pool', 'brawl', 'striker', 'drift', 'ski', 'heist', 'referee', 'sketch']
+        && data.gameId in ['chess', 'pool', 'brawl', 'striker', 'drift', 'ski', 'heist', 'referee', 'sketch', 'hookshot', 'autobahn']
         && data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 48
         && data.opponentLabel is string && data.opponentLabel.size() >= 1 && data.opponentLabel.size() <= 60
         && data.status in ['live', 'ended']

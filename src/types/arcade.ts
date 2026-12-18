@@ -9,7 +9,9 @@ export type ArcadeGameId =
   | 'brawl'
   | 'striker'
   | 'referee'
-  | 'sketch';
+  | 'sketch'
+  | 'hookshot'
+  | 'autobahn';
 
 export type DailyChallengeMetric =
   | 'puzzlesSolved'
@@ -29,7 +31,11 @@ export type DailyChallengeMetric =
   | 'refereeMatches'
   | 'refereeAccurateCalls'
   | 'sketchGuesses'
-  | 'sketchWins';
+  | 'sketchWins'
+  | 'hookshotDeliveries'
+  | 'hookshotMedals'
+  | 'autobahnKm'
+  | 'autobahnQuests';
 
 export interface DailyChallengeDefinition {
   id: string;
@@ -76,7 +82,8 @@ export type ArcadeUnlockCategory =
   | 'referee-kit'
   | 'brawl-palette'
   | 'sketch-palette'
-  | 'heist-pack';
+  | 'heist-pack'
+  | 'hookshot-outfit';
 
 export interface ArcadeUnlockItem {
   id: string;
@@ -108,6 +115,10 @@ export interface DailyProgressCounters {
   refereeAccurateCalls: number;
   sketchGuesses: number;
   sketchWins: number;
+  hookshotDeliveries: number;
+  hookshotMedals: number;
+  autobahnKm: number;
+  autobahnQuests: number;
 }
 
 export interface LifetimeProgressCounters {
@@ -123,6 +134,8 @@ export interface LifetimeProgressCounters {
   strikerGoals: number;
   refereeAccurateCalls: number;
   sketchGuesses: number;
+  hookshotDeliveries: number;
+  autobahnQuests: number;
 }
 
 export interface RankLevel {
@@ -332,6 +345,22 @@ export const TIERED_BADGES: TieredBadgeDefinition[] = [
     description: 'Guess prompt words correctly in SketchRush Online',
     metricLabel: 'Words Guessed',
     thresholds: { bronze: 5, silver: 15, gold: 35, diamond: 80 },
+  },
+  {
+    id: 'hookshot-courier',
+    category: 'arcade',
+    title: 'Rooftop Express',
+    description: 'Complete timed rooftop deliveries in Hookshot Courier',
+    metricLabel: 'Deliveries',
+    thresholds: { bronze: 3, silver: 10, gold: 25, diamond: 50 },
+  },
+  {
+    id: 'autobahn-driver',
+    category: 'arcade',
+    title: 'Autobahn Meister',
+    description: 'Complete side quests across Germany in Autobahn Sim',
+    metricLabel: 'Quests Done',
+    thresholds: { bronze: 2, silver: 6, gold: 15, diamond: 35 },
   },
 ];
 
@@ -1355,5 +1384,47 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     subtitle: 'Profile Title · Displayed on Player Card & Hub',
     costXp: 260,
     previewHex: ['#F59E0B', '#B45309'],
+  },
+
+  // Hookshot Courier Outfits
+  {
+    id: 'hookshot-amber-express',
+    game: 'hookshot',
+    category: 'hookshot-outfit',
+    targetId: 'amber-express',
+    name: 'Amber Express Jacket',
+    subtitle: 'Hookshot Courier · Warm ochre windbreaker & cream scarf',
+    costXp: 110,
+    previewHex: ['#D97706', '#FEF3C7'],
+  },
+  {
+    id: 'hookshot-harbor-cobalt',
+    game: 'hookshot',
+    category: 'hookshot-outfit',
+    targetId: 'harbor-cobalt',
+    name: 'Harbor Cobalt Coat',
+    subtitle: 'Hookshot Courier · Sea-blue shell & sky ribbon scarf',
+    costXp: 160,
+    previewHex: ['#1D4ED8', '#38BDF8'],
+  },
+  {
+    id: 'hookshot-crimson-airmail',
+    game: 'hookshot',
+    category: 'hookshot-outfit',
+    targetId: 'crimson-airmail',
+    name: 'Crimson Airmail Kit',
+    subtitle: 'Hookshot Courier · Express scarlet & wax-seal trim',
+    costXp: 220,
+    previewHex: ['#BE123C', '#FFF1F2'],
+  },
+  {
+    id: 'hookshot-twilight-gold',
+    game: 'hookshot',
+    category: 'hookshot-outfit',
+    targetId: 'twilight-gold',
+    name: 'Sovereign Gold Courier',
+    subtitle: 'Hookshot Courier · Matte obsidian & 24k gold scarf',
+    costXp: 300,
+    previewHex: ['#1C1917', '#FACC15'],
   },
 ];

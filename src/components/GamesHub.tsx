@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Anchor,
   ArrowRight,
   Award,
+  CarFront,
   CheckCircle2,
   CircleDot,
   ClipboardCheck,
@@ -30,10 +32,12 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import autobahnHubCover from '../assets/images/autobahn_hub_cover_1797629271155.jpg';
 import brawlHubCover from '../assets/images/brawl_hub_cover_1796466624132.jpg';
 import chessHubCover from '../assets/images/chess_hub_cover_1795596698719.jpg';
 import driftHubCover from '../assets/images/drift_hub_cover_1796031487396.jpg';
 import heistHubCover from '../assets/images/heist_hub_cover_1795769785788.jpg';
+import hookshotHubCover from '../assets/images/hookshot_hub_cover_1797628799144.jpg';
 import poolHubCover from '../assets/images/pool_hub_cover_1795612322722.jpg';
 import sketchHubCover from '../assets/images/sketch_hub_cover_1796910966725.jpg';
 import skiHubCover from '../assets/images/ski_hub_cover_1795596698560.jpg';
@@ -65,6 +69,7 @@ import {
   unlockArcadeItem,
 } from '../utils/arcadeProgress';
 import {
+  loadAutobahnProgress,
   loadBrawlProgress,
   loadChessElo,
   loadCompletedEndgames,
@@ -72,6 +77,7 @@ import {
   loadDefeatedLevels,
   loadDriftProgress,
   loadHeistProgress,
+  loadHookshotProgress,
   loadPuzzleState,
   loadRefereeProgress,
   loadSavedMatches,
@@ -79,6 +85,8 @@ import {
   loadSkiProgress,
   loadStrikerProgress,
 } from '../utils/storage';
+import type { PrefetchableGameKey } from '../utils/lazyChunks';
+import { ProgressiveCoverImage } from './LoadingScreen';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface BonusQuestConfig {
@@ -107,6 +115,8 @@ interface GamesHubProps {
   onSelectStriker: () => void;
   onSelectReferee: () => void;
   onSelectSketch: () => void;
+  onSelectHookshot: () => void;
+  onSelectAutobahn: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   soundEnabled: boolean;
@@ -123,9 +133,10 @@ interface GamesHubProps {
   isAdminUser?: boolean;
   onOpenAdmin?: () => void;
   onOpenReport?: () => void;
+  onPrefetchGame?: (key: PrefetchableGameKey) => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -137,6 +148,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectStriker,
   onSelectReferee,
   onSelectSketch,
+  onSelectHookshot,
+  onSelectAutobahn,
   darkMode,
   onToggleDarkMode,
   soundEnabled,
@@ -153,6 +166,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   isAdminUser = false,
   onOpenAdmin,
   onOpenReport,
+  onPrefetchGame,
 }) => {
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
     featuredSpotlight !== 'default' ? featuredSpotlight : 'sketch'
@@ -167,6 +181,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     striker: true,
     referee: true,
     sketch: false,
+    hookshot: false,
+    autobahn: false,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [lockerFilter, setLockerFilter] = useState<'all' | 'fx-titles' | ArcadeGameId>('all');
@@ -221,6 +237,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const striker = loadStrikerProgress();
     const referee = loadRefereeProgress();
     const sketch = loadSketchProgress();
+    const hookshot = loadHookshotProgress();
+    const autobahn = loadAutobahnProgress();
     const chessElo = loadChessElo();
 
     let bestDriftScore = 0;
@@ -263,6 +281,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       striker,
       referee,
       sketch,
+      hookshot,
+      autobahn,
       chessElo,
     };
   }, []);
@@ -308,6 +328,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           return Math.max(summary.referee.correctDecisions, arcade.lifetimeCounters?.refereeAccurateCalls ?? 0);
         case 'sketch-artist':
           return Math.max(summary.sketch.wordsGuessed, arcade.lifetimeCounters?.sketchGuesses ?? 0);
+        case 'hookshot-courier':
+          return Math.max(summary.hookshot.deliveriesCompleted, arcade.lifetimeCounters?.hookshotDeliveries ?? 0);
+        case 'autobahn-driver':
+          return Math.max(summary.autobahn.questsCompleted, arcade.lifetimeCounters?.autobahnQuests ?? 0);
         default:
           return 0;
       }
@@ -464,6 +488,32 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <Palette className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
       onLaunch: onSelectSketch,
     },
+    hookshot: {
+      id: 'hookshot',
+      shortLabel: 'Hookshot',
+      title: 'Hookshot Courier',
+      kicker: '2D Rooftop Swing · 6 Golden-Hour Districts · Ghost Replays',
+      hook: 'Grapple brass rooftop anchors, bounce off cafe awnings, race your personal best ghost, and deliver airmail before the clock stops.',
+      ctaLabel: 'Play Hookshot Courier',
+      cover: hookshotHubCover,
+      alt: 'Rooftop courier in emerald jacket and amber scarf swinging on a brass grappling hook across sunlit terracotta rooftops',
+      fallbackGradient: 'from-amber-950 via-emerald-950 to-stone-950',
+      icon: <Anchor className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectHookshot,
+    },
+    autobahn: {
+      id: 'autobahn',
+      shortLabel: 'Autobahn',
+      title: 'Autobahn Sim',
+      kicker: 'First-Person Cockpit · German A8 · Auto & Manual',
+      hook: 'Drive Germany’s unrestricted Autobahn through the Black Forest, Fachwerkstadt, and Alps with Polizei & ambulances, radio stations, side quests, and 5 cars.',
+      ctaLabel: 'Drive Autobahn Sim',
+      cover: autobahnHubCover,
+      alt: 'First-person sports car cockpit driving on the German A8 Autobahn beside a Polizei cruiser with Alps and wind turbines ahead',
+      fallbackGradient: 'from-slate-900 via-blue-950 to-amber-950',
+      icon: <CarFront className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectAutobahn,
+    },
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
@@ -541,7 +591,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">v1.0</span></span>
               <span aria-hidden="true">·</span>
-              <span>8 Games</span>
+              <span>11 Games</span>
               <span aria-hidden="true">·</span>
               <span>Offline &amp; Online Ready</span>
             </div>
@@ -624,7 +674,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -672,7 +722,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     href="#arcade-games"
                     className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Browse all 9 games</span>
+                    <span>Browse all 11 games</span>
                   </a>
                 </div>
               </div>
@@ -732,10 +782,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 className="group relative flex w-full min-h-[300px] sm:min-h-[360px] lg:h-full flex-col justify-end overflow-hidden rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-900 text-left"
               >
                 {!imgErrors[activeSpotlight.id] ? (
-                  <img
+                  <ProgressiveCoverImage
                     src={activeSpotlight.cover}
                     alt={activeSpotlight.alt}
-                    referrerPolicy="no-referrer"
+                    priority
                     onError={() => markImgError(activeSpotlight.id)}
                     className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                   />
@@ -854,7 +904,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   onClick={() => setBadgesModalOpen(true)}
                   className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                 >
-                  View all 18
+                  View all {TIERED_BADGES.length}
                 </button>
               </div>
               <div className="mt-1.5 flex items-baseline gap-2">
@@ -876,7 +926,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-              All Nine Worlds
+              All Eleven Worlds
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
               Jump straight into a match, practice solo lines, or battle calibrated AI bots.
@@ -890,10 +940,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
               {!imgErrors.chess ? (
-                <img
+                <ProgressiveCoverImage
                   src={chessHubCover}
                   alt="Tournament wooden and emerald chessboard mid-game"
-                  referrerPolicy="no-referrer"
+                  priority
                   onError={() => markImgError('chess')}
                   className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                 />
@@ -975,13 +1025,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 2: Apex GT Racing 3D */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('drift')}
+            onFocus={() => onPrefetchGame?.('drift')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
               {!imgErrors.drift ? (
-                <img
+                <ProgressiveCoverImage
                   src={driftHubCover}
                   alt="Emerald GT3 supercar racing through a sunset coastal circuit with smart rivals"
-                  referrerPolicy="no-referrer"
+                  priority
                   onError={() => markImgError('drift')}
                   className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                 />
@@ -1052,13 +1106,16 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         {/* Second Balanced Row (4 Cards in 2x2 Grid) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
           {/* Card 3: Cork7 Alpine Ski */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('ski')}
+            onFocus={() => onPrefetchGame?.('ski')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
               {!imgErrors.ski ? (
-                <img
+                <ProgressiveCoverImage
                   src={skiHubCover}
                   alt="Freestyle skier performing an airborne cork grab over a sunlit alpine park"
-                  referrerPolicy="no-referrer"
                   onError={() => markImgError('ski')}
                   className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                 />
@@ -1132,13 +1189,16 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 4: Pool 2.0 Billiards */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('pool')}
+            onFocus={() => onPrefetchGame?.('pool')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
               {!imgErrors.pool ? (
-                <img
+                <ProgressiveCoverImage
                   src={poolHubCover}
                   alt="Overhead emerald felt 8-Ball billiard table with racked balls and wooden cue"
-                  referrerPolicy="no-referrer"
                   onError={() => markImgError('pool')}
                   className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                 />
@@ -1201,13 +1261,16 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 5: Metro Heist 3D */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('heist')}
+            onFocus={() => onPrefetchGame?.('heist')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
               {!imgErrors.heist ? (
-                <img
+                <ProgressiveCoverImage
                   src={heistHubCover}
                   alt="Crimson getaway muscle car escaping police cruisers past a neon city bank"
-                  referrerPolicy="no-referrer"
                   onError={() => markImgError('heist')}
                   className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                 />
@@ -1274,13 +1337,16 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 6: Skybound Brawl */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('brawl')}
+            onFocus={() => onPrefetchGame?.('brawl')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
               {!imgErrors.brawl ? (
-                <img
+                <ProgressiveCoverImage
                   src={brawlHubCover}
                   alt="Armored blade warrior clashing with a lightning striker over floating sky temple platforms"
-                  referrerPolicy="no-referrer"
                   onError={() => markImgError('brawl')}
                   className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                 />
@@ -1343,7 +1409,11 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 7: Striker Shootout 3D */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('striker')}
+            onFocus={() => onPrefetchGame?.('striker')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-gradient-to-br from-emerald-950 via-teal-950 to-stone-950 overflow-hidden flex items-center justify-center">
               <svg
                 viewBox="0 0 400 225"
@@ -1419,7 +1489,11 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 8: Pitch Official: Referee Sim */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('referee')}
+            onFocus={() => onPrefetchGame?.('referee')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-gradient-to-br from-stone-900 via-emerald-950 to-stone-950 overflow-hidden flex items-center justify-center">
               <svg
                 viewBox="0 0 400 225"
@@ -1509,13 +1583,16 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </article>
 
           {/* Card 9: SketchRush Online */}
-          <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
+          <article
+            onPointerEnter={() => onPrefetchGame?.('sketch')}
+            onFocus={() => onPrefetchGame?.('sketch')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
               {!imgErrors.sketch ? (
-                <img
+                <ProgressiveCoverImage
                   src={sketchHubCover}
                   alt="Sunlit digital artist studio desk with colorful marker brushstrokes and sketchbook"
-                  referrerPolicy="no-referrer"
                   onError={() => markImgError('sketch')}
                   className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
                 />
@@ -1572,6 +1649,158 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                         ? 'Play SketchRush (Admin Preview)'
                         : 'Temporarily Offline'
                       : 'Play SketchRush'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 10: Hookshot Courier */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('hookshot')}
+            onFocus={() => onPrefetchGame?.('hookshot')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.hookshot ? (
+                <ProgressiveCoverImage
+                  src={hookshotHubCover}
+                  alt="Rooftop courier swinging on a brass grapple cable across sunlit terracotta rooftops"
+                  onError={() => markImgError('hookshot')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-amber-950 via-emerald-950 to-stone-950 text-amber-300">
+                  <Anchor className="w-12 h-12 opacity-75" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/45 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>2D Swing Platformer</span>
+                  <span aria-hidden="true">·</span>
+                  <span>6 Districts</span>
+                  <span aria-hidden="true">·</span>
+                  <span>PB Ghost</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Hookshot Courier
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Swing between brass rooftop anchors, bounce off cafe awnings, ride chimney updrafts, and chase Author medals against your own ghost.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Delivered{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.hookshot.deliveriesCompleted}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.hookshot.bestSpeedKmh > 0
+                      ? `Top ${summary.hookshot.bestSpeedKmh} km/h · ${summary.hookshot.totalParcels} mail`
+                      : 'Bronze to Author medals'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('hookshot') && !isAdminUser}
+                  onClick={onSelectHookshot}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('hookshot')
+                      ? isAdminUser
+                        ? 'Play Hookshot Courier (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Hookshot Courier'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 11: Autobahn Sim */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('autobahn')}
+            onFocus={() => onPrefetchGame?.('autobahn')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {!imgErrors.autobahn ? (
+                <ProgressiveCoverImage
+                  src={autobahnHubCover}
+                  alt="First-person cockpit driving down Germany's A8 Autobahn with Polizei cruiser and Bavarian Alps"
+                  onError={() => markImgError('autobahn')}
+                  className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-amber-950 text-amber-300">
+                  <CarFront className="w-12 h-12 opacity-75" aria-hidden="true" />
+                </div>
+              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/45 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>First-Person Sim</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Auto &amp; Manual</span>
+                  <span aria-hidden="true">·</span>
+                  <span>German Radio</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Autobahn Sim
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Cruise Germany&apos;s A8 past forests, Fachwerkstadt, and Alpine viaducts. Yield for Polizei &amp; ambulances, beat side quests, and buy up to a 405 km/h V10.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Cash{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      €{Math.round(summary.autobahn.cashEur).toLocaleString()}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.autobahn.bestSpeedKmh > 0
+                      ? `Best ${summary.autobahn.bestSpeedKmh} km/h · ${summary.autobahn.ownedCars.length}/5 cars`
+                      : `${summary.autobahn.ownedCars.length}/5 cars unlocked`}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('autobahn') && !isAdminUser}
+                  onClick={onSelectAutobahn}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-700 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('autobahn')
+                      ? isAdminUser
+                        ? 'Drive Autobahn Sim (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Drive Autobahn Sim'}
                   </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -1856,6 +2085,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 { id: 'referee', label: 'Referee Sim' },
                 { id: 'brawl', label: 'Brawl' },
                 { id: 'sketch', label: 'SketchRush' },
+                { id: 'hookshot', label: 'Hookshot' },
+                { id: 'autobahn', label: 'Autobahn' },
                 { id: 'heist', label: 'Metro Heist' },
               ] as const
             ).map((tab) => {
@@ -2053,7 +2284,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div className="px-6 py-3 border-b border-stone-200/80 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: 'all', label: 'All (18)' },
+                  { id: 'all', label: `All (${TIERED_BADGES.length})` },
                   { id: 'tactics', label: 'Tactics' },
                   { id: 'chess', label: 'Chess' },
                   { id: 'mastery', label: 'Mastery' },

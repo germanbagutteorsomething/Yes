@@ -53,6 +53,20 @@ import type {
   StoredRefereeProgress,
 } from '../types/referee';
 import type { SketchProgressStats } from '../types/sketch';
+import {
+  getHookshotMedalRank,
+  type HookshotDistrictId,
+  type HookshotOutfitId,
+  type HookshotProgressStats,
+  type HookshotRunResult,
+} from '../types/hookshot';
+import type {
+  AutobahnCarId,
+  AutobahnProgressStats,
+  AutobahnRadioStationId,
+  AutobahnShiftingMode,
+  AutobahnTimeOfDay,
+} from '../types/autobahn';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -1109,3 +1123,137 @@ export function recordSketchProgress(updates: {
   safeWriteJson(SKETCH_PROGRESS_KEY, next);
   return next;
 }
+
+const HOOKSHOT_PROGRESS_KEY = 'squareeight_hookshot_v1';
+
+export function loadHookshotProgress(): HookshotProgressStats {
+  const raw = safeReadJson<Partial<HookshotProgressStats>>(HOOKSHOT_PROGRESS_KEY, {});
+  return {
+    deliveriesCompleted: typeof raw.deliveriesCompleted === 'number' ? raw.deliveriesCompleted : 0,
+    totalAttempts: typeof raw.totalAttempts === 'number' ? raw.totalAttempts : 0,
+    totalParcels: typeof raw.totalParcels === 'number' ? raw.totalParcels : 0,
+    bestSpeedKmh: typeof raw.bestSpeedKmh === 'number' ? raw.bestSpeedKmh : 0,
+    selectedDistrictId: raw.selectedDistrictId ?? 'dawn-terraces',
+    selectedOutfitId: raw.selectedOutfitId ?? 'emerald-courier',
+    records: raw.records && typeof raw.records === 'object' ? raw.records : {},
+  };
+}
+
+export function saveHookshotSelection(updates: {
+  selectedDistrictId?: HookshotDistrictId;
+  selectedOutfitId?: HookshotOutfitId;
+}): HookshotProgressStats {
+  const cur = loadHookshotProgress();
+  const next: HookshotProgressStats = {
+    ...cur,
+    selectedDistrictId: updates.selectedDistrictId ?? cur.selectedDistrictId,
+    selectedOutfitId: updates.selectedOutfitId ?? cur.selectedOutfitId,
+  };
+  safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
+  return next;
+}
+
+export function incrementHookshotAttempts(): void {
+  const cur = loadHookshotProgress();
+  safeWriteJson(HOOKSHOT_PROGRESS_KEY, {
+    ...cur,
+    totalAttempts: cur.totalAttempts + 1,
+  });
+}
+
+export function recordHookshotRun(result: HookshotRunResult): HookshotProgressStats {
+  const cur = loadHookshotProgress();
+  const prevRec = cur.records[result.districtId];
+  const isFaster = !prevRec || result.timeSec < prevRec.bestTimeSec;
+  const bestMedal =
+    prevRec && getHookshotMedalRank(prevRec.bestMedal) > getHookshotMedalRank(result.medal)
+      ? prevRec.bestMedal
+      : result.medal;
+
+  const next: HookshotProgressStats = {
+    ...cur,
+    deliveriesCompleted: cur.deliveriesCompleted + 1,
+    totalAttempts: cur.totalAttempts + 1,
+    totalParcels: cur.totalParcels + result.parcelsCollected,
+    bestSpeedKmh: Math.max(cur.bestSpeedKmh, result.peakSpeedKmh),
+    records: {
+      ...cur.records,
+      [result.districtId]: {
+        bestTimeSec: isFaster ? result.timeSec : prevRec.bestTimeSec,
+        bestMedal,
+        bestParcels: Math.max(prevRec?.bestParcels ?? 0, result.parcelsCollected),
+        runsCompleted: (prevRec?.runsCompleted ?? 0) + 1,
+        ghost: isFaster ? result.ghost.slice(0, 900) : prevRec?.ghost,
+      },
+    },
+  };
+  safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
+  return next;
+}
+
+const AUTOBAHN_PROGRESS_KEY = 'squareeight_autobahn_v1';
+
+export function loadAutobahnProgress(): AutobahnProgressStats {
+  const raw = safeReadJson<Partial<AutobahnProgressStats>>(AUTOBAHN_PROGRESS_KEY, {});
+  const owned =
+    Array.isArray(raw.ownedCars) && raw.ownedCars.length > 0
+      ? (raw.ownedCars as AutobahnCarId[])
+      : (['kompakt'] as AutobahnCarId[]);
+  if (!owned.includes('kompakt')) owned.unshift('kompakt');
+  const selected = owned.includes(raw.selectedCarId as AutobahnCarId)
+    ? (raw.selectedCarId as AutobahnCarId)
+    : 'kompakt';
+
+  return {
+    cashEur: typeof raw.cashEur === 'number' && Number.isFinite(raw.cashEur) ? Math.max(0, raw.cashEur) : 1200,
+    ownedCars: owned,
+    selectedCarId: selected,
+    shiftingMode: raw.shiftingMode === 'manual' ? 'manual' : 'auto',
+    timeOfDay: raw.timeOfDay ?? 'golden',
+    radioStation: raw.radioStation ?? 'berlin-house',
+    questsCompleted: typeof raw.questsCompleted === 'number' ? raw.questsCompleted : 0,
+    totalDistanceKm: typeof raw.totalDistanceKm === 'number' ? raw.totalDistanceKm : 0,
+    bestSpeedKmh: typeof raw.bestSpeedKmh === 'number' ? raw.bestSpeedKmh : 0,
+    emergencyYields: typeof raw.emergencyYields === 'number' ? raw.emergencyYields : 0,
+    cleanOvertakes: typeof raw.cleanOvertakes === 'number' ? raw.cleanOvertakes : 0,
+  };
+}
+
+export function saveAutobahnProgress(updates: {
+  addCashEur?: number;
+  unlockCarId?: AutobahnCarId;
+  selectedCarId?: AutobahnCarId;
+  shiftingMode?: AutobahnShiftingMode;
+  timeOfDay?: AutobahnTimeOfDay;
+  radioStation?: AutobahnRadioStationId;
+  addQuestsCompleted?: number;
+  addDistanceKm?: number;
+  bestSpeedKmh?: number;
+  addEmergencyYields?: number;
+  addCleanOvertakes?: number;
+}): AutobahnProgressStats {
+  const cur = loadAutobahnProgress();
+  const ownedCars =
+    updates.unlockCarId && !cur.ownedCars.includes(updates.unlockCarId)
+      ? [...cur.ownedCars, updates.unlockCarId]
+      : cur.ownedCars;
+
+  const next: AutobahnProgressStats = {
+    cashEur: Math.max(0, cur.cashEur + (updates.addCashEur ?? 0)),
+    ownedCars,
+    selectedCarId: updates.selectedCarId && ownedCars.includes(updates.selectedCarId)
+      ? updates.selectedCarId
+      : cur.selectedCarId,
+    shiftingMode: updates.shiftingMode ?? cur.shiftingMode,
+    timeOfDay: updates.timeOfDay ?? cur.timeOfDay,
+    radioStation: updates.radioStation ?? cur.radioStation,
+    questsCompleted: cur.questsCompleted + (updates.addQuestsCompleted ?? 0),
+    totalDistanceKm: Number((cur.totalDistanceKm + (updates.addDistanceKm ?? 0)).toFixed(2)),
+    bestSpeedKmh: Math.max(cur.bestSpeedKmh, updates.bestSpeedKmh ?? 0),
+    emergencyYields: cur.emergencyYields + (updates.addEmergencyYields ?? 0),
+    cleanOvertakes: cur.cleanOvertakes + (updates.addCleanOvertakes ?? 0),
+  };
+  safeWriteJson(AUTOBAHN_PROGRESS_KEY, next);
+  return next;
+}
+

@@ -326,21 +326,38 @@ export const MatchAnalysisPanel: React.FC<MatchAnalysisPanelProps> = ({
 
       {/* Progress Bar */}
       {isAnalyzing && (
-        <div className="space-y-1.5 rounded-lg border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/20 p-2.5">
-          <div className="flex items-center justify-between text-[11px] text-stone-700 dark:text-stone-300">
-            <span className="inline-flex items-center gap-1.5 font-medium">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700 dark:text-emerald-400" />
-              <span>Analyzing tactical moves & calculating Elo…</span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="space-y-2.5 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/50 dark:bg-emerald-950/25 p-3.5"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs text-stone-800 dark:text-stone-200">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <Loader2
+                className="w-4 h-4 animate-spin text-emerald-700 dark:text-emerald-400 shrink-0"
+                aria-hidden="true"
+              />
+              <span>Analyzing game with Stockfish…</span>
             </span>
-            <span className="font-mono tabular-nums font-semibold">
-              {progress.completed}/{progress.total} ({pct}%)
+            <span className="font-mono tabular-nums font-bold text-emerald-800 dark:text-emerald-300">
+              {pct}%
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
+          <div className="relative h-2 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800">
             <div
               className="h-full bg-emerald-600 dark:bg-emerald-500 transition-[width] duration-150"
               style={{ width: `${pct}%` }}
             />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-white/30 to-transparent animate-sq8-shimmer"
+            />
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400">
+            <span>Reviewing tactics, sacrifices, and accuracy</span>
+            <span className="font-mono tabular-nums">
+              {progress.completed}/{progress.total} positions
+            </span>
           </div>
         </div>
       )}

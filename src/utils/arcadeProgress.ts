@@ -285,6 +285,60 @@ const SKETCH_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
   },
 ];
 
+const HOOKSHOT_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'hookshot',
+    title: 'Express Delivery',
+    description: 'Complete 2 rooftop deliveries in Hookshot Courier',
+    metric: 'hookshotDeliveries',
+    target: 2,
+    rewardXp: 75,
+  },
+  {
+    game: 'hookshot',
+    title: 'Medal Sprinter',
+    description: 'Earn 2 Bronze, Silver, Gold, or Author medals in Hookshot Courier',
+    metric: 'hookshotMedals',
+    target: 2,
+    rewardXp: 95,
+  },
+  {
+    game: 'hookshot',
+    title: 'Skyline Courier',
+    description: 'Complete 4 rooftop deliveries in Hookshot Courier',
+    metric: 'hookshotDeliveries',
+    target: 4,
+    rewardXp: 120,
+  },
+];
+
+const AUTOBAHN_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'autobahn',
+    title: 'Autobahn Cruiser',
+    description: 'Drive 5 km on the German Autobahn loop',
+    metric: 'autobahnKm',
+    target: 5,
+    rewardXp: 75,
+  },
+  {
+    game: 'autobahn',
+    title: 'Side Quest Runner',
+    description: 'Complete 2 side quests in Autobahn Sim',
+    metric: 'autobahnQuests',
+    target: 2,
+    rewardXp: 95,
+  },
+  {
+    game: 'autobahn',
+    title: 'Grand Tourer',
+    description: 'Drive 12 km across Germany in Autobahn Sim',
+    metric: 'autobahnKm',
+    target: 12,
+    rewardXp: 125,
+  },
+];
+
 export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeDefinition[] {
   const seed = hashSeed(`sq8-daily-${dateKey}`);
   const c = CHESS_CHALLENGE_POOL[seed % CHESS_CHALLENGE_POOL.length];
@@ -296,6 +350,8 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
   const st = STRIKER_CHALLENGE_POOL[(seed >>> 24) % STRIKER_CHALLENGE_POOL.length];
   const rf = REFEREE_CHALLENGE_POOL[(seed >>> 28) % REFEREE_CHALLENGE_POOL.length];
   const sk = SKETCH_CHALLENGE_POOL[(seed >>> 3) % SKETCH_CHALLENGE_POOL.length];
+  const hs = HOOKSHOT_CHALLENGE_POOL[(seed >>> 6) % HOOKSHOT_CHALLENGE_POOL.length];
+  const ab = AUTOBAHN_CHALLENGE_POOL[(seed >>> 9) % AUTOBAHN_CHALLENGE_POOL.length];
   return [
     { ...c, id: `${dateKey}-chess` },
     { ...s, id: `${dateKey}-ski` },
@@ -306,6 +362,8 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
     { ...st, id: `${dateKey}-striker` },
     { ...rf, id: `${dateKey}-referee` },
     { ...sk, id: `${dateKey}-sketch` },
+    { ...hs, id: `${dateKey}-hookshot` },
+    { ...ab, id: `${dateKey}-autobahn` },
   ];
 }
 
@@ -328,6 +386,10 @@ const EMPTY_COUNTERS: DailyProgressCounters = {
   refereeAccurateCalls: 0,
   sketchGuesses: 0,
   sketchWins: 0,
+  hookshotDeliveries: 0,
+  hookshotMedals: 0,
+  autobahnKm: 0,
+  autobahnQuests: 0,
 };
 
 const EMPTY_LIFETIME_COUNTERS: LifetimeProgressCounters = {
@@ -343,6 +405,8 @@ const EMPTY_LIFETIME_COUNTERS: LifetimeProgressCounters = {
   strikerGoals: 0,
   refereeAccurateCalls: 0,
   sketchGuesses: 0,
+  hookshotDeliveries: 0,
+  autobahnQuests: 0,
 };
 
 function getDayDiff(d1Str: string, d2Str: string): number {
@@ -537,6 +601,10 @@ export function recordDailyProgress(updates: {
   addRefereeAccurateCalls?: number;
   addSketchGuesses?: number;
   addSketchWins?: number;
+  addHookshotDeliveries?: number;
+  addHookshotMedals?: number;
+  addAutobahnKm?: number;
+  addAutobahnQuests?: number;
   bonusXp?: number;
   bonusReason?: string;
   addBrilliantMoves?: number;
@@ -564,6 +632,10 @@ export function recordDailyProgress(updates: {
       (c.refereeAccurateCalls ?? 0) + (updates.addRefereeAccurateCalls ?? 0),
     sketchGuesses: (c.sketchGuesses ?? 0) + (updates.addSketchGuesses ?? 0),
     sketchWins: (c.sketchWins ?? 0) + (updates.addSketchWins ?? 0),
+    hookshotDeliveries: (c.hookshotDeliveries ?? 0) + (updates.addHookshotDeliveries ?? 0),
+    hookshotMedals: (c.hookshotMedals ?? 0) + (updates.addHookshotMedals ?? 0),
+    autobahnKm: Number(((c.autobahnKm ?? 0) + (updates.addAutobahnKm ?? 0)).toFixed(2)),
+    autobahnQuests: (c.autobahnQuests ?? 0) + (updates.addAutobahnQuests ?? 0),
   };
 
   const lc = cur.lifetimeCounters;
@@ -585,6 +657,8 @@ export function recordDailyProgress(updates: {
     strikerGoals: lc.strikerGoals + (updates.addStrikerGoals ?? 0),
     refereeAccurateCalls: lc.refereeAccurateCalls + (updates.addRefereeAccurateCalls ?? 0),
     sketchGuesses: lc.sketchGuesses + (updates.addSketchGuesses ?? 0),
+    hookshotDeliveries: (lc.hookshotDeliveries ?? 0) + (updates.addHookshotDeliveries ?? 0),
+    autobahnQuests: (lc.autobahnQuests ?? 0) + (updates.addAutobahnQuests ?? 0),
   };
 
   const scaledBonus = Math.round((updates.bonusXp ?? 0) * activeXpMultiplier);
@@ -847,6 +921,8 @@ export function getGameLabel(game: ArcadeGameId): string {
   if (game === 'striker') return 'Striker 3D';
   if (game === 'referee') return 'Referee Sim';
   if (game === 'sketch') return 'SketchRush';
+  if (game === 'hookshot') return 'Hookshot Courier';
+  if (game === 'autobahn') return 'Autobahn Sim';
   return 'Metro Heist';
 }
 
