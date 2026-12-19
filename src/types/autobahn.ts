@@ -18,7 +18,13 @@ export type AutobahnQuestKind =
   | 'emergency-yield'
   | 'smooth-vip';
 
-export type AutobahnRegionId = 'a8-munich' | 'schwarzwald' | 'fachwerkstadt' | 'alpenpass';
+export type AutobahnRegionId =
+  | 'a8-munich'
+  | 'munich-city'
+  | 'isar-bridge'
+  | 'schwarzwald'
+  | 'fachwerkstadt'
+  | 'alpenpass';
 
 export interface AutobahnCarSpec {
   id: AutobahnCarId;
@@ -226,6 +232,8 @@ export interface AutobahnHudSnapshot {
 }
 
 export type AutobahnMobileControlsMode = 'auto' | 'on' | 'off';
+export type AutobahnMobileSteerStyle = 'buttons' | 'slider';
+export type AutobahnGraphicsQuality = 'auto' | 'low' | 'medium' | 'high';
 
 export interface AutobahnProgressStats {
   cashEur: number;
@@ -236,6 +244,8 @@ export interface AutobahnProgressStats {
   radioStation: AutobahnRadioStationId;
   trafficDensity: number; // 0..100
   mobileControls: AutobahnMobileControlsMode;
+  mobileSteerStyle: AutobahnMobileSteerStyle;
+  graphicsQuality: AutobahnGraphicsQuality;
   questsCompleted: number;
   totalDistanceKm: number;
   bestSpeedKmh: number;
@@ -249,7 +259,9 @@ export function getAutobahnCar(id: string): AutobahnCarSpec {
 
 export const AUTOBAHN_REGION_LABELS: Record<AutobahnRegionId, { name: string; hint: string }> = {
   'a8-munich': { name: 'A8 München – Salzburg', hint: 'Unrestricted 3-Lane Autobahn' },
+  'munich-city': { name: 'München Zentrum', hint: 'City Boulevard · Skyscrapers & Shops' },
+  'isar-bridge': { name: 'Isar-Brücke', hint: 'River Crossing & Ostpark' },
   schwarzwald: { name: 'Schwarzwald Pass', hint: 'Forest Curves & Pines' },
-  fachwerkstadt: { name: 'Fachwerkstadt', hint: 'Village Verge & Tankstelle' },
-  alpenpass: { name: 'Alpenpass Panorama', hint: 'Highland Viaduct & Turbines' },
+  fachwerkstadt: { name: 'Fachwerkstadt', hint: 'Old Town & Tankstelle 24h' },
+  alpenpass: { name: 'Alpenpass Panorama', hint: 'Highland Viaduct & Alps' },
 };

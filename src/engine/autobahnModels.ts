@@ -64,12 +64,10 @@ const HUB_GEO = new THREE.CylinderGeometry(0.2, 0.2, 0.25, 10);
 HUB_GEO.rotateZ(Math.PI / 2);
 const WHEEL_MAT = new THREE.MeshStandardMaterial({ color: 0x15181d, roughness: 0.92, metalness: 0.05 });
 const HUB_MAT = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.85 });
-const GLASS_MAT = new THREE.MeshPhysicalMaterial({
+const GLASS_MAT = new THREE.MeshStandardMaterial({
   color: 0x0f172a,
-  roughness: 0.08,
-  metalness: 0.2,
-  clearcoat: 1.0,
-  clearcoatRoughness: 0.06,
+  roughness: 0.1,
+  metalness: 0.78,
 });
 const PLATE_MAT = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
 
@@ -108,12 +106,10 @@ export function buildTrafficVehicle(kind: TrafficVehicleKind, colorHex?: string)
               ? '#1e3a5f'
               : '#374151');
 
-  const bodyMat = new THREE.MeshPhysicalMaterial({
+  const bodyMat = new THREE.MeshStandardMaterial({
     color: bodyHex,
-    roughness: 0.28,
-    metalness: kind === 'van' || kind === 'ambulance' ? 0.15 : 0.58,
-    clearcoat: 0.9,
-    clearcoatRoughness: 0.16,
+    roughness: 0.24,
+    metalness: kind === 'van' || kind === 'ambulance' ? 0.18 : 0.65,
   });
 
   const headMat = new THREE.MeshStandardMaterial({

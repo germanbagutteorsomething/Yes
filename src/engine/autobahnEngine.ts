@@ -4,6 +4,7 @@ import {
   AUTOBAHN_REGION_LABELS,
   getAutobahnCar,
   type AutobahnCarSpec,
+  type AutobahnGraphicsQuality,
   type AutobahnHudSnapshot,
   type AutobahnMinimapTraffic,
   type AutobahnQuest,
@@ -164,6 +165,20 @@ function detectSoftwareGl(gl: WebGLRenderingContext | WebGL2RenderingContext): b
   return false;
 }
 
+function detectLowEndDevice(isSoftwareGl: boolean): boolean {
+  if (isSoftwareGl) return true;
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const lowMem = typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4;
+  const lowCpu = typeof nav.hardwareConcurrency === 'number' && nav.hardwareConcurrency <= 4;
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const narrow = window.innerWidth < 768;
+  return lowMem || lowCpu || (coarse && narrow);
+}
+
+const FWD_TRAFFIC_POOL = 34;
+const ONC_TRAFFIC_POOL = 26;
+
 export class AutobahnSimulationEngine {
   private container: HTMLElement;
   private callbacks: AutobahnEngineCallbacks;
@@ -174,6 +189,8 @@ export class AutobahnSimulationEngine {
   private pmrem: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget;
   private isSoftwareGl: boolean;
+  private graphicsQuality: AutobahnGraphicsQuality = 'auto';
+  private effectiveLowEnd = false;
   private gl: WebGLRenderingContext | WebGL2RenderingContext;
 
   private world: AutobahnWorldData;
@@ -190,7 +207,7 @@ export class AutobahnSimulationEngine {
   private shiftingMode: AutobahnShiftingMode = 'auto';
   private timeOfDay: AutobahnTimeOfDay = 'golden';
   private radioStation: AutobahnRadioStationId = 'berlin-house';
-  private trafficDensity = 60;
+  private trafficDensity = 80;
   private headlights = true;
   private turnSignal: -1 | 0 | 1 = 0;
   private blinkTimer = 0;
@@ -202,7 +219,10 @@ export class AutobahnSimulationEngine {
 
   private roadS = 0;
   private laneX = 6.75; // middle German lane
-  private lateralVel = 0;
+  private steerAngleRad = 0; // actual front-wheel steering angle
+  private headingOffsetRad = 0; // car nose yaw offset vs road tangent (+right / -left)
+  private lateralG = 0;
+  private revBlip = 0;
   private speedMs = 0; // forward speed (negative = reverse)
   private gear = 1; // -1=R, 0=N, 1..gears
   private rpm = 850;
@@ -238,6 +258,7 @@ export class AutobahnSimulationEngine {
   // Input flags
   private keys = new Set<string>();
   private touchControls = { left: false, right: false, gas: false, brake: false };
+  private analogSteer: number | null = null;
 
   // Reusable math objects (zero allocations per frame)
   private readonly tmpFrame: RoadFrame = {
@@ -262,6 +283,9 @@ export class AutobahnSimulationEngine {
   private timeoutId: number | null = null;
   private lastFrameMs = 0;
   private lastHudMs = 0;
+  private lastClusterMs = 0;
+  private hudIntervalMs = 85;
+  private clusterIntervalMs = 42;
   private contextLostHandler: (e: Event) => void;
   private contextRestoredHandler: () => void;
   private resizeObserver: ResizeObserver;
@@ -275,6 +299,7 @@ export class AutobahnSimulationEngine {
       radioStation: AutobahnRadioStationId;
       cashEur: number;
       trafficDensity?: number;
+      graphicsQuality?: AutobahnGraphicsQuality;
     },
     callbacks: AutobahnEngineCallbacks
   ) {
@@ -288,31 +313,31 @@ export class AutobahnSimulationEngine {
     if (typeof initial.trafficDensity === 'number' && Number.isFinite(initial.trafficDensity)) {
       this.trafficDensity = Math.max(0, Math.min(100, Math.round(initial.trafficDensity)));
     }
+    if (initial.graphicsQuality) {
+      this.graphicsQuality = initial.graphicsQuality;
+    }
     this.rpm = this.car.idleRpm;
 
     autobahnAudio.setEngineVoice(this.car.engineVoice);
     autobahnAudio.setRadioStation(this.radioStation);
 
-    // WebGLRenderer with safe software-GL detection
+    // WebGLRenderer with safe software-GL & low-end mobile detection
     const canvas = document.createElement('canvas');
     const glCtx = canvas.getContext('webgl2', { antialias: true, powerPreference: 'high-performance' })
       ?? canvas.getContext('webgl', { antialias: true });
     this.isSoftwareGl = glCtx ? detectSoftwareGl(glCtx) : false;
+    this.effectiveLowEnd = this.computeEffectiveLowEnd();
 
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: !this.isSoftwareGl,
+      antialias: !this.effectiveLowEnd,
       powerPreference: 'high-performance',
     });
     this.gl = this.renderer.getContext();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl;
-    if (!this.isSoftwareGl) {
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    }
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const w = Math.max(320, container.clientWidth);
     const h = Math.max(200, container.clientHeight);
@@ -357,8 +382,8 @@ export class AutobahnSimulationEngine {
     this.camera.add(this.playerHeadSpotR, this.playerHeadSpotR.target);
 
     // World & Cockpit
-    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
-    this.world = buildAutobahnWorld(maxAniso);
+    const maxAniso = this.effectiveLowEnd ? 1 : Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
+    this.world = buildAutobahnWorld(maxAniso, this.effectiveLowEnd);
     this.scene.add(this.world.group);
 
     this.cockpit = buildCockpitRig(this.car);
@@ -367,8 +392,9 @@ export class AutobahnSimulationEngine {
     this.roadS = this.world.totalLength * 0.015;
     this.laneX = 6.75;
 
-    // Spawn AI traffic & emergency fleet
+    // Spawn expanded AI traffic & emergency fleet
     this.spawnTraffic();
+    this.applyGraphicsQuality();
     this.applyTimeOfDay(this.timeOfDay);
     this.seedQuests();
 
@@ -410,24 +436,77 @@ export class AutobahnSimulationEngine {
     this.startLoop();
   }
 
-  private spawnTraffic(): void {
-    const kinds: TrafficVehicleKind[] = ['sedan', 'hatchback', 'suv', 'sedan', 'van', 'truck', 'hatchback'];
-    const total = this.world.totalLength;
+  private computeEffectiveLowEnd(): boolean {
+    if (this.graphicsQuality === 'low') return true;
+    if (this.graphicsQuality === 'high' || this.graphicsQuality === 'medium') return this.isSoftwareGl;
+    return detectLowEndDevice(this.isSoftwareGl);
+  }
 
-    // 24 Forward civilian vehicles (scaled live by trafficDensity 0..100%)
-    for (let i = 0; i < 24; i++) {
+  private applyGraphicsQuality(): void {
+    this.effectiveLowEnd = this.computeEffectiveLowEnd();
+    const dpr = window.devicePixelRatio || 1;
+    let targetRatio = 1;
+    let farPlane = 1250;
+    let useShadows = false;
+
+    if (this.graphicsQuality === 'high' && !this.isSoftwareGl) {
+      targetRatio = Math.min(dpr, 2);
+      farPlane = 2600;
+      useShadows = true;
+      this.hudIntervalMs = 75;
+      this.clusterIntervalMs = 36;
+    } else if (this.graphicsQuality === 'medium' && !this.isSoftwareGl) {
+      targetRatio = Math.min(dpr, 1.35);
+      farPlane = 1750;
+      useShadows = false;
+      this.hudIntervalMs = 95;
+      this.clusterIntervalMs = 52;
+    } else if (this.effectiveLowEnd) {
+      targetRatio = Math.min(dpr, 1);
+      farPlane = 1150;
+      useShadows = false;
+      this.hudIntervalMs = 125;
+      this.clusterIntervalMs = 80;
+    } else {
+      // auto on desktop GPU
+      targetRatio = Math.min(dpr, 1.6);
+      farPlane = 2250;
+      useShadows = true;
+      this.hudIntervalMs = 80;
+      this.clusterIntervalMs = 40;
+    }
+
+    this.renderer.setPixelRatio(targetRatio);
+    this.renderer.shadowMap.enabled = useShadows;
+    this.sunLight.castShadow = useShadows;
+    this.camera.far = farPlane;
+    this.camera.updateProjectionMatrix();
+    this.handleResize();
+    this.applyTimeOfDay(this.timeOfDay);
+  }
+
+  private spawnTraffic(): void {
+    const kinds: TrafficVehicleKind[] = ['sedan', 'hatchback', 'suv', 'sedan', 'van', 'truck', 'hatchback', 'suv'];
+    const total = this.world.totalLength;
+    const fwdSpacing = total / FWD_TRAFFIC_POOL;
+    const oncSpacing = total / ONC_TRAFFIC_POOL;
+
+    // 34 Forward civilian vehicles across the expanded ~9.8 km loop (scaled live by trafficDensity)
+    for (let i = 0; i < FWD_TRAFFIC_POOL; i++) {
       const kind = kinds[i % kinds.length];
       const laneIdx = kind === 'truck' || kind === 'van' ? 2 : i % 3;
       const laneX = FORWARD_LANE_X[laneIdx];
-      const baseKmh = laneIdx === 2 ? 84 + (i % 3) * 6 : laneIdx === 1 ? 112 + (i % 4) * 7 : 148 + (i % 3) * 14;
+      const baseKmh = laneIdx === 2 ? 84 + (i % 4) * 5 : laneIdx === 1 ? 114 + (i % 4) * 7 : 148 + (i % 4) * 14;
       const color = CIVILIAN_COLORS[i % CIVILIAN_COLORS.length];
       const bundle = buildTrafficVehicle(kind, color);
       this.scene.add(bundle.group);
+      // Place first wave closer to player start so the highway feels immediately alive
+      const offset = i < 6 ? 55 + i * 52 : 120 + i * fwdSpacing;
       this.traffic.push({
         bundle,
         kind,
         emergency: false,
-        s: (this.roadS + 75 + i * 180) % total,
+        s: (this.roadS + offset) % total,
         laneX,
         dir: 1,
         speedMs: baseKmh / 3.6,
@@ -439,20 +518,21 @@ export class AutobahnSimulationEngine {
       });
     }
 
-    // 18 Oncoming civilian vehicles (scaled live by trafficDensity 0..100%)
-    for (let i = 0; i < 18; i++) {
+    // 26 Oncoming civilian vehicles (scaled live by trafficDensity)
+    for (let i = 0; i < ONC_TRAFFIC_POOL; i++) {
       const kind = kinds[(i + 2) % kinds.length];
       const laneIdx = kind === 'truck' ? 2 : i % 3;
       const laneX = ONCOMING_LANE_X[laneIdx];
-      const baseKmh = laneIdx === 2 ? 88 : laneIdx === 1 ? 118 : 152;
+      const baseKmh = laneIdx === 2 ? 90 : laneIdx === 1 ? 120 : 154;
       const color = CIVILIAN_COLORS[(i + 4) % CIVILIAN_COLORS.length];
       const bundle = buildTrafficVehicle(kind, color);
       this.scene.add(bundle.group);
+      const offset = i < 5 ? 95 + i * 68 : 160 + i * oncSpacing;
       this.traffic.push({
         bundle,
         kind,
         emergency: false,
-        s: (this.roadS + 120 + i * 240) % total,
+        s: (this.roadS + offset) % total,
         laneX,
         dir: -1,
         speedMs: baseKmh / 3.6,
@@ -464,11 +544,12 @@ export class AutobahnSimulationEngine {
       });
     }
 
-    // 3 Active German Emergency Vehicles (Polizei, Rettungswagen Ambulance, Feuerwehr Fire Truck)
+    // 4 Active German Emergency Vehicles (2 Polizei, Rettungswagen Ambulance, Feuerwehr Fire Truck)
     const emFleet: { kind: TrafficVehicleKind; offset: number; kmh: number }[] = [
-      { kind: 'polizei', offset: -220, kmh: 196 },
-      { kind: 'ambulance', offset: 950, kmh: 162 },
-      { kind: 'firetruck', offset: 2250, kmh: 138 },
+      { kind: 'polizei', offset: -210, kmh: 198 },
+      { kind: 'ambulance', offset: 1450, kmh: 164 },
+      { kind: 'firetruck', offset: 3650, kmh: 140 },
+      { kind: 'polizei', offset: 6100, kmh: 192 },
     ];
     for (const em of emFleet) {
       const bundle = buildTrafficVehicle(em.kind);
@@ -493,9 +574,9 @@ export class AutobahnSimulationEngine {
   }
 
   private applyTrafficVisibility(): void {
-    const fwdActive = Math.round((this.trafficDensity / 100) * 24);
-    const oncActive = Math.round((this.trafficDensity / 100) * 18);
-    const emEnabled = this.trafficDensity >= 15;
+    const fwdActive = Math.round((this.trafficDensity / 100) * FWD_TRAFFIC_POOL);
+    const oncActive = Math.round((this.trafficDensity / 100) * ONC_TRAFFIC_POOL);
+    const emEnabled = this.trafficDensity >= 10;
     let fwdSeen = 0;
     let oncSeen = 0;
     for (const actor of this.traffic) {
@@ -628,7 +709,10 @@ export class AutobahnSimulationEngine {
     this.roadS = this.world.totalLength * 0.015;
     this.laneX = 6.75;
     this.speedMs = 0;
-    this.lateralVel = 0;
+    this.steerAngleRad = 0;
+    this.headingOffsetRad = 0;
+    this.lateralG = 0;
+    this.revBlip = 0;
     this.gear = 1;
     this.fuelPct = 100;
     this.lookYaw = 0;
@@ -674,6 +758,9 @@ export class AutobahnSimulationEngine {
     }
     if (this.gear > -1) {
       this.gear -= 1;
+      if (this.gear >= 1 && this.speedMs > 6) {
+        this.revBlip = 1; // crisp rev-match throttle blip
+      }
       autobahnAudio.playShift();
     }
   }
@@ -720,10 +807,26 @@ export class AutobahnSimulationEngine {
     this.touchControls[key] = pressed;
   }
 
+  public setAnalogSteer(value: number | null): void {
+    if (value === null || !Number.isFinite(value)) {
+      this.analogSteer = null;
+      return;
+    }
+    this.analogSteer = Math.max(-1, Math.min(1, value));
+  }
+
+  public setGraphicsQuality(quality: AutobahnGraphicsQuality): void {
+    this.graphicsQuality = quality;
+    this.applyGraphicsQuality();
+    const label = quality === 'auto' ? 'Auto' : quality[0].toUpperCase() + quality.slice(1);
+    this.setNotice(`Graphics: ${label}`, 'info', 1.6);
+  }
+
   private applyTimeOfDay(tod: AutobahnTimeOfDay): void {
     const p = TIME_PRESETS[tod];
+    const fogMult = this.effectiveLowEnd ? 1.38 : 1.0;
     this.scene.background = new THREE.Color(p.skyHex);
-    this.scene.fog = new THREE.FogExp2(p.fogHex, p.fogDensity);
+    this.scene.fog = new THREE.FogExp2(p.fogHex, p.fogDensity * fogMult);
     this.hemiLight.color.setHex(p.hemiSky);
     this.hemiLight.groundColor.setHex(p.hemiGround);
     this.hemiLight.intensity = p.hemiInt;
@@ -808,7 +911,7 @@ export class AutobahnSimulationEngine {
       this.step(dt);
       this.renderer.render(this.scene, this.camera);
 
-      if (nowMs - this.lastHudMs >= 85) {
+      if (nowMs - this.lastHudMs >= this.hudIntervalMs) {
         this.lastHudMs = nowMs;
         this.emitHud();
       }
@@ -916,12 +1019,12 @@ export class AutobahnSimulationEngine {
     this.updatePlayerLights();
     this.positionCamera(dt);
 
-    // Update cockpit animations & screens
-    const steerInput = this.getSteerInput();
+    // Update cockpit animations & screens (throttled canvas redraws on low-end phones)
+    const wheelVisual = THREE.MathUtils.clamp(this.steerAngleRad / 0.24, -1, 1);
     this.cockpit.steeringWheel.rotation.z = THREE.MathUtils.lerp(
       this.cockpit.steeringWheel.rotation.z,
-      -steerInput * 0.72,
-      Math.min(1, dt * 10)
+      -wheelVisual * 0.88,
+      Math.min(1, dt * 16)
     );
     const leverTargetX = this.gear === -1 ? -0.028 : this.gear <= 2 ? -0.018 : this.gear <= 4 ? 0 : 0.022;
     const leverTargetZ = this.gear === 0 ? 0 : this.gear % 2 === 1 ? -0.036 : 0.036;
@@ -937,27 +1040,31 @@ export class AutobahnSimulationEngine {
     );
 
     const speedKmh = Math.abs(this.speedMs) * 3.6;
-    this.cockpit.updateCluster({
-      speedKmh,
-      rpm: this.rpm,
-      redlineRpm: this.car.redlineRpm,
-      gear: this.gear,
-      mode: this.shiftingMode,
-      fuelPct: this.fuelPct,
-      headlights: this.headlights,
-      turnSignal: this.turnSignal,
-      blinkOn: this.blinkOn,
-    });
+    const nowMs = performance.now();
+    if (nowMs - this.lastClusterMs >= this.clusterIntervalMs) {
+      this.lastClusterMs = nowMs;
+      this.cockpit.updateCluster({
+        speedKmh,
+        rpm: this.rpm,
+        redlineRpm: this.car.redlineRpm,
+        gear: this.gear,
+        mode: this.shiftingMode,
+        fuelPct: this.fuelPct,
+        headlights: this.headlights,
+        turnSignal: this.turnSignal,
+        blinkOn: this.blinkOn,
+      });
 
-    const activeQ = this.quests.find((q) => q.id === this.activeQuestId) ?? null;
-    const region = this.world.regionAtS(this.roadS);
-    this.cockpit.updateRadio({
-      stationId: this.radioStation,
-      cashEur: this.cashEur,
-      regionName: AUTOBAHN_REGION_LABELS[region].name,
-      questLabel: activeQ ? `${activeQ.title} (${Math.round(activeQ.progress)}/${activeQ.target})` : null,
-      time: this.elapsedTime,
-    });
+      const activeQ = this.quests.find((q) => q.id === this.activeQuestId) ?? null;
+      const region = this.world.regionAtS(this.roadS);
+      this.cockpit.updateRadio({
+        stationId: this.radioStation,
+        cashEur: this.cashEur,
+        regionName: AUTOBAHN_REGION_LABELS[region].name,
+        questLabel: activeQ ? `${activeQ.title} (${Math.round(activeQ.progress)}/${activeQ.target})` : null,
+        time: this.elapsedTime,
+      });
+    }
 
     const throttle = this.getThrottle();
     autobahnAudio.updateTelemetry({
@@ -982,6 +1089,7 @@ export class AutobahnSimulationEngine {
   }
 
   private getSteerInput(): number {
+    if (this.analogSteer !== null) return this.analogSteer;
     const left = this.touchControls.left || this.keys.has('KeyA') || this.keys.has('ArrowLeft');
     const right = this.touchControls.right || this.keys.has('KeyD') || this.keys.has('ArrowRight');
     return (right ? 1 : 0) - (left ? 1 : 0);
@@ -993,106 +1101,153 @@ export class AutobahnSimulationEngine {
     const steer = this.getSteerInput();
 
     const maxMs = this.car.topSpeedKmh / 3.6;
-    const speedKmh = this.speedMs * 3.6;
+    const speedKmh = Math.abs(this.speedMs) * 3.6;
     const outOfFuel = this.fuelPct <= 0.1;
 
-    // Automatic transmission shift schedule
+    // Automatic transmission shift schedule (crisp sport-tuned hysteresis)
     if (this.shiftingMode === 'auto') {
-      if (this.speedMs <= 0.5 && brake > 0 && throttle === 0) {
+      if (this.speedMs <= 0.35 && brake > 0 && throttle === 0) {
         this.gear = -1;
       } else if (this.gear === -1 && throttle > 0 && this.speedMs >= -0.8) {
         this.gear = 1;
       }
       if (this.gear >= 1) {
-        const ratioFrac = this.speedMs / maxMs;
-        const desiredGear = Math.max(
-          1,
-          Math.min(this.car.gears, Math.floor(ratioFrac * this.car.gears * 1.16) + 1)
-        );
-        if (desiredGear !== this.gear) {
-          this.gear = desiredGear;
+        const gearTopMs = (maxMs * (this.gear / this.car.gears)) * 0.96;
+        const gearFloorMs = this.gear > 1 ? (maxMs * ((this.gear - 1) / this.car.gears)) * 0.72 : 0;
+        if (this.gear < this.car.gears && this.speedMs > gearTopMs) {
+          this.gear += 1;
+          autobahnAudio.playShift();
+        } else if (this.gear > 1 && this.speedMs < gearFloorMs) {
+          this.gear -= 1;
+          this.revBlip = 0.65;
           autobahnAudio.playShift();
         }
       }
     }
 
-    // Drive acceleration & drag
+    // Powertrain torque curve & aerodynamic drag
     let accel = 0;
-    const effectiveThrottle = outOfFuel ? 0.18 : throttle; // limp mode if empty
+    const effectiveThrottle = outOfFuel ? 0.18 : throttle;
 
     if (this.gear === -1) {
-      if (brake > 0) accel = -6.5;
-      else if (throttle > 0) accel = 10.5;
+      if (brake > 0) accel = -8.5;
+      else if (throttle > 0) accel = 13.5;
     } else if (this.gear === 0) {
       accel = 0;
     } else {
       const ratio = this.car.gearRatios[this.gear - 1] ?? 1;
-      const maxGearSpeedMs = (maxMs * (this.gear / this.car.gears)) * 1.1;
+      const maxGearSpeedMs = (maxMs * (this.gear / this.car.gears)) * 1.09;
       const gearFrac = Math.max(0, this.speedMs / Math.max(5, maxGearSpeedMs));
-      const revLimiter = this.shiftingMode === 'manual' && gearFrac > 1.01 ? 0 : 1;
-      const torqueCurve = Math.max(0.28, (ratio / 2.2) * (1 - gearFrac * 0.42));
+      const revLimiter = this.shiftingMode === 'manual' && gearFrac > 1.015 ? 0 : 1;
+      // Peak power band rewards mid-to-high RPM shifts
+      const bandBoost = 0.78 + 0.32 * Math.sin(Math.min(1, gearFrac) * Math.PI * 0.92);
+      const launchPunch = this.gear <= 2 ? 1.18 : 1.0;
+      const torqueCurve = Math.max(0.32, (ratio / 1.95) * bandBoost * launchPunch);
       accel = effectiveThrottle * this.car.accelForce * torqueCurve * revLimiter;
     }
 
-    // Braking & engine drag
+    // Progressive ABS brake bite (stronger planting at Autobahn speeds)
     if (this.gear !== -1 && brake > 0) {
-      accel -= this.car.brakeForce * brake;
+      const absHighSpeedBoost = 1 + Math.min(0.28, (speedKmh / 240) * 0.28);
+      accel -= this.car.brakeForce * 1.24 * absHighSpeedBoost * brake;
     }
-    const aeroDrag = 0.00062 * this.speedMs * Math.abs(this.speedMs);
-    const rollResist = this.speedMs * 0.14;
-    this.speedMs += (accel - aeroDrag - rollResist) * dt;
+    const aeroDrag = 0.00056 * this.speedMs * Math.abs(this.speedMs);
+    const engineBrake = throttle === 0 && this.gear >= 1 ? this.speedMs * 0.07 : 0;
+    const rollResist = this.speedMs * 0.11;
+    this.speedMs += (accel - aeroDrag - engineBrake - rollResist) * dt;
 
     if (this.gear === -1) {
-      this.speedMs = Math.max(-18, Math.min(0.4, this.speedMs));
+      this.speedMs = Math.max(-20, Math.min(0.3, this.speedMs));
     } else {
       this.speedMs = Math.max(0, Math.min(maxMs * 1.03, this.speedMs));
     }
 
-    // RPM calculation
+    // Smooth RPM with rev-matched downshift blip
+    if (this.revBlip > 0) {
+      this.revBlip = Math.max(0, this.revBlip - dt * 5.2);
+    }
     if (this.gear === 0) {
-      const targetRpm = this.car.idleRpm + throttle * (this.car.redlineRpm - this.car.idleRpm) * 0.78;
-      this.rpm = THREE.MathUtils.lerp(this.rpm, targetRpm, Math.min(1, dt * 8));
-    } else {
-      const gMaxMs = this.gear === -1 ? 18 : (maxMs * (this.gear / this.car.gears)) * 1.05;
-      const ratioFrac = Math.min(1.04, Math.abs(this.speedMs) / Math.max(6, gMaxMs));
-      const targetRpm = this.car.idleRpm + ratioFrac * (this.car.redlineRpm - this.car.idleRpm);
+      const targetRpm = this.car.idleRpm + throttle * (this.car.redlineRpm - this.car.idleRpm) * 0.85;
       this.rpm = THREE.MathUtils.lerp(this.rpm, targetRpm, Math.min(1, dt * 11));
+    } else {
+      const gMaxMs = this.gear === -1 ? 20 : (maxMs * (this.gear / this.car.gears)) * 1.05;
+      const ratioFrac = Math.min(1.04, Math.abs(this.speedMs) / Math.max(5.5, gMaxMs));
+      const baseRpm = this.car.idleRpm + ratioFrac * (this.car.redlineRpm - this.car.idleRpm);
+      const targetRpm = Math.min(this.car.redlineRpm * 1.02, baseRpm + this.revBlip * 1450);
+      this.rpm = THREE.MathUtils.lerp(this.rpm, targetRpm, Math.min(1, dt * 15));
     }
 
-    // Smooth steering (lane movement)
-    const steerAuthority = Math.min(1, 0.28 + Math.abs(this.speedMs) / 20);
-    const targetLatVel = steer * 7.8 * this.car.handling * steerAuthority;
-    this.lateralVel = THREE.MathUtils.lerp(this.lateralVel, targetLatVel, Math.min(1, dt * 9));
-    this.laneX += this.lateralVel * dt;
+    // Tight bicycle-inspired steering & nose heading dynamics
+    // High speeds narrow max steering angle for planted Autobahn precision; city speeds allow nimble turns
+    const speedFactor = Math.min(1, Math.abs(this.speedMs) / 62);
+    const maxSteerAngle = THREE.MathUtils.lerp(0.34, 0.145, speedFactor);
+    const targetSteerAngle = steer * maxSteerAngle;
+    const steerRate = Math.abs(steer) > 0.02 ? 12.5 : 15.5; // crisp turn-in + fast caster return
+    this.steerAngleRad = THREE.MathUtils.lerp(this.steerAngleRad, targetSteerAngle, Math.min(1, dt * steerRate));
 
-    // Soft guardrail & median bounce
+    // Convert front-wheel angle to heading yaw rate proportional to speed & car handling
+    const absSpeed = Math.abs(this.speedMs);
+    const gripScale = this.car.handling;
+    const steerSign = this.speedMs >= -0.05 ? 1 : -1;
+    const yawGain = THREE.MathUtils.lerp(0.46, 0.16, speedFactor);
+    const desiredHeading =
+      Math.abs(steer) > 0.02
+        ? steerSign * this.steerAngleRad * (1.28 + 0.35 * (1 - speedFactor)) * gripScale
+        : 0;
+
+    // Sharp tire grip tracks nose smoothly into target heading, snapping straight when released
+    const alignRate =
+      Math.abs(steer) > 0.02
+        ? (6.8 + gripScale * 2.2) * (0.45 + 0.55 * Math.min(1, absSpeed / 12))
+        : 7.4 + 2.8 * speedFactor;
+    const prevHeading = this.headingOffsetRad;
+    this.headingOffsetRad = THREE.MathUtils.lerp(
+      this.headingOffsetRad,
+      desiredHeading * (0.55 + yawGain * 1.15),
+      Math.min(1, dt * alignRate)
+    );
+    this.headingOffsetRad = THREE.MathUtils.clamp(this.headingOffsetRad, -0.44, 0.44);
+
+    // Real lateral G-force drives subtle chassis roll
+    const yawVel = (this.headingOffsetRad - prevHeading) / Math.max(0.008, dt);
+    this.lateralG = THREE.MathUtils.clamp(yawVel * absSpeed * 0.045, -1.6, 1.6);
+
+    // Move forward & laterally using actual car heading vector (no sloppy ice-skating!)
+    const prevS = this.roadS;
+    const latStep = Math.sin(this.headingOffsetRad) * this.speedMs * dt;
+    const fwdStep = Math.cos(this.headingOffsetRad) * this.speedMs * dt;
+    this.laneX += latStep;
+
+    // Crisp guardrail scrape & gentle deflection back onto road
     if (this.laneX < 1.9) {
       this.laneX = 1.9;
-      if (this.lateralVel < -2) {
-        this.speedMs *= 0.94;
-        this.crashShake = 0.35;
+      if (this.headingOffsetRad < -0.025) {
+        this.speedMs *= 0.962;
+        this.crashShake = Math.max(this.crashShake, 0.24);
         this.smoothTimer = 0;
       }
-      this.lateralVel = Math.max(0, this.lateralVel);
+      this.headingOffsetRad = Math.max(0, this.headingOffsetRad * 0.25 + 0.025);
+      this.steerAngleRad = Math.max(0, this.steerAngleRad * 0.4);
     } else if (this.laneX > ROAD_HALF_WIDTH - 1.1) {
       this.laneX = ROAD_HALF_WIDTH - 1.1;
-      if (this.lateralVel > 2) {
-        this.speedMs *= 0.94;
-        this.crashShake = 0.35;
+      if (this.headingOffsetRad > 0.025) {
+        this.speedMs *= 0.962;
+        this.crashShake = Math.max(this.crashShake, 0.24);
         this.smoothTimer = 0;
       }
-      this.lateralVel = Math.min(0, this.lateralVel);
+      this.headingOffsetRad = Math.min(0, this.headingOffsetRad * 0.25 - 0.025);
+      this.steerAngleRad = Math.min(0, this.steerAngleRad * 0.4);
     }
 
-    // Dynamic cockpit suspension pitch & roll
-    this.pitchBounce = THREE.MathUtils.lerp(this.pitchBounce, Math.max(-0.04, Math.min(0.04, accel * 0.0022)), Math.min(1, dt * 6));
-    this.rollTilt = THREE.MathUtils.lerp(this.rollTilt, -steer * 0.025, Math.min(1, dt * 6));
+    // Dynamic cockpit suspension weight transfer (squat on launch, dive on brake, roll in corners)
+    const targetPitch = THREE.MathUtils.clamp(accel * 0.0028, -0.052, 0.042);
+    const targetRoll = THREE.MathUtils.clamp(-this.lateralG * 0.024 - this.steerAngleRad * 0.04, -0.048, 0.048);
+    this.pitchBounce = THREE.MathUtils.lerp(this.pitchBounce, targetPitch, Math.min(1, dt * 8.5));
+    this.rollTilt = THREE.MathUtils.lerp(this.rollTilt, targetRoll, Math.min(1, dt * 9.5));
 
-    // Advance arc-length around loop
-    const prevS = this.roadS;
-    const deltaM = this.speedMs * dt;
-    this.roadS = (((this.roadS + deltaM) % this.world.totalLength) + this.world.totalLength) % this.world.totalLength;
-    this.distanceM += Math.abs(deltaM);
+    // Advance arc-length around expanded loop
+    this.roadS = (((this.roadS + fwdStep) % this.world.totalLength) + this.world.totalLength) % this.world.totalLength;
+    this.distanceM += Math.abs(fwdStep);
 
     // Fuel consumption & Tankstelle refuel
     if (this.speedMs > 1) {
@@ -1301,7 +1456,9 @@ export class AutobahnSimulationEngine {
           this.crashShake = 0.85;
           this.smoothTimer = 0;
           this.speedMs = Math.max(0, this.speedMs * 0.45);
-          this.laneX = Math.max(2.0, Math.min(ROAD_HALF_WIDTH - 1.2, this.laneX + (this.laneX > actor.laneX ? 1.8 : -1.8)));
+          const pushDir = this.laneX > actor.laneX ? 1 : -1;
+          this.laneX = Math.max(2.0, Math.min(ROAD_HALF_WIDTH - 1.2, this.laneX + pushDir * 1.8));
+          this.headingOffsetRad = THREE.MathUtils.clamp(pushDir * 0.14, -0.35, 0.35);
           autobahnAudio.playCrash();
           this.setNotice('Contact! Keep safe Abstand.', 'warning', 2.2);
         }
@@ -1312,7 +1469,15 @@ export class AutobahnSimulationEngine {
   }
 
   private updatePlayerLights(): void {
-    const intensity = this.headlights ? (this.timeOfDay === 'night' || this.timeOfDay === 'dusk' ? 120 : 28) : 0;
+    const isDark = this.timeOfDay === 'night' || this.timeOfDay === 'dusk';
+    let intensity = 0;
+    if (this.headlights) {
+      if (this.effectiveLowEnd) {
+        intensity = isDark ? 65 : 0; // spare extra dynamic light shader cost on low-end daytime
+      } else {
+        intensity = isDark ? 120 : 28;
+      }
+    }
     this.playerHeadSpotL.intensity = intensity;
     this.playerHeadSpotR.intensity = intensity;
   }
@@ -1322,7 +1487,7 @@ export class AutobahnSimulationEngine {
     const speedKmh = Math.abs(this.speedMs) * 3.6;
 
     // Slight realistic high-speed cockpit micro-vibration & crash shake
-    const vib = speedKmh > 165 ? ((speedKmh - 165) / 220) * 0.012 : 0;
+    const vib = speedKmh > 165 ? ((speedKmh - 165) / 220) * 0.01 : 0;
     const shakeX = (Math.random() - 0.5) * (vib + this.crashShake * 0.14);
     const shakeY = (Math.random() - 0.5) * (vib + this.crashShake * 0.1);
 
@@ -1333,10 +1498,11 @@ export class AutobahnSimulationEngine {
       this.tmpFrame.pos.z + this.tmpFrame.right.z * this.laneX
     );
 
-    // Look ahead along road tangent + user freelook yaw
+    // Cockpit genuinely turns into corners following car nose heading + user freelook yaw
     this.tmpForward.copy(this.tmpFrame.tangent);
-    if (Math.abs(this.lookYaw) > 0.001) {
-      this.tmpForward.applyAxisAngle(this.tmpUp, this.lookYaw);
+    const combinedYaw = -this.headingOffsetRad + this.lookYaw;
+    if (Math.abs(combinedYaw) > 0.001) {
+      this.tmpForward.applyAxisAngle(this.tmpUp, combinedYaw);
     }
     this.tmpLookTarget
       .copy(this.camera.position)
@@ -1389,7 +1555,7 @@ export class AutobahnSimulationEngine {
       }
     }
 
-    const yaw = Math.atan2(this.tmpFrame.tangent.x, this.tmpFrame.tangent.z);
+    const yaw = Math.atan2(this.tmpFrame.tangent.x, this.tmpFrame.tangent.z) - this.headingOffsetRad;
     const activeQuest = this.quests.find((q) => q.id === this.activeQuestId) ?? null;
 
     this.callbacks.onHudUpdate({

@@ -30,8 +30,10 @@ import {
   AUTOBAHN_RADIO_STATIONS,
   getAutobahnCar,
   type AutobahnCarId,
+  type AutobahnGraphicsQuality,
   type AutobahnHudSnapshot,
   type AutobahnMobileControlsMode,
+  type AutobahnMobileSteerStyle,
   type AutobahnProgressStats,
   type AutobahnRadioStationId,
   type AutobahnShiftingMode,
@@ -84,7 +86,7 @@ const DEFAULT_HUD: AutobahnHudSnapshot = {
   playerX: 0,
   playerZ: 0,
   roadS: 0,
-  totalRoadLength: 4400,
+  totalRoadLength: 9800,
   minimapTraffic: [],
 };
 
@@ -107,6 +109,8 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
   const [sfxMuted, setSfxMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
+  const [sliderSteerUi, setSliderSteerUi] = useState(0);
+  const steerTrackRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const check = () => {
@@ -140,6 +144,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
         radioStation: init.radioStation,
         cashEur: init.cashEur,
         trafficDensity: init.trafficDensity,
+        graphicsQuality: init.graphicsQuality,
       },
       {
         onHudUpdate: (snap) => setHud(snap),
@@ -279,10 +284,39 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
     setProgress(saveAutobahnProgress({ mobileControls: mode }));
   };
 
+  const handleMobileSteerStyle = (style: AutobahnMobileSteerStyle) => {
+    engineRef.current?.setAnalogSteer(null);
+    setSliderSteerUi(0);
+    setProgress(saveAutobahnProgress({ mobileSteerStyle: style }));
+  };
+
+  const handleGraphicsQuality = (quality: AutobahnGraphicsQuality) => {
+    engineRef.current?.setGraphicsQuality(quality);
+    setProgress(saveAutobahnProgress({ graphicsQuality: quality }));
+  };
+
   const cycleMobileControls = () => {
     const order: AutobahnMobileControlsMode[] = ['auto', 'on', 'off'];
     const idx = order.indexOf(progress.mobileControls);
     handleMobileControlsMode(order[(idx + 1) % order.length]);
+  };
+
+  const updateSteerFromClientX = (clientX: number) => {
+    const el = steerTrackRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const norm = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const clamped = Math.max(-1, Math.min(1, norm));
+    // Tiny center deadzone so holding near middle tracks dead straight
+    const val = Math.abs(clamped) < 0.08 ? 0 : clamped;
+    setSliderSteerUi(val);
+    engineRef.current?.setAnalogSteer(val);
+  };
+
+  const resetSliderSteer = () => {
+    setSliderSteerUi(0);
+    engineRef.current?.setAnalogSteer(null);
   };
 
   const showMobileControls =
@@ -336,7 +370,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                 Autobahn Sim
               </h1>
               <p className="text-sm text-stone-300 leading-relaxed">
-                Drive Germany&apos;s unrestricted A8 through the Black Forest, half-timbered Fachwerkstadt, and Alpine viaducts. Yield for Polizei &amp; ambulances, run side quests, tune the radio, and upgrade to a 405 km/h V10.
+                Drive a 9.8 km German loop connecting unrestricted A8 Autobahn, München Zentrum city streets, the Isar-Brücke river crossing, Black Forest, Fachwerkstadt, and Alpine viaducts.
               </p>
             </div>
 
@@ -397,7 +431,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* AI Traffic Density & Mobile Controls */}
+            {/* AI Traffic Density, Graphics & Mobile Controls */}
             <div className="space-y-2.5">
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs">
@@ -416,9 +450,50 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                   onChange={(e) => handleTrafficDensity(Number(e.target.value))}
                   className="w-full accent-emerald-500 cursor-pointer"
                 />
-                <p className="text-[10px] text-stone-400">
-                  0% clears the Autobahn · 15%+ activates Polizei, ambulance &amp; fire truck sirens.
-                </p>
+                <div className="flex items-center gap-1.5 pt-0.5">
+                  {[
+                    { label: 'Empty', val: 0 },
+                    { label: 'Normal', val: 50 },
+                    { label: 'Heavy', val: 80 },
+                    { label: 'Max', val: 100 },
+                  ].map((p) => (
+                    <button
+                      key={p.val}
+                      type="button"
+                      onClick={() => handleTrafficDensity(p.val)}
+                      className={`flex-1 py-1 rounded-lg text-[10px] font-semibold border transition cursor-pointer whitespace-nowrap ${
+                        progress.trafficDensity === p.val
+                          ? 'bg-emerald-600/80 border-emerald-400 text-white'
+                          : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-stone-300 inline-flex items-center gap-1.5">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
+                  Graphics
+                </span>
+                <div className="inline-flex rounded-lg bg-white/5 border border-white/10 p-0.5">
+                  {(['auto', 'low', 'medium', 'high'] as const).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => handleGraphicsQuality(q)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold capitalize transition cursor-pointer ${
+                        progress.graphicsQuality === q
+                          ? 'bg-sky-600 text-white'
+                          : 'text-stone-400 hover:text-stone-200'
+                      }`}
+                    >
+                      {q === 'medium' ? 'Med' : q}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="flex items-center justify-between gap-2 text-xs">
@@ -426,21 +501,39 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                   <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
                   Mobile Controls
                 </span>
-                <div className="inline-flex rounded-lg bg-white/5 border border-white/10 p-0.5">
-                  {(['auto', 'on', 'off'] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => handleMobileControlsMode(m)}
-                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold uppercase transition cursor-pointer ${
-                        progress.mobileControls === m
-                          ? 'bg-emerald-600 text-white'
-                          : 'text-stone-400 hover:text-stone-200'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex rounded-lg bg-white/5 border border-white/10 p-0.5">
+                    {(['auto', 'on', 'off'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => handleMobileControlsMode(m)}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold uppercase transition cursor-pointer ${
+                          progress.mobileControls === m
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="inline-flex rounded-lg bg-white/5 border border-white/10 p-0.5">
+                    {(['slider', 'buttons'] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => handleMobileSteerStyle(s)}
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold capitalize transition cursor-pointer ${
+                          progress.mobileSteerStyle === s
+                            ? 'bg-amber-500 text-stone-950'
+                            : 'text-stone-400 hover:text-stone-200'
+                        }`}
+                      >
+                        {s === 'buttons' ? 'Btns' : 'Slider'}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -632,10 +725,10 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Ergonomic Mobile Touch Controls (auto on touch/narrow screens, or forced On/Off) */}
+          {/* Ergonomic Mobile Touch Controls with pointer capture & analog Steering Slider */}
           {showMobileControls && !paused && (
             <div className="absolute bottom-24 inset-x-3 z-10 flex items-end justify-between gap-3 pointer-events-none select-none touch-none">
-              {/* Left thumb: Blinkers + Horn above Steering */}
+              {/* Left thumb: Blinkers + Horn above Steering Slider or Buttons */}
               <div className="flex flex-col gap-2 pointer-events-auto touch-none">
                 <div className="flex items-center gap-1.5">
                   <button
@@ -645,7 +738,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     className={`w-10 h-9 rounded-xl border text-xs font-bold touch-none cursor-pointer ${
                       hud.turnSignal === -1
                         ? 'bg-emerald-600 border-emerald-300 text-white'
-                        : 'bg-[#10151d]/88 border-white/20 text-stone-200'
+                        : 'bg-[#10151d]/90 border-white/20 text-stone-200'
                     }`}
                   >
                     ◀•
@@ -657,7 +750,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     className={`w-10 h-9 rounded-xl border text-xs font-bold touch-none cursor-pointer ${
                       hud.turnSignal === 1
                         ? 'bg-emerald-600 border-emerald-300 text-white'
-                        : 'bg-[#10151d]/88 border-white/20 text-stone-200'
+                        : 'bg-[#10151d]/90 border-white/20 text-stone-200'
                     }`}
                   >
                     •▶
@@ -671,36 +764,88 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     HORN
                   </button>
                 </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    aria-label="Steer Left"
+
+                {progress.mobileSteerStyle === 'slider' ? (
+                  <div
+                    ref={steerTrackRef}
+                    role="slider"
+                    aria-label="Analog Steering Slider"
+                    aria-valuemin={-100}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(sliderSteerUi * 100)}
                     onPointerDown={(e) => {
                       e.preventDefault();
-                      engineRef.current?.setTouchControl('left', true);
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      updateSteerFromClientX(e.clientX);
                     }}
-                    onPointerUp={() => engineRef.current?.setTouchControl('left', false)}
-                    onPointerCancel={() => engineRef.current?.setTouchControl('left', false)}
-                    onPointerLeave={() => engineRef.current?.setTouchControl('left', false)}
-                    className="w-16 h-16 rounded-2xl bg-[#10151d]/90 border-2 border-white/25 text-white font-bold text-2xl active:bg-emerald-600/70 touch-none cursor-pointer shadow-lg"
-                  >
-                    ◀
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Steer Right"
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      engineRef.current?.setTouchControl('right', true);
+                    onPointerMove={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        updateSteerFromClientX(e.clientX);
+                      }
                     }}
-                    onPointerUp={() => engineRef.current?.setTouchControl('right', false)}
-                    onPointerCancel={() => engineRef.current?.setTouchControl('right', false)}
-                    onPointerLeave={() => engineRef.current?.setTouchControl('right', false)}
-                    className="w-16 h-16 rounded-2xl bg-[#10151d]/90 border-2 border-white/25 text-white font-bold text-2xl active:bg-emerald-600/70 touch-none cursor-pointer shadow-lg"
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                      resetSliderSteer();
+                    }}
+                    onPointerCancel={resetSliderSteer}
+                    className="relative w-44 sm:w-52 h-16 rounded-2xl bg-[#10151d]/92 border-2 border-white/25 touch-none cursor-pointer shadow-lg flex items-center justify-between px-3"
                   >
-                    ▶
-                  </button>
-                </div>
+                    <span className="text-sm font-bold text-stone-500 pointer-events-none">◀</span>
+                    <div className="absolute left-1/2 top-3 bottom-3 w-0.5 -translate-x-1/2 bg-white/15 pointer-events-none" />
+                    <div
+                      className="absolute top-2 bottom-2 w-12 rounded-xl bg-emerald-500/90 border-2 border-emerald-200 shadow-md pointer-events-none flex items-center justify-center text-white font-bold text-xs"
+                      style={{
+                        left: `calc(50% + ${sliderSteerUi * 36}% - 1.5rem)`,
+                      }}
+                    >
+                      ││
+                    </div>
+                    <span className="text-sm font-bold text-stone-500 pointer-events-none">▶</span>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      aria-label="Steer Left"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        engineRef.current?.setTouchControl('left', true);
+                      }}
+                      onPointerUp={(e) => {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                        engineRef.current?.setTouchControl('left', false);
+                      }}
+                      onPointerCancel={() => engineRef.current?.setTouchControl('left', false)}
+                      className="w-18 h-16 rounded-2xl bg-[#10151d]/92 border-2 border-white/25 text-white font-bold text-2xl active:bg-emerald-600/80 touch-none cursor-pointer shadow-lg"
+                    >
+                      ◀
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Steer Right"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.currentTarget.setPointerCapture(e.pointerId);
+                        engineRef.current?.setTouchControl('right', true);
+                      }}
+                      onPointerUp={(e) => {
+                        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture(e.pointerId);
+                        }
+                        engineRef.current?.setTouchControl('right', false);
+                      }}
+                      onPointerCancel={() => engineRef.current?.setTouchControl('right', false)}
+                      className="w-18 h-16 rounded-2xl bg-[#10151d]/92 border-2 border-white/25 text-white font-bold text-2xl active:bg-emerald-600/80 touch-none cursor-pointer shadow-lg"
+                    >
+                      ▶
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Right thumb: Shift Paddles + Lights above Brake & Gas Pedals */}
@@ -713,7 +858,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     className={`w-10 h-9 rounded-xl border flex items-center justify-center touch-none cursor-pointer ${
                       hud.headlights
                         ? 'bg-sky-500/30 border-sky-300 text-sky-200'
-                        : 'bg-[#10151d]/88 border-white/20 text-stone-300'
+                        : 'bg-[#10151d]/90 border-white/20 text-stone-300'
                     }`}
                   >
                     <Lightbulb className="w-4 h-4" />
@@ -722,7 +867,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     type="button"
                     onClick={() => engineRef.current?.shiftDown()}
                     aria-label="Shift Down"
-                    className="h-9 px-3 rounded-xl bg-[#10151d]/90 border border-white/25 text-white text-xs font-bold active:bg-white/25 touch-none cursor-pointer"
+                    className="h-9 px-3 rounded-xl bg-[#10151d]/92 border border-white/25 text-white text-xs font-bold active:bg-white/25 touch-none cursor-pointer"
                   >
                     G−
                   </button>
@@ -730,7 +875,7 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     type="button"
                     onClick={() => engineRef.current?.shiftUp()}
                     aria-label="Shift Up"
-                    className="h-9 px-3 rounded-xl bg-[#10151d]/90 border border-white/25 text-amber-300 text-xs font-bold active:bg-amber-500/35 touch-none cursor-pointer"
+                    className="h-9 px-3 rounded-xl bg-[#10151d]/92 border border-white/25 text-amber-300 text-xs font-bold active:bg-amber-500/35 touch-none cursor-pointer"
                   >
                     G+
                   </button>
@@ -741,12 +886,17 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     aria-label="Brake"
                     onPointerDown={(e) => {
                       e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
                       engineRef.current?.setTouchControl('brake', true);
                     }}
-                    onPointerUp={() => engineRef.current?.setTouchControl('brake', false)}
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                      engineRef.current?.setTouchControl('brake', false);
+                    }}
                     onPointerCancel={() => engineRef.current?.setTouchControl('brake', false)}
-                    onPointerLeave={() => engineRef.current?.setTouchControl('brake', false)}
-                    className="w-15 h-16 rounded-2xl bg-rose-700/92 border-2 border-rose-300/60 text-white font-bold text-xs tracking-wide active:bg-rose-500 touch-none cursor-pointer shadow-lg"
+                    className="w-16 h-16 rounded-2xl bg-rose-700/92 border-2 border-rose-300/60 text-white font-bold text-xs tracking-wide active:bg-rose-500 touch-none cursor-pointer shadow-lg"
                   >
                     BRK
                   </button>
@@ -755,12 +905,17 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     aria-label="Gas"
                     onPointerDown={(e) => {
                       e.preventDefault();
+                      e.currentTarget.setPointerCapture(e.pointerId);
                       engineRef.current?.setTouchControl('gas', true);
                     }}
-                    onPointerUp={() => engineRef.current?.setTouchControl('gas', false)}
+                    onPointerUp={(e) => {
+                      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture(e.pointerId);
+                      }
+                      engineRef.current?.setTouchControl('gas', false);
+                    }}
                     onPointerCancel={() => engineRef.current?.setTouchControl('gas', false)}
-                    onPointerLeave={() => engineRef.current?.setTouchControl('gas', false)}
-                    className="w-18 h-20 rounded-2xl bg-emerald-600/94 border-2 border-emerald-300/65 text-white font-bold text-sm tracking-wide active:bg-emerald-400 touch-none cursor-pointer shadow-lg"
+                    className="w-20 h-20 rounded-2xl bg-emerald-600/94 border-2 border-emerald-300/65 text-white font-bold text-sm tracking-wide active:bg-emerald-400 touch-none cursor-pointer shadow-lg"
                   >
                     GAS
                   </button>
@@ -901,6 +1056,22 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     />
                   </div>
 
+                  {/* Graphics quality selector */}
+                  <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-xl px-2 py-1">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <select
+                      aria-label="Graphics Quality"
+                      value={progress.graphicsQuality}
+                      onChange={(e) => handleGraphicsQuality(e.target.value as AutobahnGraphicsQuality)}
+                      className="bg-transparent text-stone-100 text-[11px] font-semibold outline-none cursor-pointer"
+                    >
+                      <option value="auto" className="bg-[#10151d] text-white">Auto</option>
+                      <option value="low" className="bg-[#10151d] text-white">Low</option>
+                      <option value="medium" className="bg-[#10151d] text-white">Med</option>
+                      <option value="high" className="bg-[#10151d] text-white">High</option>
+                    </select>
+                  </div>
+
                   <button
                     type="button"
                     onClick={cycleMobileControls}
@@ -914,6 +1085,19 @@ export const AutobahnGameWorkspace: React.FC<AutobahnGameWorkspaceProps> = ({
                     <Smartphone className="w-3.5 h-3.5" />
                     Touch: {progress.mobileControls.toUpperCase()}
                   </button>
+
+                  {showMobileControls && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleMobileSteerStyle(progress.mobileSteerStyle === 'slider' ? 'buttons' : 'slider')
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-200 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+                      title="Toggle Steering Slider vs Buttons"
+                    >
+                      {progress.mobileSteerStyle === 'slider' ? 'Steer: Slider' : 'Steer: Btns'}
+                    </button>
+                  )}
 
                   <button
                     type="button"

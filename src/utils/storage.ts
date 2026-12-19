@@ -62,7 +62,9 @@ import {
 } from '../types/hookshot';
 import type {
   AutobahnCarId,
+  AutobahnGraphicsQuality,
   AutobahnMobileControlsMode,
+  AutobahnMobileSteerStyle,
   AutobahnProgressStats,
   AutobahnRadioStationId,
   AutobahnShiftingMode,
@@ -1215,9 +1217,16 @@ export function loadAutobahnProgress(): AutobahnProgressStats {
     trafficDensity:
       typeof raw.trafficDensity === 'number' && Number.isFinite(raw.trafficDensity)
         ? Math.max(0, Math.min(100, Math.round(raw.trafficDensity)))
-        : 60,
+        : 80,
     mobileControls:
       raw.mobileControls === 'on' || raw.mobileControls === 'off' ? raw.mobileControls : 'auto',
+    mobileSteerStyle: raw.mobileSteerStyle === 'buttons' ? 'buttons' : 'slider',
+    graphicsQuality:
+      raw.graphicsQuality === 'low' ||
+      raw.graphicsQuality === 'medium' ||
+      raw.graphicsQuality === 'high'
+        ? raw.graphicsQuality
+        : 'auto',
     questsCompleted: typeof raw.questsCompleted === 'number' ? raw.questsCompleted : 0,
     totalDistanceKm: typeof raw.totalDistanceKm === 'number' ? raw.totalDistanceKm : 0,
     bestSpeedKmh: typeof raw.bestSpeedKmh === 'number' ? raw.bestSpeedKmh : 0,
@@ -1235,6 +1244,8 @@ export function saveAutobahnProgress(updates: {
   radioStation?: AutobahnRadioStationId;
   trafficDensity?: number;
   mobileControls?: AutobahnMobileControlsMode;
+  mobileSteerStyle?: AutobahnMobileSteerStyle;
+  graphicsQuality?: AutobahnGraphicsQuality;
   addQuestsCompleted?: number;
   addDistanceKm?: number;
   bestSpeedKmh?: number;
@@ -1261,6 +1272,8 @@ export function saveAutobahnProgress(updates: {
         ? Math.max(0, Math.min(100, Math.round(updates.trafficDensity)))
         : cur.trafficDensity,
     mobileControls: updates.mobileControls ?? cur.mobileControls,
+    mobileSteerStyle: updates.mobileSteerStyle ?? cur.mobileSteerStyle,
+    graphicsQuality: updates.graphicsQuality ?? cur.graphicsQuality,
     questsCompleted: cur.questsCompleted + (updates.addQuestsCompleted ?? 0),
     totalDistanceKm: Number((cur.totalDistanceKm + (updates.addDistanceKm ?? 0)).toFixed(2)),
     bestSpeedKmh: Math.max(cur.bestSpeedKmh, updates.bestSpeedKmh ?? 0),
