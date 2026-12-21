@@ -729,34 +729,44 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     return () => window.clearInterval(id);
   }, [adminStatus.isAdmin, open]);
 
+  const reportSubError = (label: string) => (err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+    console.warn(`[Admin] ${label} listener error:`, msg);
+    setFeedback((prev) =>
+      prev && prev.tone === 'err'
+        ? prev
+        : { tone: 'err', text: `Unable to load ${label} from Firestore: ${msg}` }
+    );
+  };
+
   // Permission-gated subscriptions: only subscribe to collections allowed by the admin's role
   useEffect(() => {
     if (!open || !adminStatus.isAdmin) return;
     const unsubs: (() => void)[] = [];
 
     if (perms.viewOnlineUsers) {
-      unsubs.push(subscribeToOnlinePresence(setPresenceList, () => {}));
+      unsubs.push(subscribeToOnlinePresence(setPresenceList, reportSubError('online players')));
     } else {
       setPresenceList([]);
     }
 
     if (perms.viewOnlineUsers || perms.moderateUsers) {
-      unsubs.push(subscribeToBannedUsersAdmin(setBansList, () => {}));
+      unsubs.push(subscribeToBannedUsersAdmin(setBansList, reportSubError('bans')));
     } else {
       setBansList([]);
     }
 
     if (perms.viewOnlineUsers || perms.sendAlerts) {
-      unsubs.push(subscribeToPlayerAlertsAdmin(setAlertsList, () => {}));
+      unsubs.push(subscribeToPlayerAlertsAdmin(setAlertsList, reportSubError('player alerts')));
     } else {
       setAlertsList([]);
     }
 
     if (perms.manageLiveRooms) {
-      unsubs.push(subscribeToAdminChessRooms(setChessRooms, () => {}));
-      unsubs.push(subscribeToAdminPoolRooms(setPoolRooms, () => {}));
-      unsubs.push(subscribeToAdminDriftRooms(setDriftRooms, () => {}));
-      unsubs.push(subscribeToAdminSketchRooms(setSketchRooms, () => {}));
+      unsubs.push(subscribeToAdminChessRooms(setChessRooms, reportSubError('chess rooms')));
+      unsubs.push(subscribeToAdminPoolRooms(setPoolRooms, reportSubError('pool rooms')));
+      unsubs.push(subscribeToAdminDriftRooms(setDriftRooms, reportSubError('drift rooms')));
+      unsubs.push(subscribeToAdminSketchRooms(setSketchRooms, reportSubError('SketchRush rooms')));
     } else {
       setChessRooms([]);
       setPoolRooms([]);
@@ -765,13 +775,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
 
     if (perms.manageInbox) {
-      unsubs.push(subscribeToFeedbackReportsAdmin(setReportsList, () => {}));
+      unsubs.push(subscribeToFeedbackReportsAdmin(setReportsList, reportSubError('feedback reports')));
     } else {
       setReportsList([]);
     }
 
     if (perms.managePms) {
-      unsubs.push(subscribeToAdminPms(setPmThreads, () => {}));
+      unsubs.push(subscribeToAdminPms(setPmThreads, reportSubError('direct messages')));
     } else {
       setPmThreads([]);
     }
@@ -888,13 +898,13 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   useEffect(() => {
     if (!open || !adminStatus.isAdmin || !perms.viewAuditLog || activeTab !== 'audit') return;
-    return subscribeToAdminAuditLogs(setAuditLogs, () => {});
+    return subscribeToAdminAuditLogs(setAuditLogs, reportSubError('audit logs'));
   }, [activeTab, adminStatus.isAdmin, open, perms.viewAuditLog]);
 
   useEffect(() => {
     if (!open || !adminStatus.isAdmin || !adminStatus.isOwner || activeTab !== 'access') return;
-    const unsubMembers = subscribeToAdminMembers(setAdminMembers, () => {});
-    const unsubRoles = subscribeToAdminRoles(setAdminRoles, () => {});
+    const unsubMembers = subscribeToAdminMembers(setAdminMembers, reportSubError('admin roster'));
+    const unsubRoles = subscribeToAdminRoles(setAdminRoles, reportSubError('admin roles'));
     return () => {
       unsubMembers();
       unsubRoles();
@@ -1022,6 +1032,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       draft.promoActive !== globalConfig.promoActive ||
       draft.promoCode !== globalConfig.promoCode ||
       draft.promoRewardXp !== globalConfig.promoRewardXp ||
+      draft.tournamentActive !== globalConfig.tournamentActive ||
+      draft.tournamentTitle !== globalConfig.tournamentTitle ||
+      draft.tournamentGame !== globalConfig.tournamentGame ||
+      draft.tournamentStatus !== globalConfig.tournamentStatus ||
+      draft.tournamentPrizeXp !== globalConfig.tournamentPrizeXp ||
+      draft.pollActive !== globalConfig.pollActive ||
+      draft.pollQuestion !== globalConfig.pollQuestion ||
+      draft.pollOptionA !== globalConfig.pollOptionA ||
+      draft.pollOptionB !== globalConfig.pollOptionB ||
+      draft.pollOptionC !== globalConfig.pollOptionC ||
       JSON.stringify(parsedBlockedWords) !== JSON.stringify(globalConfig.blockedWords) ||
       JSON.stringify([...draft.disabledGames].sort()) !==
         JSON.stringify([...globalConfig.disabledGames].sort())
@@ -1159,7 +1179,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           bannerEnabled: true,
           bannerTone: 'event',
           bannerTitle: '2x XP Event Live',
-          bannerMessage: 'Double Arcade XP is active across all five SquareEight games.',
+          bannerMessage: 'Double Arcade XP is active across all SquareEight games.',
         };
         msg = 'Activated 2x XP Weekend preset live.';
       } else if (preset === 'invite-only') {
@@ -2490,6 +2510,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         { id: 'striker', label: 'Striker' },
                         { id: 'referee', label: 'Referee' },
                         { id: 'sketch', label: 'SketchRush' },
+                        { id: 'hookshot', label: 'Hookshot' },
+                        { id: 'autobahn', label: 'Autobahn' },
+                        { id: 'batcave', label: 'Bat Cave' },
+                        { id: 'blockblast', label: 'Block Blast' },
+                        { id: 'brickblitz', label: 'Brick Blitz' },
+                        { id: 'dinorunner', label: 'Dino Runner' },
                       ] as { id: AdminFeaturedGame; label: string }[]
                     ).map((opt) => (
                       <button
@@ -2918,6 +2944,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <option value="striker">Striker Shootout 3D Only</option>
                       <option value="referee">Pitch Official Referee Sim Only</option>
                       <option value="sketch">SketchRush Online Only</option>
+                      <option value="hookshot">Hookshot Courier Only</option>
+                      <option value="autobahn">Autobahn Sim Only</option>
+                      <option value="batcave">Bat Cave Only</option>
+                      <option value="blockblast">Block Blast Only</option>
+                      <option value="brickblitz">Brick Blitz Only</option>
+                      <option value="dinorunner">Dino Runner Only</option>
                     </select>
                     <input
                       type="text"
@@ -3352,6 +3384,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             { id: 'striker', label: 'Striker' },
                             { id: 'referee', label: 'Referee' },
                             { id: 'sketch', label: 'Sketch' },
+                            { id: 'hookshot', label: 'Hookshot' },
+                            { id: 'autobahn', label: 'Autobahn' },
+                            { id: 'batcave', label: 'Bat Cave' },
+                            { id: 'blockblast', label: 'Block Blast' },
+                            { id: 'brickblitz', label: 'Brick Blitz' },
+                            { id: 'dinorunner', label: 'Dino Runner' },
                           ] as { id: 'all' | AdminActiveArea; label: string }[]
                         ).map((f) => (
                           <button

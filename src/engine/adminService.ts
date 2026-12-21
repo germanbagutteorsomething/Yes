@@ -78,6 +78,12 @@ const VALID_ACTIVE_AREAS = new Set<AdminActiveArea>([
   'striker',
   'referee',
   'sketch',
+  'hookshot',
+  'autobahn',
+  'batcave',
+  'blockblast',
+  'brickblitz',
+  'dinorunner',
 ]);
 
 const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
@@ -99,6 +105,18 @@ const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
   'refereeAccurateCalls',
   'sketchGuesses',
   'sketchWins',
+  'hookshotDeliveries',
+  'hookshotMedals',
+  'autobahnKm',
+  'autobahnQuests',
+  'batcaveRuns',
+  'batcaveBestScore',
+  'blockblastLines',
+  'blockblastBestScore',
+  'brickblitzBricks',
+  'brickblitzBestScore',
+  'dinorunnerRuns',
+  'dinorunnerBestScore',
 ]);
 
 function generateRecordId(prefix: string): string {
@@ -325,7 +343,7 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
   const disabledGames = rawDisabled
     .map((x) => String(x) as AdminControlledGameId)
     .filter((x) => VALID_GAME_IDS.has(x))
-    .slice(0, 6);
+    .slice(0, 15);
 
   const rawQuestTarget = Math.round(Number(data.bonusQuestTarget ?? 2));
   const bonusQuestTarget = Number.isFinite(rawQuestTarget)
@@ -388,16 +406,20 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
     tournamentActive: Boolean(data.tournamentActive),
     tournamentTitle: String(data.tournamentTitle ?? DEFAULT_ARCADE_CONFIG.tournamentTitle).slice(0, 60),
     tournamentGame: normalizeControlledGame(data.tournamentGame),
-    tournamentStatus: ['upcoming', 'registering', 'active', 'completed'].includes(String(data.tournamentStatus)) ? (data.tournamentStatus as any) : 'upcoming',
+    tournamentStatus: ['upcoming', 'registering', 'active', 'completed'].includes(
+      String(data.tournamentStatus)
+    )
+      ? (data.tournamentStatus as ArcadeGlobalConfig['tournamentStatus'])
+      : 'upcoming',
     tournamentPrizeXp: Math.min(5000, Math.max(50, Math.round(Number(data.tournamentPrizeXp ?? 500)))),
     pollActive: Boolean(data.pollActive),
     pollQuestion: String(data.pollQuestion ?? DEFAULT_ARCADE_CONFIG.pollQuestion).slice(0, 100),
     pollOptionA: String(data.pollOptionA ?? DEFAULT_ARCADE_CONFIG.pollOptionA).slice(0, 50),
     pollOptionB: String(data.pollOptionB ?? DEFAULT_ARCADE_CONFIG.pollOptionB).slice(0, 50),
     pollOptionC: String(data.pollOptionC ?? DEFAULT_ARCADE_CONFIG.pollOptionC).slice(0, 50),
-    pollVotesA: Math.max(0, Math.round(Number(data.pollVotesA ?? 12))),
-    pollVotesB: Math.max(0, Math.round(Number(data.pollVotesB ?? 24))),
-    pollVotesC: Math.max(0, Math.round(Number(data.pollVotesC ?? 18))),
+    pollVotesA: Math.max(0, Math.round(Number(data.pollVotesA ?? 0))),
+    pollVotesB: Math.max(0, Math.round(Number(data.pollVotesB ?? 0))),
+    pollVotesC: Math.max(0, Math.round(Number(data.pollVotesC ?? 0))),
     updatedByUid: String(data.updatedByUid ?? ''),
     updatedAtMs: toTimestampMs(data.updatedAt),
   };
@@ -428,34 +450,27 @@ export async function appendAdminAuditLog(params: {
   }
 }
 
-const ARCADE_CONFIG_LOCAL_KEY = 'squareeight_arcade_config_override_v1';
+const LEGACY_ARCADE_CONFIG_LOCAL_KEY = 'squareeight_arcade_config_override_v1';
+
+function clearLegacyLocalConfigOverride(): void {
+  try {
+    localStorage.removeItem(LEGACY_ARCADE_CONFIG_LOCAL_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function subscribeToGlobalArcadeConfig(
   onData: (config: ArcadeGlobalConfig) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  let localOverride: ArcadeGlobalConfig | null = null;
-  try {
-    const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
-    if (rawLocal) {
-      localOverride = parseArcadeConfig(JSON.parse(rawLocal));
-      onData(localOverride);
-    }
-  } catch {}
+  // Remove any stale local override written by older builds so live Firestore sync is always authoritative
+  clearLegacyLocalConfigOverride();
 
   const ref = doc(db, 'arcadeConfig', 'global');
   return onSnapshot(
     ref,
     (snap) => {
-      try {
-        const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
-        if (rawLocal) {
-          const parsed = parseArcadeConfig(JSON.parse(rawLocal));
-          onData(parsed);
-          return;
-        }
-      } catch {}
-
       if (!snap.exists()) {
         onData(DEFAULT_ARCADE_CONFIG);
         return;
@@ -463,16 +478,18 @@ export function subscribeToGlobalArcadeConfig(
       onData(parseArcadeConfig(snap.data() as Record<string, unknown>));
     },
     (err) => {
-      try {
-        const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
-        if (rawLocal) {
-          onData(parseArcadeConfig(JSON.parse(rawLocal)));
-          return;
-        }
-      } catch {}
       onError?.(err);
     }
   );
+}
+
+function normalizeTournamentStatus(
+  raw: unknown
+): ArcadeGlobalConfig['tournamentStatus'] {
+  if (raw === 'upcoming' || raw === 'registering' || raw === 'active' || raw === 'completed') {
+    return raw;
+  }
+  return 'upcoming';
 }
 
 export async function saveGlobalArcadeConfig(
@@ -484,11 +501,18 @@ export async function saveGlobalArcadeConfig(
   const path = 'arcadeConfig/global';
   const cleanDisabled = Array.from(
     new Set(draft.disabledGames.filter((g) => VALID_GAME_IDS.has(g)))
-  ).slice(0, 6);
+  ).slice(0, 15);
 
   const questTarget = Math.min(100000, Math.max(1, Math.round(Number(draft.bonusQuestTarget) || 1)));
   const questReward = Math.min(2000, Math.max(10, Math.round(Number(draft.bonusQuestRewardXp) || 50)));
   const promoReward = Math.min(2000, Math.max(0, Math.round(Number(draft.promoRewardXp) || 0)));
+  const tournamentPrizeXp = Math.min(
+    5000,
+    Math.max(50, Math.round(Number(draft.tournamentPrizeXp) || 500))
+  );
+  const pollVotesA = Math.min(1_000_000, Math.max(0, Math.round(Number(draft.pollVotesA) || 0)));
+  const pollVotesB = Math.min(1_000_000, Math.max(0, Math.round(Number(draft.pollVotesB) || 0)));
+  const pollVotesC = Math.min(1_000_000, Math.max(0, Math.round(Number(draft.pollVotesC) || 0)));
 
   const payload = {
     id: 'global',
@@ -528,19 +552,27 @@ export async function saveGlobalArcadeConfig(
     promoRewardXp: promoReward,
     xpResetEpoch: Math.max(0, Math.round(Number(draft.xpResetEpoch ?? 0))),
     xpResetUnlocks: Boolean(draft.xpResetUnlocks),
+    tournamentActive: Boolean(draft.tournamentActive),
+    tournamentTitle:
+      (draft.tournamentTitle.trim() || DEFAULT_ARCADE_CONFIG.tournamentTitle).slice(0, 60),
+    tournamentGame: normalizeControlledGame(draft.tournamentGame),
+    tournamentStatus: normalizeTournamentStatus(draft.tournamentStatus),
+    tournamentPrizeXp,
+    pollActive: Boolean(draft.pollActive),
+    pollQuestion: (draft.pollQuestion.trim() || DEFAULT_ARCADE_CONFIG.pollQuestion).slice(0, 100),
+    pollOptionA: (draft.pollOptionA.trim() || DEFAULT_ARCADE_CONFIG.pollOptionA).slice(0, 50),
+    pollOptionB: (draft.pollOptionB.trim() || DEFAULT_ARCADE_CONFIG.pollOptionB).slice(0, 50),
+    pollOptionC: (draft.pollOptionC.trim() || DEFAULT_ARCADE_CONFIG.pollOptionC).slice(0, 50),
+    pollVotesA,
+    pollVotesB,
+    pollVotesC,
     updatedByUid: user.uid,
-    updatedAt: { seconds: Math.floor(Date.now() / 1000) },
+    updatedAt: serverTimestamp(),
   };
 
   try {
-    localStorage.setItem(ARCADE_CONFIG_LOCAL_KEY, JSON.stringify(payload));
-  } catch {}
-
-  try {
-    await setDoc(doc(db, 'arcadeConfig', 'global'), {
-      ...payload,
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'arcadeConfig', 'global'), payload);
+    clearLegacyLocalConfigOverride();
     void appendAdminAuditLog({
       actorUser: user,
       action: auditLabel,
@@ -548,7 +580,7 @@ export async function saveGlobalArcadeConfig(
       detail: auditDetail,
     });
   } catch (err) {
-    console.warn('[Admin] Firestore config write restricted by rules — using local override successfully:', err);
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 

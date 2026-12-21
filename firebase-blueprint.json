@@ -640,7 +640,7 @@
         },
         "featuredGame": {
           "type": "string",
-          "enum": ["default", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
+          "enum": ["default", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
         },
         "forceTheme": {
           "type": "string",
@@ -677,7 +677,7 @@
         },
         "bonusQuestGame": {
           "type": "string",
-          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
+          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
         },
         "bonusQuestMetric": {
           "type": "string",
@@ -699,7 +699,19 @@
             "refereeMatches",
             "refereeAccurateCalls",
             "sketchGuesses",
-            "sketchWins"
+            "sketchWins",
+            "hookshotDeliveries",
+            "hookshotMedals",
+            "autobahnKm",
+            "autobahnQuests",
+            "batcaveRuns",
+            "batcaveBestScore",
+            "blockblastLines",
+            "blockblastBestScore",
+            "brickblitzBricks",
+            "brickblitzBestScore",
+            "dinorunnerRuns",
+            "dinorunnerBestScore"
           ]
         },
         "bonusQuestTarget": {
@@ -725,6 +737,52 @@
         },
         "xpResetUnlocks": {
           "type": "boolean"
+        },
+        "tournamentActive": {
+          "type": "boolean"
+        },
+        "tournamentTitle": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "tournamentGame": {
+          "type": "string",
+          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+        },
+        "tournamentStatus": {
+          "type": "string",
+          "enum": ["upcoming", "registering", "active", "completed"]
+        },
+        "tournamentPrizeXp": {
+          "type": "integer"
+        },
+        "pollActive": {
+          "type": "boolean"
+        },
+        "pollQuestion": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "pollOptionA": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "pollOptionB": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "pollOptionC": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "pollVotesA": {
+          "type": "integer"
+        },
+        "pollVotesB": {
+          "type": "integer"
+        },
+        "pollVotesC": {
+          "type": "integer"
         },
         "updatedByUid": {
           "type": "string",
@@ -795,7 +853,7 @@
         },
         "activeGame": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
         },
         "host": {
           "type": "string",
@@ -870,7 +928,7 @@
         },
         "targetGame": {
           "type": "string",
-          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
+          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
         },
         "title": {
           "type": "string",
@@ -940,7 +998,7 @@
         },
         "gameArea": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
         },
         "subject": {
           "type": "string",
@@ -1425,7 +1483,7 @@
         },
         "gameId": {
           "type": "string",
-          "enum": ["chess", "pool", "brawl", "striker", "drift", "ski", "heist", "referee", "sketch"]
+          "enum": ["chess", "pool", "brawl", "striker", "drift", "ski", "heist", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
         },
         "modeLabel": {
           "type": "string",

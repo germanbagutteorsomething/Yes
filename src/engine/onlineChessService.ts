@@ -247,6 +247,25 @@ export async function saveUserNickname(user: User, nickname: string): Promise<st
 }
 
 export async function loadUserNickname(user: User): Promise<string> {
+  try {
+    const snap = await getDoc(doc(db, 'users', user.uid));
+    if (snap.exists()) {
+      const nick = snap.data()?.nickname;
+      if (typeof nick === 'string' && nick.trim().length > 0) {
+        const clean = nick.trim().slice(0, 32);
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(LOCAL_NICK_KEY, clean);
+          } catch {
+            // ignore
+          }
+        }
+        return clean;
+      }
+    }
+  } catch {
+    // Fall back to local cache if offline or read fails
+  }
   if (typeof window !== 'undefined') {
     try {
       const stored = localStorage.getItem(LOCAL_NICK_KEY);
@@ -256,18 +275,6 @@ export async function loadUserNickname(user: User): Promise<string> {
     } catch {
       // ignore
     }
-  }
-  const path = `users/${user.uid}`;
-  try {
-    const snap = await getDoc(doc(db, 'users', user.uid));
-    if (snap.exists()) {
-      const nick = snap.data()?.nickname;
-      if (typeof nick === 'string' && nick.trim().length > 0) {
-        return nick.trim().slice(0, 32);
-      }
-    }
-  } catch (err) {
-    // Ignore network or permission error on getDoc
   }
   return sanitizeNickname(
     user.displayName || (user.isAnonymous ? `Guest_${user.uid.slice(0, 4)}` : 'Player'),

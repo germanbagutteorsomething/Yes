@@ -45,7 +45,7 @@ service cloud.firestore {
     function isEmailAdmin() {
       return isVerifiedAccount()
         && (
-          request.auth.token.get('email', '') in [
+          request.auth.token.get('email', '').lower() in [
             'anadas.2013marokko@gmail.com',
             'ananasdermehr@gmail.com',
             'felixhalfter@icloud.com',
@@ -212,6 +212,9 @@ service cloud.firestore {
           'bonusQuestGame', 'bonusQuestMetric', 'bonusQuestTarget', 'bonusQuestRewardXp',
           'promoActive', 'promoCode', 'promoRewardXp',
           'xpResetEpoch', 'xpResetUnlocks',
+          'tournamentActive', 'tournamentTitle', 'tournamentGame', 'tournamentStatus', 'tournamentPrizeXp',
+          'pollActive', 'pollQuestion', 'pollOptionA', 'pollOptionB', 'pollOptionC',
+          'pollVotesA', 'pollVotesB', 'pollVotesC',
           'updatedByUid', 'updatedAt'
         ])
         && data.id == 'global'
@@ -224,14 +227,18 @@ service cloud.firestore {
         && data.publicLobbiesEnabled is bool
         && (data.xpMultiplier is int || data.xpMultiplier is float)
         && data.xpMultiplier >= 1 && data.xpMultiplier <= 5
-        && data.disabledGames is list && data.disabledGames.size() <= 12
+        && data.disabledGames is list && data.disabledGames.size() <= 15
         && (data.disabledGames.size() == 0 || (data.disabledGames[0] is string && data.disabledGames[0].size() <= 20))
         && data.updateModeActive is bool
         && data.updateCountdownSeconds is int
         && data.updateCountdownSeconds >= 10 && data.updateCountdownSeconds <= 300
         && data.updateMessage is string && data.updateMessage.size() <= 180
         && data.guestPlayEnabled is bool
-        && data.featuredGame in ['default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.featuredGame in [
+          'default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
+          'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+        ]
         && data.forceTheme in ['user', 'dark', 'light']
         && data.multiplayerFrozen is bool
         && data.blockedWords is list && data.blockedWords.size() <= 30
@@ -242,13 +249,20 @@ service cloud.firestore {
         && data.bonusQuestEnabled is bool
         && data.bonusQuestTitle is string && data.bonusQuestTitle.size() <= 60
         && data.bonusQuestDescription is string && data.bonusQuestDescription.size() <= 140
-        && data.bonusQuestGame in ['chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.bonusQuestGame in [
+          'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
+          'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+        ]
         && data.bonusQuestMetric in [
           'puzzlesSolved', 'chessWins', 'skiRuns', 'skiBestScore',
           'poolWins', 'poolBallsPotted', 'heistRuns', 'heistBestScore',
           'driftRaces', 'driftBestScore', 'brawlWins', 'brawlKos',
           'strikerGoals', 'strikerWins', 'refereeMatches', 'refereeAccurateCalls',
-          'sketchGuesses', 'sketchWins'
+          'sketchGuesses', 'sketchWins', 'hookshotDeliveries', 'hookshotMedals',
+          'autobahnKm', 'autobahnQuests',
+          'batcaveRuns', 'batcaveBestScore', 'blockblastLines', 'blockblastBestScore',
+          'brickblitzBricks', 'brickblitzBestScore', 'dinorunnerRuns', 'dinorunnerBestScore'
         ]
         && data.bonusQuestTarget is int && data.bonusQuestTarget >= 1 && data.bonusQuestTarget <= 100000
         && data.bonusQuestRewardXp is int && data.bonusQuestRewardXp >= 10 && data.bonusQuestRewardXp <= 2000
@@ -257,6 +271,23 @@ service cloud.firestore {
         && data.promoRewardXp is int && data.promoRewardXp >= 0 && data.promoRewardXp <= 2000
         && data.xpResetEpoch is int && data.xpResetEpoch >= 0
         && data.xpResetUnlocks is bool
+        && (!('tournamentActive' in data) || data.tournamentActive is bool)
+        && (!('tournamentTitle' in data) || (data.tournamentTitle is string && data.tournamentTitle.size() <= 60))
+        && (!('tournamentGame' in data) || data.tournamentGame in [
+          'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
+          'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+        ])
+        && (!('tournamentStatus' in data) || data.tournamentStatus in ['upcoming', 'registering', 'active', 'completed'])
+        && (!('tournamentPrizeXp' in data) || (data.tournamentPrizeXp is int && data.tournamentPrizeXp >= 50 && data.tournamentPrizeXp <= 5000))
+        && (!('pollActive' in data) || data.pollActive is bool)
+        && (!('pollQuestion' in data) || (data.pollQuestion is string && data.pollQuestion.size() <= 100))
+        && (!('pollOptionA' in data) || (data.pollOptionA is string && data.pollOptionA.size() <= 50))
+        && (!('pollOptionB' in data) || (data.pollOptionB is string && data.pollOptionB.size() <= 50))
+        && (!('pollOptionC' in data) || (data.pollOptionC is string && data.pollOptionC.size() <= 50))
+        && (!('pollVotesA' in data) || (data.pollVotesA is int && data.pollVotesA >= 0 && data.pollVotesA <= 1000000))
+        && (!('pollVotesB' in data) || (data.pollVotesB is int && data.pollVotesB >= 0 && data.pollVotesB <= 1000000))
+        && (!('pollVotesC' in data) || (data.pollVotesC is int && data.pollVotesC >= 0 && data.pollVotesC <= 1000000))
         && isValidUid(data.updatedByUid)
         && data.updatedAt is timestamp;
     }
@@ -271,7 +302,11 @@ service cloud.firestore {
         && isValidUid(data.uid)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
         && data.accountType in ['guest', 'google']
-        && data.activeGame in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.activeGame in [
+          'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
+          'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+        ]
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
         && data.userAgentKind in ['desktop', 'mobile']
         && data.lastSeenAt is timestamp
@@ -297,7 +332,11 @@ service cloud.firestore {
         ])
         && isValidId(data.id)
         && (data.targetUid == '' || isValidUid(data.targetUid))
-        && data.targetGame in ['all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.targetGame in [
+          'all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
+          'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+        ]
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
         && data.tone in ['info', 'warning']
@@ -319,7 +358,11 @@ service cloud.firestore {
         && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 40
         && data.reportedUid is string && data.reportedUid.size() <= 128
         && data.category in ['bug', 'player', 'suggestion']
-        && data.gameArea in ['hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl', 'striker', 'referee', 'sketch']
+        && data.gameArea in [
+          'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
+          'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+        ]
         && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
@@ -1922,7 +1965,11 @@ service cloud.firestore {
         && isValidMatchId(data.id)
         && isValidUid(data.uid)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40
-        && data.gameId in ['chess', 'pool', 'brawl', 'striker', 'drift', 'ski', 'heist', 'referee', 'sketch']
+        && data.gameId in [
+          'chess', 'pool', 'brawl', 'striker', 'drift', 'ski',
+          'heist', 'referee', 'sketch', 'hookshot', 'autobahn',
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+        ]
         && data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 48
         && data.opponentLabel is string && data.opponentLabel.size() >= 1 && data.opponentLabel.size() <= 60
         && data.status in ['live', 'ended']

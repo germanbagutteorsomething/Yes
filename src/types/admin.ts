@@ -528,9 +528,9 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   pollOptionA: 'Blitz Chess 3+0',
   pollOptionB: 'Apex GT Drift Time Attack',
   pollOptionC: 'Pool 9-Ball Online',
-  pollVotesA: 12,
-  pollVotesB: 24,
-  pollVotesC: 18,
+  pollVotesA: 0,
+  pollVotesB: 0,
+  pollVotesC: 0,
   updatedByUid: '',
   updatedAtMs: 0,
 };

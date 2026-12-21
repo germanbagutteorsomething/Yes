@@ -8,6 +8,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -363,23 +364,14 @@ export async function syncDriftTelemetryFallback(
   const roomRef = doc(db, 'driftRooms', cleanId);
 
   try {
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(roomRef);
-      if (!snap.exists()) return;
-      const fresh = docToOnlineDriftRoom(snap.data() as Record<string, unknown>);
-      if (fresh.status !== 'active') return;
-      if (isHost && fresh.hostUid !== uid) return;
-      if (!isHost && fresh.guestUid !== uid) return;
-
-      tx.update(roomRef, {
-        ...(isHost
-          ? { hostTelemetry: packetStr.slice(0, 256) }
-          : { guestTelemetry: packetStr.slice(0, 256) }),
-        updatedAt: serverTimestamp(),
-      });
+    await updateDoc(roomRef, {
+      ...(isHost
+        ? { hostTelemetry: packetStr.slice(0, 256) }
+        : { guestTelemetry: packetStr.slice(0, 256) }),
+      updatedAt: serverTimestamp(),
     });
   } catch {
-    // Non-critical fallback packet throttle
+    // Non-critical fallback packet throttle (security rules reject if room ended or non-participant)
   }
 }
 
@@ -576,9 +568,9 @@ export class DriftPeerSession {
       }
     }
 
-    // Fallback: throttle updates to Firestore at 4Hz (every 250ms)
+    // Fallback: throttle updates to Firestore (~3Hz) to avoid write contention
     const now = Date.now();
-    if (now - this.fallbackLastSentMs > 250) {
+    if (now - this.fallbackLastSentMs > 350) {
       this.fallbackLastSentMs = now;
       syncDriftTelemetryFallback(this.roomId, this.isHost, encoded).catch(() => {});
     }
