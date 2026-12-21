@@ -98,50 +98,6 @@ export interface StoredPuzzleState {
   dailySolvedDateKey?: string;
 }
 
-export type AccentColor =
-  | 'emerald'
-  | 'sky'
-  | 'indigo'
-  | 'violet'
-  | 'rose'
-  | 'orange'
-  | 'amber'
-  | 'slate';
-
-export interface AccentColorPreset {
-  id: AccentColor;
-  label: string;
-  swatchHex: string;
-}
-
-export const ACCENT_COLOR_PRESETS: readonly AccentColorPreset[] = [
-  { id: 'emerald', label: 'Emerald', swatchHex: '#047857' },
-  { id: 'sky', label: 'Sky', swatchHex: '#0369a1' },
-  { id: 'indigo', label: 'Indigo', swatchHex: '#4338ca' },
-  { id: 'violet', label: 'Violet', swatchHex: '#6d28d9' },
-  { id: 'rose', label: 'Rose', swatchHex: '#be123c' },
-  { id: 'orange', label: 'Sunset', swatchHex: '#c2410c' },
-  { id: 'amber', label: 'Gold', swatchHex: '#a16207' },
-  { id: 'slate', label: 'Slate', swatchHex: '#334155' },
-];
-
-const VALID_ACCENT_COLORS = new Set<string>(ACCENT_COLOR_PRESETS.map((p) => p.id));
-
-const LEGACY_ACCENT_MAP: Record<string, AccentColor> = {
-  green: 'emerald',
-  lime: 'emerald',
-  olive: 'emerald',
-  teal: 'sky',
-  cyan: 'sky',
-  blue: 'indigo',
-  purple: 'violet',
-  fuchsia: 'violet',
-  pink: 'rose',
-  red: 'rose',
-  yellow: 'amber',
-  graphite: 'slate',
-};
-
 export interface StoredPreferences {
   darkMode: boolean;
   soundEnabled: boolean;
@@ -152,7 +108,6 @@ export interface StoredPreferences {
   equippedVictoryFx?: VictoryCelebrationFx;
   equippedMontageStyle?: MontageStyleTheme;
   equippedTitleId?: string;
-  accentColor?: AccentColor;
 }
 
 function safeReadJson<T>(key: string, fallback: T): T {
@@ -299,10 +254,6 @@ export function recordLearnVisionResult(correct: boolean): StoredLearnProgress {
 
 export function loadPreferences(): StoredPreferences {
   const raw = safeReadJson<Partial<StoredPreferences>>(PREFS_KEY, {});
-  const rawAccent = typeof raw.accentColor === 'string' ? raw.accentColor : '';
-  const accentColor: AccentColor = VALID_ACCENT_COLORS.has(rawAccent)
-    ? (rawAccent as AccentColor)
-    : (LEGACY_ACCENT_MAP[rawAccent] ?? 'emerald');
   return {
     darkMode: raw.darkMode ?? false,
     soundEnabled: raw.soundEnabled ?? true,
@@ -313,7 +264,6 @@ export function loadPreferences(): StoredPreferences {
     equippedVictoryFx: raw.equippedVictoryFx ?? 'confetti',
     equippedMontageStyle: raw.equippedMontageStyle ?? 'classic',
     equippedTitleId: raw.equippedTitleId,
-    accentColor,
   };
 }
 

@@ -9,7 +9,7 @@ import {
   Blocks,
   BookOpen,
   CarFront,
-  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleDot,
@@ -271,7 +271,6 @@ import {
 } from './utils/liveCoachEngine';
 import { playChessSound, stopBrilliantEditMusic } from './utils/sound';
 import {
-  ACCENT_COLOR_PRESETS,
   clearSavedMatches,
   deleteSavedMatch,
   loadChessElo,
@@ -285,7 +284,6 @@ import {
   saveMatchToHistory,
   savePreferences,
   updateMatchAnalysisInHistory,
-  type AccentColor,
 } from './utils/storage';
 import {
   computeFogVisibleSquares,
@@ -454,6 +452,8 @@ export default function App() {
 
   // Top-Level Game Hub & Studio Layout
   const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner'>('hub');
+  const [allGamesMenuOpen, setAllGamesMenuOpen] = useState(false);
+  const allGamesMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
   const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
@@ -475,9 +475,6 @@ export default function App() {
   );
   const [skiLegacyPhysics, setSkiLegacyPhysics] = useState<boolean>(
     Boolean(initialPrefs.skiLegacyPhysics)
-  );
-  const [accentColor, setAccentColor] = useState<AccentColor>(
-    initialPrefs.accentColor ?? 'emerald'
   );
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [xpToast, setXpToast] = useState<{ id: number; amount: number; reason?: string } | null>(
@@ -641,6 +638,24 @@ export default function App() {
     },
     [arcadeState.equippedMontageStyle]
   );
+
+  useEffect(() => {
+    if (!allGamesMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (allGamesMenuRef.current && !allGamesMenuRef.current.contains(e.target as Node)) {
+        setAllGamesMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAllGamesMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [allGamesMenuOpen]);
 
   useEffect(() => {
     return () => {
@@ -1693,14 +1708,11 @@ export default function App() {
         ? false
         : darkMode;
 
-  // Persist UI preferences & sync <html>.dark + data-accent
+  // Persist UI preferences & sync <html>.dark
   useEffect(() => {
     const root = document.documentElement;
     if (effectiveDarkMode) root.classList.add('dark');
     else root.classList.remove('dark');
-
-    if (accentColor === 'emerald') root.removeAttribute('data-accent');
-    else root.setAttribute('data-accent', accentColor);
 
     const prevPrefs = loadPreferences();
     savePreferences({
@@ -1711,9 +1723,8 @@ export default function App() {
       pieceSet,
       skiLegacyPhysics,
       animationSpeed,
-      accentColor,
     });
-  }, [accentColor, animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
+  }, [animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
 
   // Listen for global +XP toast notifications
   useEffect(() => {
@@ -4877,6 +4888,10 @@ export default function App() {
   ];
 
   const desktopGameNavItems = gameNavItems.filter((item) => item.id !== 'hub');
+  const primaryDesktopNavIds = new Set(['chess', 'drift', 'sketch', 'autobahn', 'pool', 'ski']);
+  const primaryDesktopNavItems = desktopGameNavItems.filter((item) => primaryDesktopNavIds.has(item.id));
+  const overflowDesktopNavItems = desktopGameNavItems.filter((item) => !primaryDesktopNavIds.has(item.id));
+  const isOverflowGameActive = overflowDesktopNavItems.some((item) => item.id === activeGame);
 
   const bannerKey = `${globalArcadeConfig.bannerTone}:${globalArcadeConfig.bannerTitle}:${globalArcadeConfig.bannerMessage}`;
   const showAnnouncementBanner =
@@ -5089,13 +5104,16 @@ export default function App() {
       )}
 
       {/* 3-Zone Top Navigation Bar */}
-      <header className="border-b border-stone-200/80 dark:border-stone-800/80 bg-white/95 dark:bg-[#161614]/95">
-        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-8 px-4 sm:px-6">
+      <header className="md:sticky md:top-0 md:z-30 border-b border-stone-200/80 dark:border-stone-800/80 bg-white/92 dark:bg-[#161614]/92 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 lg:gap-8 px-4 sm:px-6">
           {/* Zone 1: Single-Line Brand Wordmark */}
           <button
             type="button"
-            onClick={handleSelectHub}
-            className="flex items-center gap-2.5 shrink-0 text-left focus:outline-none"
+            onClick={() => {
+              setAllGamesMenuOpen(false);
+              handleSelectHub();
+            }}
+            className="flex items-center gap-2.5 shrink-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/70 rounded-lg"
           >
             <svg
               viewBox="0 0 512 512"
@@ -5121,15 +5139,18 @@ export default function App() {
             </span>
           </button>
 
-          {/* Zone 2: Concise Single-Line Navigation Links */}
-          <nav aria-label="Games navigation" className="hidden md:flex items-center gap-4 lg:gap-5 h-full">
-            {desktopGameNavItems.map((item) => {
+          {/* Zone 2: Concise Single-Line Navigation Links + More Menu */}
+          <nav aria-label="Games navigation" className="hidden md:flex items-center gap-4 lg:gap-6 h-full min-w-0">
+            {primaryDesktopNavItems.map((item) => {
               const active = activeGame === item.id;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={item.onClick}
+                  onClick={() => {
+                    setAllGamesMenuOpen(false);
+                    item.onClick();
+                  }}
                   className={`inline-flex h-full items-center border-b-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? 'border-emerald-700 dark:border-emerald-400 text-stone-900 dark:text-stone-100 font-semibold'
@@ -5140,6 +5161,79 @@ export default function App() {
                 </button>
               );
             })}
+
+            <div ref={allGamesMenuRef} className="relative h-full flex items-center shrink-0">
+              <button
+                type="button"
+                aria-expanded={allGamesMenuOpen}
+                aria-haspopup="menu"
+                onClick={() => setAllGamesMenuOpen((open) => !open)}
+                className={`inline-flex h-full items-center gap-1 border-b-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  isOverflowGameActive || allGamesMenuOpen
+                    ? 'border-emerald-700 dark:border-emerald-400 text-stone-900 dark:text-stone-100 font-semibold'
+                    : 'border-transparent text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                }`}
+              >
+                <span>
+                  {isOverflowGameActive
+                    ? overflowDesktopNavItems.find((i) => i.id === activeGame)?.label ?? 'More'
+                    : 'More'}
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform duration-150 ${allGamesMenuOpen ? 'rotate-180' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {allGamesMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="More SquareEight games"
+                  className="absolute right-0 top-[calc(100%+4px)] w-[340px] max-w-[calc(100vw-2rem)] rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#191916] p-2 shadow-xl z-50 animate-chess-modal"
+                >
+                  <div className="grid grid-cols-2 gap-1">
+                    {overflowDesktopNavItems.map((item) => {
+                      const active = activeGame === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setAllGamesMenuOpen(false);
+                            item.onClick();
+                          }}
+                          className={`flex items-center gap-2 rounded-xl px-3 py-2 text-left text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/60 ${
+                            active
+                              ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300 font-semibold'
+                              : 'text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800/80'
+                          }`}
+                        >
+                          <span className={`shrink-0 ${active ? 'text-emerald-700 dark:text-emerald-400' : 'text-stone-500 dark:text-stone-400'}`}>
+                            {item.icon}
+                          </span>
+                          <span className="truncate">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-1.5 pt-1.5 border-t border-stone-200/70 dark:border-stone-800/80">
+                    <button
+                      role="menuitem"
+                      type="button"
+                      onClick={() => {
+                        setAllGamesMenuOpen(false);
+                        handleSelectHub();
+                      }}
+                      className="w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors"
+                    >
+                      <span>Browse all {desktopGameNavItems.length} games</span>
+                      <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </nav>
 
           {/* Zone 3: 1 Primary Contextual Action */}
@@ -5196,7 +5290,7 @@ export default function App() {
         {/* Compact Single-Row Mobile Game Strip */}
         <nav
           aria-label="Mobile games navigation"
-          className="md:hidden border-t border-stone-200/80 dark:border-stone-800/80 flex items-center gap-1 overflow-x-auto px-3 bg-stone-50/80 dark:bg-stone-900/70"
+          className="md:hidden border-t border-stone-200/80 dark:border-stone-800/80 flex items-center gap-1 overflow-x-auto scroll-smooth sq8-no-scrollbar px-3 bg-stone-50/80 dark:bg-stone-900/70"
         >
           {gameNavItems.map((item) => {
             const active = activeGame === item.id;
@@ -5225,7 +5319,7 @@ export default function App() {
           <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6">
             <nav
               aria-label="Chess studio sections"
-              className="flex items-center gap-1 overflow-x-auto"
+              className="flex items-center gap-1 overflow-x-auto scroll-smooth sq8-no-scrollbar"
             >
               {chessNavItems.map((item) => {
                 const active = activeView === item.id;
@@ -7001,7 +7095,7 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="global-settings-title"
-            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] p-6 shadow-xl space-y-5 animate-chess-modal"
+            className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] p-6 shadow-xl space-y-5 animate-chess-modal"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b border-stone-200/80 dark:border-stone-800 pb-3.5">
@@ -7094,49 +7188,6 @@ export default function App() {
                   >
                     {darkMode ? 'Dark' : 'Light'}
                   </button>
-                </div>
-
-                <div className="space-y-2.5 py-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-medium text-stone-800 dark:text-stone-200">
-                        Accent Color
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
-                        Updates highlights, buttons, and active states across SquareEight.
-                      </p>
-                    </div>
-                    <span className="shrink-0 font-semibold text-stone-600 dark:text-stone-300">
-                      {ACCENT_COLOR_PRESETS.find((p) => p.id === accentColor)?.label ?? 'Emerald'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {ACCENT_COLOR_PRESETS.map((preset) => {
-                      const isActive = accentColor === preset.id;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setAccentColor(preset.id)}
-                          aria-pressed={isActive}
-                          aria-label={`${preset.label} accent color`}
-                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                            isActive
-                              ? 'border-stone-900 dark:border-stone-100 bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100'
-                              : 'border-stone-200 dark:border-stone-800 bg-transparent text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-900 hover:text-stone-900 dark:hover:text-stone-200'
-                          }`}
-                        >
-                          <span
-                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ring-1 ring-black/10 dark:ring-white/15"
-                            style={{ backgroundColor: preset.swatchHex }}
-                          >
-                            {isActive && <Check className="h-2.5 w-2.5 text-white stroke-[3]" aria-hidden="true" />}
-                          </span>
-                          <span className="truncate">{preset.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
               </div>
 

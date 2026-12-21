@@ -1886,7 +1886,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/65 p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/65 backdrop-blur-[2px] p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
@@ -2000,7 +2000,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         ) : (
           <div>
             {/* Navigation Tabs */}
-            <div className="flex items-center justify-between gap-4 px-6 border-b border-stone-200/80 dark:border-stone-800/80 bg-stone-50/70 dark:bg-stone-900/50 overflow-x-auto">
+            <div className="flex items-center justify-between gap-4 px-6 border-b border-stone-200/80 dark:border-stone-800/80 bg-stone-50/70 dark:bg-stone-900/50 overflow-x-auto sq8-no-scrollbar">
               <nav aria-label="Admin sections" className="flex items-center gap-5 shrink-0">
                 {(
                   [
@@ -2079,8 +2079,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             </div>
 
             {/* Live Overview Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/70 dark:divide-stone-800/70 border-b border-stone-200/80 dark:border-stone-800/80 bg-stone-50/40 dark:bg-stone-900/30">
-              <div className="px-5 py-2.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-stone-200/70 dark:bg-stone-800/70 border-b border-stone-200/80 dark:border-stone-800/80">
+              <div className="bg-stone-50/80 dark:bg-[#191916] px-5 py-3">
                 <div className="text-[10px] font-medium uppercase tracking-wide text-stone-500 dark:text-stone-400">
                   Online Now
                 </div>
@@ -2088,7 +2088,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   {perms.viewOnlineUsers ? onlineNowRecords.length : 'Restricted'}
                 </div>
               </div>
-              <div className="px-5 py-2.5">
+              <div className="bg-stone-50/80 dark:bg-[#191916] px-5 py-3">
                 <div className="text-[10px] font-medium uppercase tracking-wide text-stone-500 dark:text-stone-400">
                   Active Rooms
                 </div>
@@ -2096,7 +2096,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   {perms.manageLiveRooms ? activeRoomsCount : 'Restricted'}
                 </div>
               </div>
-              <div className="px-5 py-2.5">
+              <div className="bg-stone-50/80 dark:bg-[#191916] px-5 py-3">
                 <div className="text-[10px] font-medium uppercase tracking-wide text-stone-500 dark:text-stone-400">
                   Matchmaking
                 </div>
@@ -2110,7 +2110,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   {globalConfig.multiplayerFrozen ? 'Frozen' : `${globalConfig.xpMultiplier}x XP`}
                 </div>
               </div>
-              <div className="px-5 py-2.5">
+              <div className="bg-stone-50/80 dark:bg-[#191916] px-5 py-3">
                 <div className="text-[10px] font-medium uppercase tracking-wide text-stone-500 dark:text-stone-400">
                   Update Mode
                 </div>
@@ -2497,7 +2497,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-4 sm:grid-cols-8 gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-stone-100 dark:bg-stone-900 p-1.5">
                     {(
                       [
                         { id: 'default', label: 'Default' },
@@ -2522,10 +2522,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         key={opt.id}
                         type="button"
                         onClick={() => setDraft((p) => ({ ...p, featuredGame: opt.id }))}
-                        className={`rounded-md py-1.5 px-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        className={`rounded-lg py-2 px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap truncate ${
                           draft.featuredGame === opt.id
                             ? 'bg-emerald-700 text-white shadow-xs'
-                            : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+                            : 'text-stone-600 dark:text-stone-400 hover:bg-white/70 dark:hover:bg-stone-800/80 hover:text-stone-900 dark:hover:text-stone-100'
                         }`}
                       >
                         {opt.label}
@@ -3358,19 +3358,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     )}
 
                     {/* Search + Active Game Filter */}
-                    <div className="flex flex-col sm:flex-row gap-2.5">
-                      <div className="relative flex-1">
+                    <div className="flex flex-col gap-2.5">
+                      <div className="relative w-full">
                         <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
                           value={presenceSearch}
                           onChange={(e) => setPresenceSearch(e.target.value)}
                           placeholder="Search player name, site host, or UID..."
-                          className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 pl-8 pr-3 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                          className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 pl-8 pr-3 py-2 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
                         />
                       </div>
 
-                      <div className="inline-flex items-center gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1 overflow-x-auto">
+                      <div className="flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1.5">
                         {(
                           [
                             { id: 'all', label: 'All' },
@@ -3396,10 +3396,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             key={f.id}
                             type="button"
                             onClick={() => setPresenceAreaFilter(f.id)}
-                            className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
                               presenceAreaFilter === f.id
                                 ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
-                                : 'text-stone-600 dark:text-stone-400'
+                                : 'text-stone-600 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
                             }`}
                           >
                             {f.label}
@@ -3667,7 +3667,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 ) : (
                   <>
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="inline-flex items-center gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1 overflow-x-auto">
+                      <div className="inline-flex items-center gap-1 rounded-lg bg-stone-100 dark:bg-stone-900 p-1 overflow-x-auto sq8-no-scrollbar max-w-full">
                         {(
                           [
                             {
@@ -3687,7 +3687,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             className={`rounded-md px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap tabular-nums ${
                               roomFilter === f.id
                                 ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
-                                : 'text-stone-600 dark:text-stone-400'
+                                : 'text-stone-600 dark:text-stone-400 hover:bg-white/60 dark:hover:bg-stone-800/60 hover:text-stone-900 dark:hover:text-stone-100'
                             }`}
                           >
                             {f.label}

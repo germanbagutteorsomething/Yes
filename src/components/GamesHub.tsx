@@ -912,9 +912,9 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
       {/* Full-Width 4-Column Player Progress Strip */}
       <section aria-label="Player progress summary">
-        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/80 dark:divide-stone-800/80">
+        <div className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-stone-200/80 dark:bg-stone-800/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px overflow-hidden">
           {/* Column 1: Rank Level & Spendable XP */}
-          <div className="p-5 space-y-2">
+          <div className="bg-white dark:bg-[#161614] p-5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
                 Rank · Lv.{rankInfo.currentLevel.level}
@@ -946,7 +946,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
 
           {/* Column 2: Daily Streak & Streak Freezes */}
-          <div className="p-5 space-y-1.5">
+          <div className="bg-white dark:bg-[#161614] p-5 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-stone-500 dark:text-stone-400">Daily Streak</span>
               <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-sky-600 dark:text-sky-400 tabular-nums">
@@ -966,7 +966,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
 
           {/* Column 3: Chess & Tactics Elo */}
-          <div className="p-5">
+          <div className="bg-white dark:bg-[#161614] p-5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-stone-500 dark:text-stone-400">Chess Rating</span>
               <span className="font-mono text-xs font-semibold text-cyan-700 dark:text-cyan-400 tabular-nums">
@@ -982,7 +982,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
 
           {/* Column 4: Badges & Locker Showcase */}
-          <div className="p-5 flex flex-col justify-between">
+          <div className="bg-white dark:bg-[#161614] p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-stone-500 dark:text-stone-400">Tiered Badges</span>
@@ -1013,7 +1013,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-              All Eleven Worlds
+              All Fifteen Worlds
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
               Jump straight into a match, practice solo lines, or battle calibrated AI bots.
@@ -2379,14 +2379,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           <button
             type="button"
             onClick={() => setBadgesModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-3 py-1.5 text-xs font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors whitespace-nowrap shrink-0"
           >
             <span>Open Badge Cabinet ({unlockedBadgeCount}/{TIERED_BADGES.length})</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-stone-200/70 dark:divide-stone-800/70">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px bg-stone-200/70 dark:bg-stone-800/70">
           {badgeItems.slice(0, 4).map(({ def, value, tier, nextTier, targetValue, progressPct }) => {
             const tierBadgeColors: Record<BadgeTier, string> = {
               none: 'text-stone-500 dark:text-stone-400 border-stone-200 dark:border-stone-700',
@@ -2396,7 +2396,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               diamond: 'text-cyan-600 dark:text-cyan-300 border-cyan-400/70 bg-cyan-400/15',
             };
             return (
-              <div key={def.id} className="p-4 space-y-2">
+              <div key={def.id} className="bg-white dark:bg-[#161614] p-4 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
                     {def.title}
