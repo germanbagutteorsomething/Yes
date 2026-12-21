@@ -447,6 +447,33 @@ const DINORUNNER_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
   },
 ];
 
+const CASINO_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'casino',
+    title: 'Salon Regular',
+    description: 'Play 5 rounds in Grand Salon Casino today',
+    metric: 'casinoRounds',
+    target: 5,
+    rewardXp: 70,
+  },
+  {
+    game: 'casino',
+    title: 'Lucky Streak',
+    description: 'Win at least 150 € in a single round in Grand Salon Casino',
+    metric: 'casinoBestWin',
+    target: 150,
+    rewardXp: 95,
+  },
+  {
+    game: 'casino',
+    title: 'High Roller',
+    description: 'Win at least 500 € in a single round in Grand Salon Casino',
+    metric: 'casinoBestWin',
+    target: 500,
+    rewardXp: 135,
+  },
+];
+
 export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeDefinition[] {
   const seed = hashSeed(`sq8-daily-${dateKey}`);
   const c = CHESS_CHALLENGE_POOL[seed % CHESS_CHALLENGE_POOL.length];
@@ -464,6 +491,7 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
   const bb = BLOCKBLAST_CHALLENGE_POOL[(seed >>> 18) % BLOCKBLAST_CHALLENGE_POOL.length];
   const br = BRICKBLITZ_CHALLENGE_POOL[(seed >>> 22) % BRICKBLITZ_CHALLENGE_POOL.length];
   const dr = DINORUNNER_CHALLENGE_POOL[(seed >>> 26) % DINORUNNER_CHALLENGE_POOL.length];
+  const ca = CASINO_CHALLENGE_POOL[(seed >>> 5) % CASINO_CHALLENGE_POOL.length];
   return [
     { ...c, id: `${dateKey}-chess` },
     { ...s, id: `${dateKey}-ski` },
@@ -480,6 +508,7 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
     { ...bb, id: `${dateKey}-blockblast` },
     { ...br, id: `${dateKey}-brickblitz` },
     { ...dr, id: `${dateKey}-dinorunner` },
+    { ...ca, id: `${dateKey}-casino` },
   ];
 }
 
@@ -514,6 +543,8 @@ const EMPTY_COUNTERS: DailyProgressCounters = {
   brickblitzBestScore: 0,
   dinorunnerRuns: 0,
   dinorunnerBestScore: 0,
+  casinoRounds: 0,
+  casinoBestWin: 0,
 };
 
 const EMPTY_LIFETIME_COUNTERS: LifetimeProgressCounters = {
@@ -535,6 +566,7 @@ const EMPTY_LIFETIME_COUNTERS: LifetimeProgressCounters = {
   blockblastLines: 0,
   brickblitzBricks: 0,
   dinorunnerBestScore: 0,
+  casinoBestWin: 0,
 };
 
 function getDayDiff(d1Str: string, d2Str: string): number {
@@ -741,6 +773,8 @@ export function recordDailyProgress(updates: {
   brickblitzScore?: number;
   addDinorunnerRuns?: number;
   dinorunnerScore?: number;
+  addCasinoRounds?: number;
+  casinoWin?: number;
   bonusXp?: number;
   bonusReason?: string;
   addBrilliantMoves?: number;
@@ -780,6 +814,8 @@ export function recordDailyProgress(updates: {
     brickblitzBestScore: Math.max(c.brickblitzBestScore ?? 0, updates.brickblitzScore ?? 0),
     dinorunnerRuns: (c.dinorunnerRuns ?? 0) + (updates.addDinorunnerRuns ?? 0),
     dinorunnerBestScore: Math.max(c.dinorunnerBestScore ?? 0, updates.dinorunnerScore ?? 0),
+    casinoRounds: (c.casinoRounds ?? 0) + (updates.addCasinoRounds ?? 0),
+    casinoBestWin: Math.max(c.casinoBestWin ?? 0, updates.casinoWin ?? 0),
   };
 
   const lc = cur.lifetimeCounters;
@@ -807,6 +843,7 @@ export function recordDailyProgress(updates: {
     blockblastLines: (lc.blockblastLines ?? 0) + (updates.addBlockblastLines ?? 0),
     brickblitzBricks: (lc.brickblitzBricks ?? 0) + (updates.addBrickblitzBricks ?? 0),
     dinorunnerBestScore: Math.max(lc.dinorunnerBestScore ?? 0, updates.dinorunnerScore ?? 0),
+    casinoBestWin: Math.max(lc.casinoBestWin ?? 0, updates.casinoWin ?? 0),
   };
 
   const scaledBonus = Math.round((updates.bonusXp ?? 0) * activeXpMultiplier);
@@ -1075,6 +1112,7 @@ export function getGameLabel(game: ArcadeGameId): string {
   if (game === 'blockblast') return 'Block Blast';
   if (game === 'brickblitz') return 'Brick Blitz';
   if (game === 'dinorunner') return 'Dino Runner';
+  if (game === 'casino') return 'Grand Salon Casino';
   return 'Metro Heist';
 }
 

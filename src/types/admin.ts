@@ -2,7 +2,7 @@ import type { DailyChallengeMetric } from './arcade';
 
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
-export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner';
+export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
 
 export type AdminActiveArea = 'hub' | AdminControlledGameId;
 
@@ -478,6 +478,7 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'blockblast', label: 'Block Blast', subtitle: '8×8 Gem Block Puzzle & Combo Clears' },
   { id: 'brickblitz', label: 'Brick Blitz', subtitle: '12-Level Brick Breaker & Power-Ups' },
   { id: 'dinorunner', label: 'Dino Runner', subtitle: 'Pixel Endless Runner · T-Rex, Flieger & Rakete' },
+  { id: 'casino', label: 'Grand Salon Casino', subtitle: 'Spielautomat, Blackjack & Europäisches Roulette' },
 ];
 
 export const DEFAULT_UPDATE_MESSAGE =

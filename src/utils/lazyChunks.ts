@@ -13,6 +13,7 @@ export type PrefetchableGameKey =
   | 'blockblast'
   | 'brickblitz'
   | 'dinorunner'
+  | 'casino'
   | 'puzzles'
   | 'learn'
   | 'endgames'
@@ -36,6 +37,7 @@ export const chunkLoaders = {
   blockblast: () => import('../components/BlockBlastGameWorkspace'),
   brickblitz: () => import('../components/BrickBlitzGameWorkspace'),
   dinorunner: () => import('../components/DinoRunnerGameWorkspace'),
+  casino: () => import('../components/CasinoGameWorkspace'),
   puzzles: () => import('../components/PuzzlesWorkspace'),
   learn: () => import('../components/LearnWorkspace'),
   endgames: () => import('../components/EndgamesWorkspace'),

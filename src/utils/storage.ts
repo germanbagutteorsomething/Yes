@@ -74,6 +74,7 @@ import type { BatCaveProgressStats } from '../types/batcave';
 import type { BlockBlastProgressStats } from '../types/blockblast';
 import type { BrickBlitzProgressStats } from '../types/brickblitz';
 import type { DinoRunnerProgressStats, DinoRunnerSkinId } from '../types/dinorunner';
+import type { CasinoProgressStats } from '../types/casino';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -1476,4 +1477,88 @@ export function recordDinoRunnerRun(params: {
   safeWriteJson(DINORUNNER_PROGRESS_KEY, next);
   return { progress: next, isNewBest };
 }
+
+const CASINO_PROGRESS_KEY = 'squareeight_casino_v1';
+const CASINO_EMBED_KEY = 'grand_salon_casino_v3';
+
+export function loadCasinoProgress(): CasinoProgressStats {
+  const raw = safeReadJson<Partial<CasinoProgressStats>>(CASINO_PROGRESS_KEY, {});
+  const embedRaw = safeReadJson<{
+    balance?: number;
+    day?: number;
+    bestDay?: number;
+    allTimeBestWin?: number;
+    allTimeBestWinGame?: string;
+    stats?: { rounds?: number; best?: number };
+  }>(CASINO_EMBED_KEY, {});
+
+  const embedBestWin = Math.max(
+    typeof embedRaw.allTimeBestWin === 'number' && Number.isFinite(embedRaw.allTimeBestWin)
+      ? embedRaw.allTimeBestWin
+      : 0,
+    typeof embedRaw.stats?.best === 'number' && Number.isFinite(embedRaw.stats.best)
+      ? embedRaw.stats.best
+      : 0
+  );
+  const embedBestDay = Math.max(
+    typeof embedRaw.day === 'number' && Number.isFinite(embedRaw.day) && embedRaw.day >= 1
+      ? Math.floor(embedRaw.day)
+      : 1,
+    typeof embedRaw.bestDay === 'number' && Number.isFinite(embedRaw.bestDay) && embedRaw.bestDay >= 1
+      ? Math.floor(embedRaw.bestDay)
+      : 1
+  );
+
+  return {
+    bestWin: Math.max(
+      typeof raw.bestWin === 'number' && Number.isFinite(raw.bestWin) ? raw.bestWin : 0,
+      embedBestWin
+    ),
+    bestWinGame:
+      typeof raw.bestWinGame === 'string' && raw.bestWinGame
+        ? raw.bestWinGame
+        : typeof embedRaw.allTimeBestWinGame === 'string'
+          ? embedRaw.allTimeBestWinGame
+          : '',
+    bestDay: Math.max(
+      typeof raw.bestDay === 'number' && Number.isFinite(raw.bestDay) && raw.bestDay >= 1
+        ? Math.floor(raw.bestDay)
+        : 1,
+      embedBestDay
+    ),
+    currentDay:
+      typeof embedRaw.day === 'number' && Number.isFinite(embedRaw.day) && embedRaw.day >= 1
+        ? Math.floor(embedRaw.day)
+        : typeof raw.currentDay === 'number' && Number.isFinite(raw.currentDay) && raw.currentDay >= 1
+          ? Math.floor(raw.currentDay)
+          : 1,
+    currentBalance:
+      typeof embedRaw.balance === 'number' && Number.isFinite(embedRaw.balance) && embedRaw.balance >= 0
+        ? Math.round(embedRaw.balance * 100) / 100
+        : typeof raw.currentBalance === 'number' && Number.isFinite(raw.currentBalance)
+          ? raw.currentBalance
+          : 500,
+    totalRounds: Math.max(
+      typeof raw.totalRounds === 'number' && Number.isFinite(raw.totalRounds)
+        ? Math.floor(raw.totalRounds)
+        : 0,
+      typeof embedRaw.stats?.rounds === 'number' && Number.isFinite(embedRaw.stats.rounds)
+        ? Math.floor(embedRaw.stats.rounds)
+        : 0
+    ),
+    lastSyncedRounds:
+      typeof raw.lastSyncedRounds === 'number' && Number.isFinite(raw.lastSyncedRounds)
+        ? Math.floor(raw.lastSyncedRounds)
+        : 0,
+    lastSyncedDay:
+      typeof raw.lastSyncedDay === 'number' && Number.isFinite(raw.lastSyncedDay)
+        ? Math.floor(raw.lastSyncedDay)
+        : 1,
+  };
+}
+
+export function saveCasinoProgress(next: CasinoProgressStats): void {
+  safeWriteJson(CASINO_PROGRESS_KEY, next);
+}
+
 

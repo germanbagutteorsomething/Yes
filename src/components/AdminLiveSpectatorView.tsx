@@ -37,6 +37,7 @@ const GAME_TITLES: Record<AdminControlledGameId, string> = {
   blockblast: 'Block Blast',
   brickblitz: 'Brick Blitz',
   dinorunner: 'Dino Runner',
+  casino: 'Grand Salon Casino',
 };
 
 const POOL_BALL_COLORS: Record<number, string> = {

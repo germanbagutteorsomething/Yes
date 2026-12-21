@@ -15,7 +15,8 @@ export type ArcadeGameId =
   | 'batcave'
   | 'blockblast'
   | 'brickblitz'
-  | 'dinorunner';
+  | 'dinorunner'
+  | 'casino';
 
 export type DailyChallengeMetric =
   | 'puzzlesSolved'
@@ -47,7 +48,9 @@ export type DailyChallengeMetric =
   | 'brickblitzBricks'
   | 'brickblitzBestScore'
   | 'dinorunnerRuns'
-  | 'dinorunnerBestScore';
+  | 'dinorunnerBestScore'
+  | 'casinoRounds'
+  | 'casinoBestWin';
 
 export interface DailyChallengeDefinition {
   id: string;
@@ -139,6 +142,8 @@ export interface DailyProgressCounters {
   brickblitzBestScore: number;
   dinorunnerRuns: number;
   dinorunnerBestScore: number;
+  casinoRounds: number;
+  casinoBestWin: number;
 }
 
 export interface LifetimeProgressCounters {
@@ -160,6 +165,7 @@ export interface LifetimeProgressCounters {
   blockblastLines: number;
   brickblitzBricks: number;
   dinorunnerBestScore: number;
+  casinoBestWin: number;
 }
 
 export interface RankLevel {
@@ -417,6 +423,14 @@ export const TIERED_BADGES: TieredBadgeDefinition[] = [
     description: 'Set a blistering distance high score in Dino Runner',
     metricLabel: 'Best Dino Runner Score',
     thresholds: { bronze: 300, silver: 800, gold: 1800, diamond: 3500 },
+  },
+  {
+    id: 'casino-highroller',
+    category: 'arcade',
+    title: 'Grand Salon Highroller',
+    description: 'Land massive single-round payouts in Grand Salon Casino',
+    metricLabel: 'Best Win (€)',
+    thresholds: { bronze: 100, silver: 350, gold: 1000, diamond: 3000 },
   },
 ];
 

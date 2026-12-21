@@ -245,6 +245,7 @@ const AREA_LABELS: Record<AdminActiveArea, string> = {
   blockblast: 'Block Blast',
   brickblitz: 'Brick Blitz',
   dinorunner: 'Dino Runner',
+  casino: 'Grand Salon Casino',
 };
 
 const QUEST_METRICS_BY_GAME: Record<
@@ -310,6 +311,10 @@ const QUEST_METRICS_BY_GAME: Record<
   dinorunner: [
     { id: 'dinorunnerRuns', label: 'Dino Runner Runs Completed' },
     { id: 'dinorunnerBestScore', label: 'Dino Runner Single-Run Score' },
+  ],
+  casino: [
+    { id: 'casinoRounds', label: 'Grand Salon Casino Rounds Played' },
+    { id: 'casinoBestWin', label: 'Grand Salon Best Single Win (€)' },
   ],
 };
 
@@ -2516,6 +2521,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         { id: 'blockblast', label: 'Block Blast' },
                         { id: 'brickblitz', label: 'Brick Blitz' },
                         { id: 'dinorunner', label: 'Dino Runner' },
+                        { id: 'casino', label: 'Grand Salon' },
                       ] as { id: AdminFeaturedGame; label: string }[]
                     ).map((opt) => (
                       <button
@@ -2950,6 +2956,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <option value="blockblast">Block Blast Only</option>
                       <option value="brickblitz">Brick Blitz Only</option>
                       <option value="dinorunner">Dino Runner Only</option>
+                      <option value="casino">Grand Salon Casino Only</option>
                     </select>
                     <input
                       type="text"
@@ -3390,6 +3397,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             { id: 'blockblast', label: 'Block Blast' },
                             { id: 'brickblitz', label: 'Brick Blitz' },
                             { id: 'dinorunner', label: 'Dino Runner' },
+                            { id: 'casino', label: 'Grand Salon' },
                           ] as { id: 'all' | AdminActiveArea; label: string }[]
                         ).map((f) => (
                           <button

@@ -17,6 +17,7 @@ import {
   Palette,
   Puzzle,
   Rocket,
+  Spade,
   Swords,
   Target,
   Zap,
@@ -42,6 +43,7 @@ export type LoadingSceneKey =
   | 'blockblast'
   | 'brickblitz'
   | 'dinorunner'
+  | 'casino'
   | 'default';
 
 const SCENE_META: Record<
@@ -186,6 +188,13 @@ const SCENE_META: Record<
     accentBg: 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
     barClass: 'bg-emerald-600 dark:bg-emerald-400',
     Icon: Rocket,
+  },
+  casino: {
+    title: 'Grand Salon Casino',
+    subtitle: 'Spielautomat, Blackjack & Roulette werden geöffnet…',
+    accentBg: 'bg-amber-600/12 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+    barClass: 'bg-amber-600 dark:bg-amber-400',
+    Icon: Spade,
   },
   default: {
     title: 'SquareEight',

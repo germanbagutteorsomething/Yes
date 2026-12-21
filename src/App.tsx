@@ -43,6 +43,7 @@ import {
   Settings,
   Shield,
   Sliders,
+  Spade,
   Sparkles,
   Sun,
   Swords,
@@ -124,6 +125,9 @@ const BrickBlitzGameWorkspace = lazy(() =>
 );
 const DinoRunnerGameWorkspace = lazy(() =>
   chunkLoaders.dinorunner().then((m) => ({ default: m.DinoRunnerGameWorkspace }))
+);
+const CasinoGameWorkspace = lazy(() =>
+  chunkLoaders.casino().then((m) => ({ default: m.CasinoGameWorkspace }))
 );
 const SketchGameWorkspace = lazy(() =>
   chunkLoaders.sketch().then((m) => ({ default: m.SketchGameWorkspace }))
@@ -451,7 +455,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino'>('hub');
   const [allGamesMenuOpen, setAllGamesMenuOpen] = useState(false);
   const allGamesMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
@@ -974,7 +978,7 @@ export default function App() {
       void publishOnlinePresence({
         user: firebaseUser,
         nickname: onlineNickname,
-        activeGame,
+        activeGame: activeGame === 'casino' ? 'hub' : activeGame,
       });
     };
     sendBeat();
@@ -4775,6 +4779,15 @@ export default function App() {
     setActiveGame('dinorunner');
   }, []);
 
+  const handleSelectCasino = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('casino');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -4784,7 +4797,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -4884,6 +4897,12 @@ export default function App() {
       label: 'Dino Runner',
       icon: <Rocket className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectDinoRunner,
+    },
+    {
+      id: 'casino',
+      label: 'Grand Salon',
+      icon: <Spade className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectCasino,
     },
   ];
 
@@ -5265,7 +5284,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'casino' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -5490,6 +5509,7 @@ export default function App() {
             onSelectBlockBlast={handleSelectBlockBlast}
             onSelectBrickBlitz={handleSelectBrickBlitz}
             onSelectDinoRunner={handleSelectDinoRunner}
+            onSelectCasino={handleSelectCasino}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
@@ -5694,6 +5714,15 @@ export default function App() {
             <DinoRunnerGameWorkspace
               soundEnabled={soundEnabled}
               onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onScoreRecorded={refreshArchiveData}
+            />
+          </Suspense>
+        )}
+
+        {activeGame === 'casino' && (
+          <Suspense fallback={<GameLoadingScreen scene="casino" />}>
+            <CasinoGameWorkspace
               onBackToHub={handleSelectHub}
               onScoreRecorded={refreshArchiveData}
             />

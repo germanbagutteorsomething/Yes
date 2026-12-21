@@ -24,6 +24,7 @@ import {
   Settings,
   Shield,
   Snowflake,
+  Spade,
   Sparkles,
   Sun,
   Swords,
@@ -76,6 +77,7 @@ import {
   loadBatCaveProgress,
   loadBlockBlastProgress,
   loadBrickBlitzProgress,
+  loadCasinoProgress,
   loadDinoRunnerProgress,
   loadBrawlProgress,
   loadChessElo,
@@ -128,6 +130,7 @@ interface GamesHubProps {
   onSelectBlockBlast: () => void;
   onSelectBrickBlitz: () => void;
   onSelectDinoRunner: () => void;
+  onSelectCasino: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   soundEnabled: boolean;
@@ -147,7 +150,7 @@ interface GamesHubProps {
   onPrefetchGame?: (key: PrefetchableGameKey) => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -165,6 +168,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectBlockBlast,
   onSelectBrickBlitz,
   onSelectDinoRunner,
+  onSelectCasino,
   darkMode,
   onToggleDarkMode,
   soundEnabled,
@@ -202,6 +206,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     blockblast: true,
     brickblitz: true,
     dinorunner: true,
+    casino: true,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [lockerFilter, setLockerFilter] = useState<'all' | 'fx-titles' | ArcadeGameId>('all');
@@ -262,6 +267,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const blockblast = loadBlockBlastProgress();
     const brickblitz = loadBrickBlitzProgress();
     const dinorunner = loadDinoRunnerProgress();
+    const casino = loadCasinoProgress();
     const chessElo = loadChessElo();
 
     let bestDriftScore = 0;
@@ -310,6 +316,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       blockblast,
       brickblitz,
       dinorunner,
+      casino,
       chessElo,
     };
   }, []);
@@ -367,6 +374,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           return Math.max(summary.brickblitz.totalBricksBroken, arcade.lifetimeCounters?.brickblitzBricks ?? 0);
         case 'dinorunner-sprinter':
           return Math.max(summary.dinorunner.bestScore, arcade.lifetimeCounters?.dinorunnerBestScore ?? 0);
+        case 'casino-highroller':
+          return Math.max(summary.casino.bestWin, arcade.lifetimeCounters?.casinoBestWin ?? 0);
         default:
           return 0;
       }
@@ -601,6 +610,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <Rocket className="w-12 h-12 text-emerald-300 opacity-85" aria-hidden="true" />,
       onLaunch: onSelectDinoRunner,
     },
+    casino: {
+      id: 'casino',
+      shortLabel: 'Grand Salon',
+      title: 'Grand Salon Casino',
+      kicker: 'Spielautomat · Blackjack · Europäisches Roulette',
+      hook: 'Spiele im dunklen Salon mit 5-Minuten-Tagen, +67 %-Tagesziel, Web-Audio-Effekten, Live-Verlauf und Spielgeld-Rekorden.',
+      ctaLabel: 'Play Grand Salon',
+      cover: '',
+      alt: 'Grand Salon Casino with emerald felt, brushed gold roulette wheel, cards, and lucky 7 slot reels',
+      fallbackGradient: 'from-[#0B0D0F] via-[#0F422E] to-[#1D1812]',
+      icon: <Spade className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectCasino,
+    },
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
@@ -761,7 +783,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -2353,6 +2375,115 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                         ? 'Play Dino Runner (Admin Preview)'
                         : 'Temporarily Offline'
                       : 'Play Dino Runner'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 16: Grand Salon Casino */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('casino')}
+            onFocus={() => onPrefetchGame?.('casino')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-[#0b0d0f] overflow-hidden">
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0b0d0f] via-[#0f422e] to-[#1e1810] relative">
+                <svg
+                  viewBox="0 0 320 180"
+                  className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                  aria-hidden="true"
+                >
+                  {/* Subtle felt arc */}
+                  <ellipse cx="160" cy="185" rx="190" ry="125" fill="#0f422e" opacity="0.65" />
+                  <ellipse cx="160" cy="185" rx="170" ry="108" fill="none" stroke="#cfa842" strokeOpacity="0.28" strokeWidth="1.5" />
+                  {/* Roulette wheel on left */}
+                  <g transform="translate(88 94)">
+                    <circle r="52" fill="#2b170e" stroke="#cfa842" strokeWidth="2.5" />
+                    <circle r="40" fill="#15181c" stroke="#cfa842" strokeWidth="1.2" />
+                    <circle r="28" fill="#0f6843" stroke="#e6c66a" strokeWidth="1.2" />
+                    <path d="M-28 0 H28 M0 -28 V28" stroke="#e6c66a" strokeWidth="2.2" opacity="0.85" />
+                    <circle r="9" fill="#cfa842" />
+                    <circle cx="24" cy="-22" r="4.5" fill="#faf7f0" />
+                    <path d="M0 -40 A40 40 0 0 1 28 -28 L20 -20 A28 28 0 0 0 0 -28 Z" fill="#a31c24" />
+                    <path d="M28 28 A40 40 0 0 1 0 40 L0 28 A28 28 0 0 0 20 20 Z" fill="#a31c24" />
+                    <path d="M-40 0 A40 40 0 0 1 -28 -28 L-20 -20 A28 28 0 0 0 -28 0 Z" fill="#a31c24" />
+                  </g>
+                  {/* Playing cards center-right */}
+                  <g transform="translate(178 46) rotate(-8)">
+                    <rect width="46" height="66" rx="5" fill="#faf7f0" stroke="#ded8c8" strokeWidth="1.2" />
+                    <text x="7" y="16" fill="#17191c" fontSize="13" fontWeight="700" fontFamily="serif">A</text>
+                    <text x="23" y="42" fill="#17191c" fontSize="24" textAnchor="middle" fontFamily="serif">♠</text>
+                  </g>
+                  <g transform="translate(206 52) rotate(10)">
+                    <rect width="46" height="66" rx="5" fill="#faf7f0" stroke="#ded8c8" strokeWidth="1.2" />
+                    <text x="7" y="16" fill="#b31d25" fontSize="13" fontWeight="700" fontFamily="serif">K</text>
+                    <text x="23" y="42" fill="#b31d25" fontSize="24" textAnchor="middle" fontFamily="serif">♥</text>
+                  </g>
+                  {/* Gold chip foreground */}
+                  <g transform="translate(248 128)">
+                    <circle r="18" fill="#cfa842" stroke="#17140d" strokeWidth="2" strokeDasharray="4 3" />
+                    <circle r="12" fill="none" stroke="#17140d" strokeWidth="1" opacity="0.55" />
+                    <text x="0" y="4.5" fill="#12100b" fontSize="10" fontWeight="800" textAnchor="middle" fontFamily="monospace">50</text>
+                  </g>
+                  {/* Lucky 7 emblem top-left subtle */}
+                  <rect x="128" y="20" width="26" height="32" rx="4" fill="#181c21" stroke="#cfa842" strokeWidth="1.2" opacity="0.92" />
+                  <text x="141" y="43" fill="#e6c66a" fontSize="20" fontWeight="800" textAnchor="middle" fontFamily="serif">7</text>
+                </svg>
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/60 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>Slots</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Blackjack</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Roulette</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Grand Salon Casino
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Spielgeld-Casino auf Deutsch mit 3-Walzen-Automat, Blackjack (3:2), europäischem Roulette, 5-Minuten-Tagen (+67 %-Ziel) und Sound-Effekten.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Bester Gewinn{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.casino.bestWin > 0
+                        ? `+${Math.round(summary.casino.bestWin).toLocaleString('de-DE')} €`
+                        : '0 €'}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.casino.totalRounds > 0
+                      ? `Tag ${summary.casino.bestDay} · ${summary.casino.totalRounds} Runden`
+                      : `Tag ${summary.casino.bestDay} · ${Math.round(summary.casino.currentBalance)} €`}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('casino') && !isAdminUser}
+                  onClick={onSelectCasino}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-600 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('casino')
+                      ? isAdminUser
+                        ? 'Play Grand Salon (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Grand Salon'}
                   </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
