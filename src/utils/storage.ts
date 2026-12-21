@@ -1217,7 +1217,7 @@ export function loadAutobahnProgress(): AutobahnProgressStats {
     trafficDensity:
       typeof raw.trafficDensity === 'number' && Number.isFinite(raw.trafficDensity)
         ? Math.max(0, Math.min(100, Math.round(raw.trafficDensity)))
-        : 80,
+        : 90,
     mobileControls:
       raw.mobileControls === 'on' || raw.mobileControls === 'off' ? raw.mobileControls : 'auto',
     mobileSteerStyle: raw.mobileSteerStyle === 'buttons' ? 'buttons' : 'slider',

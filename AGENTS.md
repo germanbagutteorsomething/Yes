@@ -1,0 +1,197 @@
+# AGENTS.md
+
+Comprehensive operational guide for AI coding agents working on **SquareEight**.
+For full feature-by-feature prose documentation, see [`SQUARE_EIGHT_DOCUMENTATION.txt`](./SQUARE_EIGHT_DOCUMENTATION.txt).
+
+---
+
+## 1. Project Identity & Stack
+
+**SquareEight** is an offline-capable React 19 + Vite 8 + TypeScript 7 PWA housing:
+- Full-featured **Chess** (local 2-player, Stockfish 19 WASM, 24 bots, 17 variants, Live Coach, Opening Coach, Learn, Puzzles/Rush, Endgames, Match Analysis, Archive, Online multiplayer).
+- **10 additional Arcade & 3D Simulation Games** inside `GamesHub.tsx`.
+- **Firebase Auth + Firestore** real-time multiplayer, presence, PMs, moderation, live spectating, and RBAC Live-Ops Admin panel.
+
+| Layer | Technology & Key Files |
+| --- | --- |
+| UI & Styling | React 19.0.1, Tailwind CSS v4.3.3 (`@import "tailwindcss";` in `src/index.css`), `lucide-react`, `motion` |
+| Build & PWA | Vite 8.3.0 (`base: './'`), `vite-plugin-pwa` (Workbox precache limit 8 MB), `vite.config.ts` |
+| TypeScript | TS 7.0.2 (`noEmit`, `isolatedModules`, `allowImportingTsExtensions: true`, `@/*` -> repo root `./*`) |
+| 3D / Engines | `three` 0.187.0 (Autobahn, Ski, Heist, Drift, Striker), `chess.js` 1.4.0, `stockfish` 19 (`public/stockfish/*`) |
+| Backend / Live | Firebase 13.4.0 (`src/firebase.ts`, `firestore.rules`, `firebase-blueprint.json`) |
+| Local State | `localStorage` (`src/utils/storage.ts` & `src/utils/arcadeProgress.ts`) |
+| Audio | 11 procedural Web Audio API synthesizers (zero external audio files) |
+
+**Dev Server**: Managed externally on port `3000` (`npm run dev` runs `vite --port=3000 --host=0.0.0.0`; HMR respects `DISABLE_HMR`). **Never** spawn long-running dev servers or watch processes directly.
+
+---
+
+## 2. Verification & Linting Commands
+
+Always run type-checking and a production build after code changes:
+
+```bash
+npm run lint                  # tsc --noEmit (strict type & unused/broken import check)
+npm run build                 # vite build (bundles chunks + copies src/assets -> dist/src/assets)
+npx eslint firestore.rules    # Validates Firestore rules via @firebase/eslint-plugin-security-rules
+```
+
+Important config details:
+- `eslint.config.mjs` intentionally ignores `dist/`, `docs/`, `node_modules/`, and `src/` — ESLint is scoped specifically to **Firestore security rules**.
+- `vite.config.ts` defines manual vendor chunks (`vendor-three`, `vendor-firebase`, `vendor-chess`, `vendor-react`, `vendor-icons`) and a `copy-unbundled-src-assets` plugin that copies `src/assets` to `dist/src/assets`.
+- `public/stockfish/stockfish-19-lite-single.{js,wasm}` MUST remain in `includeAssets` in `vite.config.ts` so offline Chess AI works.
+
+---
+
+## 3. Complete Repository Map
+
+```text
+/
+├── AGENTS.md                        # AI agent operational handbook (this file)
+├── SQUARE_EIGHT_DOCUMENTATION.txt   # Complete human-readable architecture & feature reference
+├── index.html                       # Entry HTML & meta tags (sync with metadata.json)
+├── metadata.json                    # App name ("SquareEight") — NEVER rename "name"
+├── vite.config.ts                   # Vite + Tailwind v4 + Workbox PWA + manualChunks
+├── tsconfig.json                    # TS config (`@/*` -> `./*`, allowImportingTsExtensions)
+├── eslint.config.mjs                # Firestore security-rules ESLint config
+├── firebase-applet-config.json      # Managed Firebase client config (do NOT hand-edit)
+├── firebase-blueprint.json          # Firestore schema blueprint
+├── firestore.rules                  # Active production Firestore security rules
+├── firestore.rules.test.ts          # Rules test suite
+├── public/                          # PWA icons, favicons, robots.txt, sitemap.xml, stockfish/
+├── docs/                            # Static GitHub Pages mirror (.nojekyll, CNAME, sw.js)
+└── src/
+    ├── main.tsx                     # Mount wrapped in ErrorBoundary
+    ├── App.tsx                      # Main shell, Chess workspace, mode router (large file — grep first!)
+    ├── firebase.ts                  # Firebase Auth + Firestore init (experimentalForceLongPolling: true)
+    ├── index.css                    # Tailwind v4 entry, touch-action rules, keyframes
+    ├── hooks/                       # useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall
+    ├── components/ (39 files)       # Game workspaces, Chess panels, GamesHub, Admin & PM modals
+    ├── drift/                       # DriftViewport.tsx, driftModels.ts
+    ├── heist/                       # HeistViewport.tsx, cityLayout.ts, heistModels.ts
+    ├── referee/                     # RefereePitchCanvas.tsx, VarReplayModal.tsx, referee{Models,Poses,Simulation}.ts
+    ├── ski/                         # SkiViewport.tsx, skierModel.ts
+    ├── striker/                     # StrikerViewport.tsx, strikerModels.ts
+    ├── engine/ (14 files)           # autobahn*, hookshot*, stockfishService, botService, variantAi,
+    │                                # online{Chess,Drift,Pool,Sketch}Service, adminService
+    ├── data/ (11 files)             # brawlData, driftTracks, endgames, hookshotLevels, learnLessons,
+    │                                # openingCoach, openings, poolTrickShots, puzzles, sketchWords, skiMaps
+    ├── types/ (12 files)            # admin, arcade, autobahn, brawl, chess, drift, heist,
+    │                                # hookshot, referee, sketch, ski, striker
+    └── utils/ (18 files)            # storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
+                                     # bombChess, chessMoveExplainer, liveCoachEngine, *Audio.ts
+```
+
+---
+
+## 4. All 11 Games & Wiring Checklist
+
+`ArcadeGameId` (`src/types/arcade.ts`) / `AdminControlledGameId` (`src/types/admin.ts`):
+
+| ID | Title | Entry / Engine Files | Storage Key | Audio |
+| --- | --- | --- | --- | --- |
+| `chess` | SquareEight Chess | `App.tsx`, `stockfishService.ts`, `botService.ts`, `variantAi.ts`, `onlineChessService.ts` | `squareeight_matches_v1`, `squareeight_chess_elo_v1`, `squareeight_defeated_bots_v1`, `squareeight_defeated_sf_v1`, `squareeight_puzzles_v1`, `squareeight_endgames_v1`, `squareeight_learn_v1`, `squareeight_prefs_v1` | `src/utils/sound.ts` |
+| `ski` | Cork7 Alpine Ski | `SkiGameWorkspace.tsx`, `src/ski/*`, `src/data/skiMaps.ts` | `squareeight_ski_progress_v1` | `src/utils/skiAudio.ts` |
+| `pool` | Pool 2.0 Billiards | `PoolGameWorkspace.tsx`, `onlinePoolService.ts`, `src/data/poolTrickShots.ts` | `squareeight_arcade_v1` | `src/utils/poolAudio.ts` |
+| `heist` | Metro Heist 3D | `HeistGameWorkspace.tsx`, `src/heist/*` | `squareeight_heist_progress_v1` | `src/utils/heistAudio.ts` |
+| `drift` | Apex GT Racing 3D | `DriftGameWorkspace.tsx`, `src/drift/*`, `onlineDriftService.ts`, `src/data/driftTracks.ts` | `squareeight_drift_v1` | `src/utils/driftAudio.ts` |
+| `brawl` | Skybound Brawl | `BrawlGameWorkspace.tsx`, `BrawlCanvasArena.tsx`, `src/data/brawlData.ts` | `squareeight_brawl_progress_v1` | `src/utils/brawlAudio.ts` |
+| `striker` | Striker Shootout 3D | `StrikerGameWorkspace.tsx`, `src/striker/*` | `squareeight_striker_v1` | `src/utils/strikerAudio.ts` |
+| `referee` | Pitch Official: Referee Sim 3D | `RefereeGameWorkspace.tsx`, `src/referee/*` | `squareeight_referee_v1` | `src/utils/refereeAudio.ts` |
+| `sketch` | SketchRush Online | `SketchGameWorkspace.tsx`, `SketchCanvasBoard.tsx`, `onlineSketchService.ts`, `src/data/sketchWords.ts` | `squareeight_sketch_v1` | `src/utils/sketchAudio.ts` |
+| `hookshot` | Hookshot Courier | `HookshotGameWorkspace.tsx`, `hookshotEngine.ts`, `src/data/hookshotLevels.ts` | `squareeight_hookshot_v1` | `src/engine/hookshotAudio.ts` |
+| `autobahn` | Autobahn Sim | `AutobahnGameWorkspace.tsx`, `autobahn{Engine,World,Models,Audio}.ts` | `squareeight_autobahn_v1` | `src/engine/autobahnAudio.ts` |
+
+Also in `arcadeProgress.ts`: `squareeight_arcade_v1`, `sq8_applied_global_xp_epoch_v1`, `sq8_applied_user_xp_nonce_v1`, `sq8_claimed_bonus_quests_v1`, `sq8_redeemed_promos_v1`.
+
+**When adding/modifying a game**, keep in sync:
+1. `src/types/arcade.ts` (`ArcadeGameId`, `DailyChallengeMetric`, `ArcadeUnlockCategory`)
+2. `src/types/admin.ts` (`AdminControlledGameId`)
+3. `src/components/GamesHub.tsx` (card, stats, launcher)
+4. `src/utils/arcadeProgress.ts` (daily counters & XP rewards)
+5. `src/utils/storage.ts` (typed load/save helpers)
+6. `src/utils/lazyChunks.ts` (lazy-load heavy workspaces)
+7. `src/App.tsx` (routing switch & fullscreen/back handler)
+
+---
+
+## 5. Firebase, Firestore & Security Rules
+
+Database ID: `ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`
+Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for sandboxed iframe stability.
+
+### Complete Collection Map (`firestore.rules` & `firebase-blueprint.json`)
+- **Users & Safety**: `users/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
+- **Admin & Live-Ops**: `arcadeConfig/{configId}`, `adminRoles/{roleId}`, `admins/{userId}`, `adminAuditLogs/{logId}`, `playerAlerts/{alertId}`, `feedbackReports/{reportId}`, `adminChats/{chatId}/messages/{messageId}`, `liveArcadeSessions/{sessionId}`
+- **Multiplayer Games**:
+  - `chessGames/{gameId}` + `/messages/{messageId}`
+  - `singleplayerChessGames/{matchId}` (live solo spectating)
+  - `poolGames/{gameId}`
+  - `driftRooms/{roomId}`
+  - `sketchRooms/{roomId}` + `/players/{playerId}`, `/strokes/{strokeId}`, `/messages/{messageId}`, `/drawerSecret/{secretId}`
+
+**Rules**:
+- Never loosen `firestore.rules` to silence permission errors.
+- Always check `firebase-blueprint.json` + run `npx eslint firestore.rules` after changing rules.
+- Online Chess (`moves[]`), Pool (`balls[]`), and Drift (`encodeDriftPeerPacket`) intentionally pack state into compact delimited string tokens to satisfy strict Firestore rule validation. Keep encodings backward-compatible.
+- Single-player game saves belong in `localStorage` (`src/utils/storage.ts`), NOT Firestore.
+
+---
+
+## 6. Hard Rules & Common Gotchas
+
+1. **Search before reading huge files**: `src/App.tsx`, `src/engine/adminService.ts`, `src/engine/autobahnEngine.ts`, and `src/components/AutobahnGameWorkspace.tsx` are very large. Use `grep -n` first and read targeted line windows.
+2. **Tailwind only**: No extra `.css` files or large inline style dumps. Use `whitespace-nowrap` on compact HUD buttons.
+3. **Mobile & Touch**: `src/index.css` sets `touch-action: none` on `canvas` and `[data-touch-control="true"]`, and forces `font-size: 16px` on mobile inputs to stop iOS zoom. Use `useFullscreen()` for fullscreen (auto-falls back to CSS viewport lock on iOS/iframes).
+4. **No browser popups**: Never use `window.alert` or `window.open`.
+5. **No secrets**: Never hardcode API keys or credentials.
+6. **Never rename `metadata.json`'s `"name"` field.**
+7. **Zero UI clutter**: No debug telemetry, fake status dots, or console dumps inside player HUDs.
+8. **Icon imports**: Verify every `lucide-react` icon name exists (e.g., `Headlamp` does not exist — use `Lightbulb`, `Shield`, `SkipForward`, `Wrench`, etc.).
+
+---
+
+## 7. Subsystem Deep Dives
+
+### 7.1 Chess (`App.tsx`, `stockfishService.ts`, `botService.ts`, `variantAi.ts`)
+- **17 Variants**: `standard`, `bomb` (`bombChess.ts`), `king-of-the-hill`, `three-check`, `fog-of-war`, `racing-kings`, `crazyhouse` (`crazyhouse.ts`), `shuffle960`, `double-960`, `no-pawns`, `cavalry-charge`, `queen-swarm`, `peasants-revolt`, `odds-pawn`, `odds-knight`, `odds-rook`, `odds-queen`.
+- **12 Board Themes**, **3 Piece Sets**, **4 Animation Speeds**, **4 Victory FX**, **4 Montage Styles** (`BrilliantMontageOverlay.tsx`).
+- **24 Bots** across 4 tiers + **10 Stockfish Levels** + **3 Live Coaches** (`maya`, `leo`, `elena`).
+- **Content counts**: 74 puzzles (`puzzles.ts`), 26 lessons (`learnLessons.ts`), 18 opening coach lines (`openingCoach.ts`), 11 endgames (`endgames.ts`).
+- **Stockfish lifecycle**: Always serialize worker searches via `requestStopAndDrain()` before starting a new evaluation so `bestmove` callbacks never bleed across positions.
+
+### 7.2 3D Viewport Performance Pattern (`Ski`, `Heist`, `Drift`, `Striker`, `Autobahn`)
+- Detect software GL (`SwiftShader`, `llvmpipe`, `softpipe`, `Software`) and low-end mobile devices: disable `antialias`, `shadowMap`, and post-processing bloom; cap `pixelRatio` to `1`.
+- Pre-allocate scratch `THREE.Vector3`/`Quaternion`/`Object3D` objects outside `requestAnimationFrame` loops.
+- Use `InstancedMesh` for particle pools (snow, smoke, rain, skid marks).
+- Clean up animation frames, listeners, PMREM textures, composers, and `renderer.dispose()` on unmount.
+
+### 7.3 Autobahn Sim (`autobahn*.ts` + `AutobahnGameWorkspace.tsx`)
+- **First-person cockpit only** (`cockpit.group` attached to `camera`).
+- **Zero extra `THREE.PointLight`s** (use additive emissive strobe halos).
+- **Zero CSS `backdrop-blur`** over the WebGL canvas.
+- **Distance culling**: `drawDistSq` (`440^2` / `290^2` low-end), `wheelDistSq` (`120^2`), pre-filtered `sameRoadList`.
+- **5 Roads (`autobahnWorld.ts`)**: `a8-main` (closed 3-lane Autobahn), `city-munich`, `landstrasse-b500`, `city-augsburg`, `landstrasse-garmisch`. Ground all props below terrain grade on slopes. Exits include slip aprons, `Sperrfläche` gore wedges, and 3-2-1 `Baken`.
+- **5 Cars**: `kompakt`, `tourer`, `coupe`, `gt3`, `hyperion`. **5 Radio Stations**: `off`, `berlin-house`, `autobahn-synth`, `schwarzwald-lofi`, `munich-rock` (independent compressed Web Audio bus).
+- **Traffic & Crash Physics (`autobahnEngine.ts`)**:
+  - `ROAD_TRAFFIC_PLAN` spawns **114 civilian + 6 emergency vehicles**, scaled by `trafficDensity` (default **`90`** in engine & `storage.ts`).
+  - `getVehicleMass(kind)` drives momentum exchange, `crashLatVel`, `crashYawVel`, `pitchBounce`/`rollTilt`, `crashFlash`, guardrail bounce, `vehicleHealthPct` (repaired at Tankstelle or `repairVehicle()`), AI `latVel`/`spinVel`/`wreckedTimer`, and **AI-to-AI chain-reaction wrecks**.
+  - `autobahnAudio.playCrash(intensity)` reuses `crashNoiseBuf` (sub-bass thud + metallic crunch).
+- **Polizei Duty Mode**:
+  - 8 call kinds (`PoliceCallKind`): `pursuit`, `wrongway`, `streetrace`, `speeder`, `check`, `debris`, `pileup`, `accident`.
+  - Spawns far ahead (`0.64–2.15 km` A8 / `0.32–0.96 km` branches); minimap clamps off-radar targets to the rim as directional arrows.
+  - Brisk dispatch cadence (`1.6s` on start, `5–8s` between calls, `5s` after cancel).
+  - Pursuits require **real rear-quarter PIT maneuvers** or boxing (`integrityPct <= 0` -> `disabled`) before `arrestPct` fills.
+  - `Rettungsgasse`: traffic parts left/right automatically when blue lights are active.
+- **Keybindings**: `W/S`/`↑/↓` Gas/Brake · `A/D`/`←/→` Steer · `E`/`Shift` Shift Up · `Q`/`CtrlLeft` Shift Down · `T` Auto/Manual · `L` Headlights · `H` Horn · `Z`/`[` & `X`/`]` Blinkers · `U` Enter Polizei / Toggle Lights · `G` Pull Over · `N` Request Call · `Enter` Take Exit · `P`/`Esc` Pause · `F` Fullscreen · `M` Next Radio Station.
+- **HUD sync rule**: Whenever changing `AutobahnHudSnapshot` in `src/types/autobahn.ts`, update both `emitHud()` (`autobahnEngine.ts`) and `DEFAULT_HUD` (`AutobahnGameWorkspace.tsx`).
+
+---
+
+## 8. Editing Checklist
+
+1. Inspect only the target files/lines (`grep` first on large files).
+2. Keep types, `DEFAULT_HUD` defaults, `storage.ts`, and `arcadeProgress.ts` in sync.
+3. If editing `firestore.rules`, check `firebase-blueprint.json` and run `npx eslint firestore.rules`.
+4. Run `npm run lint` and `npm run build` together before finishing (both must exit `0`).
+5. Keep user-facing summaries concise (2–3 plain-language sentences unless technical detail is requested).

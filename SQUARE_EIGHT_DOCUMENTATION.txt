@@ -1,644 +1,720 @@
 ================================================================================
-SQUARE EIGHT ARCADE — COMPLETE IMPLEMENTATION & ARCHITECTURE DOCUMENTATION
+SQUARE EIGHT — COMPLETE IMPLEMENTATION, ARCHITECTURE & SYSTEM DOCUMENTATION
 ================================================================================
-Generated from workspace: /app/applet
-Tech Stack: React 19 + TypeScript 7 + Vite 8 + Tailwind CSS 4 + Three.js 0.187
-            + Stockfish 19 WASM + chess.js 1.4 + Firebase 13 (Auth & Firestore)
-            + Workbox PWA (`vite-plugin-pwa`) + Web Audio API (100% procedural)
+Workspace: /app/applet  |  Identity: SquareEight (metadata.json)
+Tech Stack:
+  React 19.0.1 + TypeScript 7.0.2 + Vite 8.3.0 + Tailwind CSS 4.3.3
+  + Three.js 0.187.0 + Stockfish 19 WASM + chess.js 1.4.0
+  + Firebase 13.4.0 (Auth & Cloud Firestore) + Workbox PWA (vite-plugin-pwa 2.0)
+  + lucide-react 0.546.0 + motion 12.23.24 + Web Audio API (100% procedural)
 ================================================================================
 
 TABLE OF CONTENTS
 -----------------
-1.  HIGH-LEVEL ARCHITECTURE & APPLICATION SHELL
-2.  BUILD, PWA OFFLINE SUPPORT & STATIC HOSTING PIPELINE
-3.  ARCADE HUB, PROGRESSION, DAILY CHALLENGES & XP UNLOCKABLES
-4.  GAME 1: SQUAREEIGHT CHESS (ENGINE, BOTS, VARIANTS, COACH, ANALYSIS, ONLINE)
-5.  GAME 2: CORK7 ALPINE SKI (3D FREESTYLE, HALFPIPE, ENDLESS CHUNKS, GHOST)
-6.  GAME 3: POOL 2.0 BILLIARDS (8-BALL, 9-BALL, TRICK SHOTS, SPIN, ONLINE)
-7.  GAME 4: METRO HEIST 2.0 (3D OPEN-CITY ACTION, PIT MANEUVERS, GARAGE, CONTRACTS)
-8.  GAME 5: APEX DRIFT 3D (SPLINE RACING, SLIP-ANGLE DRIFTING, GHOST, LIVERIES)
-9.  3D RENDERING, WEBGL PERFORMANCE & SOFTWARE-GL FALLBACK ARCHITECTURE
-10. PROCEDURAL WEB AUDIO ENGINE (ZERO EXTERNAL AUDIO FILES)
-11. FIREBASE AUTHENTICATION, FIRESTORE SCHEMAS & SECURITY RULES
-12. LOCALSTORAGE PERSISTENCE & FULLSCREEN SYSTEM
-13. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
+ 1. HIGH-LEVEL ARCHITECTURE & APPLICATION SHELL
+ 2. BUILD PIPELINE, PWA OFFLINE SUPPORT & STATIC HOSTING
+ 3. ARCADE HUB, DAILY CHALLENGES, XP ECONOMY & LOCKER
+ 4. GAME 1:  SQUAREEIGHT CHESS (CORE, AI, 17 VARIANTS, COACH, LEARN, ANALYSIS, ONLINE)
+ 5. GAME 2:  CORK7 ALPINE SKI (3D FREESTYLE, HALFPIPE, ENDLESS CHUNKS, GHOST)
+ 6. GAME 3:  POOL 2.0 BILLIARDS (8-BALL, 9-BALL, TRICK SHOTS, ENGLISH, ONLINE)
+ 7. GAME 4:  METRO HEIST 3D (OPEN CITY, WEAPONS, VEHICLES, PIT, ROADBLOCKS, GARAGE)
+ 8. GAME 5:  APEX GT RACING 3D / DRIFT (SPLINES, SLIP PHYSICS, ONLINE ROOMS, GHOST)
+ 9. GAME 6:  SKYBOUND BRAWL (8 FIGHTERS, 24 PALETTES, 7 STAGES, CANVAS ARENA)
+10. GAME 7:  STRIKER SHOOTOUT 3D (9 BALLS, 6 STADIUMS, 4 DIFFICULTIES)
+11. GAME 8:  PITCH OFFICIAL: REFEREE SIM 3D (7 KITS, 4 MODES, VAR REPLAY)
+12. GAME 9:  SKETCHRUSH ONLINE (5 WORD PACKS, LIVE STROKES, SECRET WORD, MULTIPLAYER)
+13. GAME 10: HOOKSHOT COURIER (6 LEVELS, 5 OUTFITS, SWING PHYSICS, MEDALS & GHOSTS)
+14. GAME 11: AUTOBAHN SIM (3D GERMANY, 5 ROADS, CRASH/PIT PHYSICS, POLIZEI, RADIO)
+15. ADMIN, LIVE-OPS, RBAC MODERATION, PMS & LIVE SPECTATING
+16. 3D RENDERING, WEBGL PERFORMANCE & SOFTWARE-GL FALLBACKS
+17. PROCEDURAL WEB AUDIO ENGINE (10+ INDEPENDENT SYNTHS, ZERO EXTERNAL MP3S)
+18. FIREBASE AUTHENTICATION, FIRESTORE SCHEMAS & SECURITY RULES
+19. LOCALSTORAGE PERSISTENCE, FULLSCREEN, MOBILE & TOUCH SYSTEMS
+20. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
 
 
 ================================================================================
 1. HIGH-LEVEL ARCHITECTURE & APPLICATION SHELL
 ================================================================================
-SquareEight is a single-page React + TypeScript arcade web application hosted out
-of `src/App.tsx` (wrapped in `src/components/ErrorBoundary.tsx` inside
-`src/main.tsx`).
+SquareEight is a modular single-page React + TypeScript PWA mounted via
+`src/main.tsx` -> `src/components/ErrorBoundary.tsx` -> `src/App.tsx`.
 
-Top-level navigation switches cleanly between the Arcade Hub (`GamesHub.tsx`) and
-five distinct game workspaces:
-  1. `chess` -> Integrated inside `src/App.tsx` (`play`, `puzzles`, `endgames`,
-               `archive` views)
-  2. `ski`   -> `src/components/SkiGameWorkspace.tsx` + `src/ski/*`
-  3. `pool`  -> `src/components/PoolGameWorkspace.tsx`
-  4. `heist` -> `src/components/HeistGameWorkspace.tsx` + `src/heist/*`
-  5. `drift` -> `src/components/DriftGameWorkspace.tsx` + `src/drift/*`
+Top-level navigation switches seamlessly between the Arcade Hub (`GamesHub.tsx`),
+the Admin/Spectator overlays, and all 11 playable game modules (`ArcadeGameId`):
+  1.  `chess`    -> Integrated in `src/App.tsx` (Play, Puzzles, Learn, Endgames,
+                    Archive, Opening Coach, Live Coach, Online)
+  2.  `ski`      -> `src/components/SkiGameWorkspace.tsx`      + `src/ski/*`
+  3.  `pool`     -> `src/components/PoolGameWorkspace.tsx`     + `onlinePoolService.ts`
+  4.  `heist`    -> `src/components/HeistGameWorkspace.tsx`    + `src/heist/*`
+  5.  `drift`    -> `src/components/DriftGameWorkspace.tsx`    + `src/drift/*` + `onlineDriftService.ts`
+  6.  `brawl`    -> `src/components/BrawlGameWorkspace.tsx`    + `BrawlCanvasArena.tsx` + `src/data/brawlData.ts`
+  7.  `striker`  -> `src/components/StrikerGameWorkspace.tsx`  + `src/striker/*`
+  8.  `referee`  -> `src/components/RefereeGameWorkspace.tsx`  + `src/referee/*`
+  9.  `sketch`   -> `src/components/SketchGameWorkspace.tsx`   + `SketchCanvasBoard.tsx` + `onlineSketchService.ts`
+  10. `hookshot` -> `src/components/HookshotGameWorkspace.tsx` + `src/engine/hookshot*.ts` + `src/data/hookshotLevels.ts`
+  11. `autobahn` -> `src/components/AutobahnGameWorkspace.tsx` + `src/engine/autobahn*.ts`
 
-Key architectural principles across the entire app:
-- Client-side first with offline readiness: Chess AI (Stockfish 19 WASM), Bot AI,
-  3D physics/rendering (Three.js), Pool physics, and all sound effects execute
-  locally in the browser with zero backend required for solo/local play.
-- Cloud-validated multiplayer where needed: Online Chess and Online Pool 2.0 use
-  Firebase Authentication (Anonymous Guest or Google OAuth) and Cloud Firestore
-  with strict declarative security rules (`firestore.rules`).
-- Modular separation:
-  * `src/types/`      -> Strong TypeScript contracts, specs, and constant catalogs
-  * `src/data/`       -> Static courses, tracks, openings, puzzles, endgames, shots
-  * `src/engine/`     -> Stockfish UCI worker, Bot heuristics, Variant AI, Firestore APIs
-  * `src/utils/`      -> Persistence (`storage.ts`, `arcadeProgress.ts`), Elo math,
-                         Crazyhouse/variant rule validators, move explainer, Web Audio
-  * `src/components/` -> Workspace UIs, HUDs, boards, sidebars, lobby panels
-  * `src/ski/`, `src/heist/`, `src/drift/` -> Dedicated Three.js viewport engines
-                                              and procedural 3D mesh/rig builders
-  * `src/hooks/`      -> Reusable React hooks (`useFullscreen.ts`)
+Core Architectural Principles:
+- Client-side first & offline-capable: Stockfish 19 WASM, all 2D/3D engines,
+  physics loops, bots, and procedural audio run locally in the browser with no
+  backend required for solo or pass-and-play modes.
+- Cloud-backed realtime multiplayer & Live-Ops: Online Chess, Pool 2.0, Drift,
+  SketchRush, live solo spectating, player presence, bans, PMs, alerts, feedback
+  reports, and admin RBAC run on Firebase Auth + Cloud Firestore protected by
+  strict declarative rules (`firestore.rules`).
+- Lazy code splitting: `src/utils/lazyChunks.ts` and `vite.config.ts`
+  `manualChunks` split heavy vendor libraries (`vendor-three`, `vendor-firebase`,
+  `vendor-chess`, `vendor-react`, `vendor-icons`) and game workspaces.
+- Strict separation of concerns:
+  * `src/types/`      -> TypeScript contracts, specs, catalogs (12 files)
+  * `src/data/`       -> Static courses, lessons, puzzles, words, tracks (11 files)
+  * `src/engine/`     -> Headless engines, Stockfish/AI, Firestore APIs (14 files)
+  * `src/utils/`      -> Storage, XP/dailies, Elo, variants, explainers, audio (18 files)
+  * `src/components/` -> Workspace UIs, HUDs, lobbies, admin modals (39 files)
+  * `src/ski/`, `src/heist/`, `src/drift/`, `src/striker/`, `src/referee/` -> Viewports & models
+  * `src/hooks/`      -> Fullscreen, live spectator reporting, online status, PWA install (4 files)
 
 
 ================================================================================
-2. BUILD, PWA OFFLINE SUPPORT & STATIC HOSTING PIPELINE
+2. BUILD PIPELINE, PWA OFFLINE SUPPORT & STATIC HOSTING
 ================================================================================
-Configured in `vite.config.ts`, `package.json`, and `index.html`:
+Configured in `vite.config.ts`, `package.json`, `tsconfig.json`, `eslint.config.mjs`,
+and `index.html`:
 
-- `base: './'` makes every generated asset path relative so the compiled bundle
-  works both on a root domain and inside a subdirectory (such as GitHub Pages).
-- Custom Vite plugin (`copy-unbundled-src-assets`) copies `src/assets` into
-  `dist/src/assets` during `vite build` so cover art images also resolve cleanly.
-- PWA (`vite-plugin-pwa` with Workbox `autoUpdate`):
-  * Generates `manifest.webmanifest` (`name: "SquareEight Chess"`, `display:
-    "standalone"`, icons `pwa-192x192.png`, `pwa-512x512.png`,
-    `pwa-maskable-512x512.png`, `apple-touch-icon.png`, `icon.svg`, `favicon.ico`).
-  * Precaches `**/*.{js,css,html,ico,png,svg,wasm,woff,woff2}` up to 5 MB per
-    asset, explicitly including `/public/stockfish/stockfish-19-lite-single.js` and
-    `/public/stockfish/stockfish-19-lite-single.wasm` so Stockfish analysis and AI
-    work offline.
-  * Runtime `CacheFirst` strategies cache Google Fonts (`fonts.googleapis.com` and
-    `fonts.gstatic.com`) for 365 days.
-- Offline Status & Install Prompt:
-  * `src/components/OfflineIndicator.tsx` listens to browser `online`/`offline`
-    events to show connection state.
-  * `src/components/PWAInstallButton.tsx` captures `beforeinstallprompt` to render
-    a native install trigger when available.
-- Static Mirror (`/docs`):
-  * Production builds (`npm run build`) can be mirrored to `/docs` with `.nojekyll`
-    for direct static GitHub Pages deployment without Jekyll stripping underscores.
 - Scripts (`package.json`):
-  * `npm run dev`   -> `vite --port=3000 --host=0.0.0.0`
+  * `npm run dev`   -> `vite --port=3000 --host=0.0.0.0` (managed externally on port 3000)
   * `npm run build` -> `vite build`
+  * `npm run preview` -> `vite preview`
   * `npm run lint`  -> `tsc --noEmit`
+  * `npm run clean` -> `rm -rf dist server.js`
+- Security Rules Linting (`eslint.config.mjs`):
+  * Runs `@firebase/eslint-plugin-security-rules` flat/recommended config on
+    `firestore.rules` (ignores `dist/`, `docs/`, `node_modules/`, `src/`).
+  * Validate rules with: `npx eslint firestore.rules`.
+- TypeScript (`tsconfig.json`):
+  * `target: "ES2022"`, `moduleResolution: "bundler"`, `isolatedModules: true`,
+    `allowImportingTsExtensions: true`, `noEmit: true`, `jsx: "react-jsx"`.
+  * Path alias `@/*` resolves to repository root `./*`.
+- Relative Asset Strategy:
+  * `base: './'` ensures compiled builds run cleanly on root domains or
+    subdirectories (e.g., GitHub Pages).
+  * Custom Vite build plugin `copy-unbundled-src-assets` copies `src/assets` into
+    `dist/src/assets` on `closeBundle`.
+- Progressive Web App (`vite-plugin-pwa` + Workbox `autoUpdate`):
+  * `manifest.webmanifest` (`name: "SquareEight Chess"`, `short_name: "SquareEight"`,
+    `display: "standalone"`, `theme_color: "#1C1917"`, `background_color: "#F5F5F4"`,
+    icons `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`).
+  * Precaches `**/*.{js,css,html,ico,png,svg,wasm,woff,woff2}` with
+    `maximumFileSizeToCacheInBytes: 8 * 1024 * 1024` (8 MB), explicitly bundling
+    `public/stockfish/stockfish-19-lite-single.js` and `.wasm` for offline AI/analysis.
+  * `navigateFallbackDenylist` excludes `/sitemap.xml` and `/robots.txt`.
+  * Runtime `CacheFirst` caches Google Fonts for 365 days.
+  * `devOptions.enabled: true` (`type: 'module'`).
+- Manual Vendor Chunks (`vite.config.ts`):
+  * `three` -> `vendor-three`
+  * `firebase` -> `vendor-firebase`
+  * `chess.js` -> `vendor-chess`
+  * `react` / `react-dom` -> `vendor-react`
+  * `lucide-react` -> `vendor-icons`
+- Static Hosting Mirror (`/docs`):
+  * Includes `.nojekyll`, `CNAME`, `index.html`, `manifest.webmanifest`, `sw.js`,
+    `workbox-*.js`, `stockfish/`, `assets/`, and `src/` mirror.
+- HMR Guard:
+  * Disabled when `process.env.DISABLE_HMR === 'true'`.
 
 
 ================================================================================
-3. ARCADE HUB, PROGRESSION, DAILY CHALLENGES & XP UNLOCKABLES
+3. ARCADE HUB, DAILY CHALLENGES, XP ECONOMY & LOCKER
 ================================================================================
 Implemented across `src/components/GamesHub.tsx`, `src/types/arcade.ts`, and
 `src/utils/arcadeProgress.ts`.
 
 3.1 Hub Dashboard (`GamesHub.tsx`)
-- Renders interactive launch cards for all 5 games with local cover art
-  (`src/assets/images/*`), live player summary metrics pulled from `localStorage`
-  (Chess Elo, puzzles solved, opponents defeated, Ski high scores & medals,
-  Heist wallet cash & best haul, Drift best score & runs), and quick deep-links
-  (e.g., direct entry to Chess Play / Puzzles / Endgames / Archive or specific
-  Ski slopes).
+- Displays launch cards for all 11 games with cover art, live per-game stats
+  pulled from `localStorage`, featured game spotlight (configurable via Admin
+  Live-Ops `arcadeConfig.featuredGame`), disabled-game maintenance gating
+  (`disabledGames`), daily challenge cards, bonus live-ops quest banner, promo
+  code redemption box, and the cross-game XP Locker.
 
-3.2 Deterministic Daily Challenges (`arcadeProgress.ts`)
-- `getTodayDateKey()` generates `YYYY-MM-DD`.
-- `hashSeed("sq8-daily-" + dateKey)` (FNV-1a 32-bit hash) deterministically picks
-  1 daily challenge per game (5 active challenges/day total) from 5 pools:
-  * Chess: Solve 3 puzzles (+70 XP), Win 1 Chess game (+85 XP), Solve 6 puzzles (+110 XP)
-  * Cork7 Ski: Complete 2 runs (+75 XP), 12k+ pts (+95 XP), 20k+ pts (+125 XP)
-  * Pool 2.0: Sink 8 balls (+70 XP), Win 1 match (+90 XP), Win 2 matches (+120 XP)
-  * Metro Heist: Complete 2 heist runs (+75 XP), 4,500+ pts (+95 XP), 8,000+ pts (+130 XP)
-  * Apex Drift: Finish 2 races (+75 XP), 4,000+ drift pts (+95 XP), 7,500+ drift pts (+130 XP)
-- `evaluateAndAutoClaimDaily()` automatically awards `rewardXp` and increments
-  `totalChallengesClaimed` the instant a metric threshold is crossed, resetting
-  daily counters automatically when `dailyDateKey` rolls over.
+3.2 Deterministic Daily Challenges & Live-Ops Bonus Quests (`arcadeProgress.ts`)
+- Uses `YYYY-MM-DD` date keys and deterministic FNV-1a seeding (`hashSeed`) to
+  select daily goals across all 11 games.
+- Tracks 22 distinct `DailyChallengeMetric` counters:
+  `puzzlesSolved`, `chessWins`, `skiRuns`, `skiBestScore`, `poolWins`,
+  `poolBallsPotted`, `heistRuns`, `heistBestScore`, `driftRaces`,
+  `driftBestScore`, `brawlWins`, `brawlKos`, `strikerGoals`, `strikerWins`,
+  `refereeMatches`, `refereeAccurateCalls`, `sketchGuesses`, `sketchWins`,
+  `hookshotDeliveries`, `hookshotMedals`, `autobahnKm`, `autobahnQuests`.
+- Supports Admin Live-Ops **XP Multiplier**, **Bonus Quest**, **Promo Codes**,
+  **Individual XP Reset**, and **Global XP/Unlock Reset** epochs tracked via:
+  * `sq8_applied_global_xp_epoch_v1`
+  * `sq8_applied_user_xp_nonce_v1`
+  * `sq8_claimed_bonus_quests_v1`
+  * `sq8_redeemed_promos_v1`
 
-3.3 Cross-Game XP Unlockables Locker (`ARCADE_UNLOCKABLES`)
-XP earned from daily challenges and match completions unlocks 8 cosmetic/gear items:
-  1. `ski-aurora-ice`    (100 XP) — Aurora Glacier Suit (Cork7 Ski)
-  2. `cue-carbon-emerald` (120 XP) — Emerald Carbon Cue (Pool 2.0)
-  3. `board-midnight`     (150 XP) — Midnight Obsidian Board (Chess)
-  4. `ski-neon-cyber`     (180 XP) — Hyper Prism Suit (Cork7 Ski)
-  5. `cue-crimson-ivory`  (200 XP) — Crimson Ivory Cue (Pool 2.0)
-  6. `board-royal`        (240 XP) — Royal Emerald & Gold Board (Chess)
-  7. `ski-gold-olympian`  (280 XP) — Podium Gold Pro Suit (Cork7 Ski)
-  8. `cue-gold-pro`       (320 XP) — Championship Gold Cue (Pool 2.0)
+3.3 Cross-Game XP Unlockables Locker (`src/types/arcade.ts`)
+16 unlock categories (`ArcadeUnlockCategory`) across Chess, Pool, Ski, Drift,
+Striker, Referee, Brawl, Sketch, Heist, and Hookshot:
+  `chess-board`, `chess-victory-fx`, `chess-montage-style`, `streak-freeze`,
+  `profile-title`, `pool-cue`, `pool-felt`, `ski-gear`, `drift-livery`,
+  `striker-ball`, `striker-stadium`, `referee-kit`, `brawl-palette`,
+  `sketch-palette`, `heist-pack`, `hookshot-outfit`.
 
 
 ================================================================================
 4. GAME 1: SQUAREEIGHT CHESS
 ================================================================================
-Core implementation: `src/App.tsx`, `src/components/ChessBoard.tsx`,
-`src/components/ChessPieceSvg.tsx`, `src/components/PlayerBar.tsx`,
-`src/components/EvalBar.tsx`, `src/components/MoveHistoryPanel.tsx`,
-`src/components/CrazyhousePocketBar.tsx`.
+Files: `src/App.tsx`, `src/types/chess.ts`, `src/engine/stockfishService.ts`,
+`src/engine/botService.ts`, `src/engine/variantAi.ts`, `src/engine/onlineChessService.ts`,
+`src/utils/elo.ts`, `src/utils/variants.ts`, `src/utils/crazyhouse.ts`,
+`src/utils/bombChess.ts`, `src/utils/chessMoveExplainer.ts`,
+`src/utils/liveCoachEngine.ts`, and components `ChessBoard.tsx`,
+`ChessPieceSvg.tsx`, `ChessStartScreen.tsx`, `PlayerBar.tsx`, `EvalBar.tsx`,
+`MoveHistoryPanel.tsx`, `CrazyhousePocketBar.tsx`, `OpeningCoachPanel.tsx`,
+`LiveCoachPanel.tsx`, `MatchAnalysisPanel.tsx`, `BrilliantMontageOverlay.tsx`,
+`PuzzlesWorkspace.tsx`, `LearnWorkspace.tsx`, `EndgamesWorkspace.tsx`,
+`ArchiveWorkspace.tsx`, `OnlineChessPanel.tsx`, `OnlineChessChatPanel.tsx`.
 
-4.1 Interactive Board & UX (`ChessBoard.tsx`)
-- Drag-and-drop and click-to-move with legal move indicators, check king highlight,
-  promotion picker modal (`q`, `r`, `b`, `n`), and premove queue (`allowPremove`)
-  for opponent/engine turns.
-- Right-click board annotations: draw colored arrows (`emerald`, `red`, `amber`,
-  `sky`) and square highlights.
-- Fog of War mask overlay (`fogVisibleSquares`) hiding squares not attacked or
-  occupied by the player's own pieces.
-- Crazyhouse reserve pocket drop selection (`selectedDropPiece` + `legalDropSquares`)
-  plus Coach/Hint visual arrows and classification badges on squares.
-- Fullscreen toggle via `useFullscreen()` hook on the board/game container.
-- 5 Board Themes (`tournament`, `walnut`, `slate`, `midnight`, `royal`) and
-  3 SVG Piece Sets (`classic`, `neo`, `pixel`).
+4.1 Interactive Board & Visual Customization
+- Drag-and-drop & click-to-move, legal move dots, check highlights, promotion
+  picker, premove queue, right-click arrows/highlights, Fog of War visibility
+  mask, Crazyhouse drop pockets, Bomb Chess blast markers, Coach arrows.
+- **12 Board Themes**: `tournament`, `walnut`, `slate`, `midnight`, `royal`,
+  `coral`, `amethyst`, `obsidian`, `nordic`, `sage`, `mahogany`, `goldleaf`.
+- **3 SVG Piece Sets**: `classic`, `neo`, `pixel`.
+- **4 Animation Speeds**: `instant`, `snappy`, `smooth`, `cinematic`.
+- **4 Victory Celebration FX**: `confetti`, `crown-glow`, `fireworks`, `minimal`.
+- **4 Brilliant Move Montage Themes** (`BrilliantMontageOverlay.tsx`):
+  `classic`, `cyberpunk-neon`, `noir-gold`, `crimson-heat` (cinematic board edit,
+  RGB ghosting, speed lines, shockwave, caption slam).
 
-4.2 Stockfish 19 WASM Engine (`src/engine/stockfishService.ts`)
-- Loads `/public/stockfish/stockfish-19-lite-single.js` (backed by `.wasm`) inside
-  a dedicated Web Worker.
-- Serialized UCI search lifecycle: `requestStopAndDrain()` cleanly sends `stop` +
-  `isready` and waits for `readyok` before launching any new search, preventing
-  stale `info`/`bestmove` bleed when aborting or switching moves.
-- Supports `MultiPV` candidate extraction (`getTopCandidates`), `Skill Level`
-  scaling across 10 calibrated levels (`STOCKFISH_LEVELS` Level 1 ~400 Elo at
-  depth 1 / 80ms up to Level 10 Max ~2750 Elo at depth 17 / 1300ms), live hints
-  (`getHintMove`, max 3 per game), and full-game post-match evaluation (`analyzeMatch`).
+4.2 Stockfish 19 WASM (`stockfishService.ts`)
+- Runs `public/stockfish/stockfish-19-lite-single.{js,wasm}` in a Web Worker.
+- Serialized `requestStopAndDrain()` UCI lifecycle prevents stale `info`/`bestmove`
+  bleed between fast moves or analysis restarts.
+- **10 Calibrated Stockfish Levels** (~400 Elo Level 1 to ~2750 Elo Level 10).
+- Supports `MultiPV` candidate queries, live hints, and full post-game review.
 
-4.3 24 Bot Personalities (`src/types/chess.ts` & `src/engine/botService.ts`)
-- 24 distinct bots grouped across 4 tiers (6 per tier):
-  * Casual (~250–900): Blunder Ben, Random Randy, Pawn-Push Penny, Knight-Hop Ned,
-    Greedy Gary, Check-Happy Chloe.
-  * Club (~1150–1680): Tactical Tara, Gambit Gus, Fianchetto Fiona, Solid Sam,
-    Counter Carla, Viper Victor.
-  * Master (~1850–2320): Blitz Bella, Endgame Elena, Nimzo Nolan, Sacrifice Sasha,
-    Mikhail, Iron Ivan.
-  * Grandmaster (~2400–2750): Lightning Leona, Titan Garry, Boa Anatoly, Apex Magnus,
-    Storm Judit, Alpha Zero.
-- Style-driven decision pipeline (`getBotMove`):
-  * Opening Books (`OPENING_BOOKS`): 16 bots have signature opening lines up to
-    ply 6 (e.g., Sicilian Najdorf, London System, King's Gambit, French, Nimzo).
-  * `random`: pseudo-random legal move with adjustable capture/check bias.
-  * `greedy`: custom 1-ply quiescence material + positional evaluator with per-bot
-    bonuses (e.g., Penny boosts pawn pushes +85cp, Ned boosts knights +95cp, Chloe
-    boosts checks +145cp) and caution factors.
-  * `aggressive` / `solid`: requests MultiPV=3 from Stockfish and picks captures,
-    promotions, and checks within tolerance (`aggressive`) or castling/quiet
-    positional moves (`solid`), never walking into mate if #1 avoids it.
-  * `blitz`: direct fast Stockfish search with tight `minDelayMs` (120–240ms).
+4.3 24 Bot Personalities (`botService.ts` & `src/types/chess.ts`)
+- 4 tiers x 6 personalities:
+  * Casual: `martin`, `randy`, `penny`, `ned`, `gary`, `chloe`
+  * Club: `tara`, `gambit`, `fiona`, `sam`, `carla`, `victor`
+  * Master: `bella`, `elena`, `nolan`, `sasha`, `mikhail`, `ivan`
+  * Grandmaster: `leona`, `garry`, `anatoly`, `magnus`, `judit`, `zero`
+- Opening books, style evaluators (`random`, `greedy`, `aggressive`, `solid`, `blitz`).
 
-4.4 16 Chess Variants & Variant AI (`src/utils/variants.ts`, `crazyhouse.ts`, `variantAi.ts`)
-- Rule Variants (6):
-  1. `standard`         — Classic FIDE rules
-  2. `king-of-the-hill` — Move King to `d4/e4/d5/e5` for instant win
-  3. `three-check`      — Deliver 3 checks for instant win (tracked via `getThreeCheckCounts`)
-  4. `fog-of-war`       — Limited visibility to friendly piece vision/defense
-  5. `racing-kings`     — Checks illegal; first King to rank 8 wins
-  6. `crazyhouse`       — Captured pieces convert color into reserve pockets (`CrazyhousePocketBar.tsx`)
-                          and can be dropped on any empty square (no pawns on ranks 1 or 8;
-                          supports `classic`, `960`, and `starter` pocket setups).
-- Custom Setup Variants (6): `shuffle960` (standard FIDE 960), `double-960`
-  (independent White & Black 960 backranks), `no-pawns`, `cavalry-charge` (all back-rank
-  Knights), `queen-swarm` (7 Queens per side), `peasants-revolt` (8 Pawns+Knight vs 4 Knights+Pawn).
+4.4 17 Chess Variants (`src/utils/variants.ts`, `crazyhouse.ts`, `bombChess.ts`, `variantAi.ts`)
+- Rule Variants (7): `standard`, `bomb` (explosive capture blasts via `bombChess.ts`),
+  `king-of-the-hill`, `three-check`, `fog-of-war`, `racing-kings`, `crazyhouse`
+  (supports `classic`, `960`, `starter` reserve pocket setups).
+- Setup Variants (6): `shuffle960`, `double-960`, `no-pawns`, `cavalry-charge`,
+  `queen-swarm`, `peasants-revolt`.
 - Odds Variants (4): `odds-pawn`, `odds-knight`, `odds-rook`, `odds-queen`.
-- `variantAi.ts` adapts AI selection for Crazyhouse (drop heuristics & material-safe
-  evaluations), Racing Kings (king-race ply scoring), King of the Hill (instant win &
-  king-distance-to-center scoring), and Three-Check (check threats & defense).
 
-4.5 Chess Elo Rating & Time Controls (`src/utils/elo.ts`)
-- 7 time controls: No Timer, 30s/Move (`perMove`), 1+0 Bullet, 3+2 Blitz, 5+0 Blitz,
-  10+0 Rapid, 15+10 Rapid.
-- Standard FIDE-style Elo updates (`calculateEloUpdate`) starting at 1000 Elo
-  (floor 100), dynamic K-factor (K=32 for <15 games, K=24 standard, K=16 >=2000),
-  tracking peak rating, wins/draws/losses, and 30-game history.
+4.5 Coaching, Learning, Analysis & Training
+- **3 Live Coach Profiles** (`COACH_PROFILES` + `LiveCoachPanel.tsx` +
+  `liveCoachEngine.ts`): `maya`, `leo`, `elena` providing real-time move feedback.
+- **Learn Workspace** (`LearnWorkspace.tsx`, `src/data/learnLessons.ts`):
+  26 interactive lessons covering checkmate patterns (Back-Rank, Arabian,
+  Epaulette, Opera, Anastasia, Boden's, Smothered, Blind Swine), hanging pieces,
+  tactical forks, and core opening principles.
+- **Opening Coach & Explorer** (`OpeningCoachPanel.tsx`, `src/data/openingCoach.ts`,
+  `src/data/openings.ts`): 18 curated coach lines with visual arrows, auto-reply,
+  deviation retry, plus ECO auto-detection for live and archived games.
+- **Match Analysis** (`MatchAnalysisPanel.tsx`, `chessMoveExplainer.ts`):
+  MultiPV=2 ply-by-ply classification (Brilliant `!!` via sacrifice verification,
+  Great `!`, Best, Excellent, Good, Book, Inaccuracy, Mistake, Blunder), tactical
+  theme & plain-English explanations, calibrated Performance Elo, filters, and
+  "Retry Move vs Stockfish".
+- **Puzzles & Puzzle Rush** (`PuzzlesWorkspace.tsx`, `src/data/puzzles.ts`):
+  74 puzzle definitions with theme filtering, hints, streaks, and 3-minute /
+  3-strike Puzzle Rush.
+- **Endgames** (`EndgamesWorkspace.tsx`, `src/data/endgames.ts`):
+  11 interactive Stockfish endgame drills.
+- **Archive** (`ArchiveWorkspace.tsx`): Up to 50 saved matches with PGN/FEN import
+  and export.
+- **Elo & Time Controls** (`src/utils/elo.ts`): 7 controls (No Timer, 30s/Move,
+  1+0, 3+2, 5+0, 10+0, 15+10), dynamic K-factor (32/24/16), peak rating, 30-game log.
 
-4.6 Opening Explorer & Coach (`src/data/openingCoach.ts`, `src/components/OpeningCoachPanel.tsx`)
-- 14 curated lines (7 White: Italian Giuoco Piano, Fried Liver/Knight Attack,
-  Ruy Lopez Morphy, Vienna Gambit, Queen's Gambit Declined, London System, Catalan;
-  7 Black: Sicilian Najdorf, Sicilian Dragon, Caro-Kann Advance, French Advance,
-  King's Indian, Petrov's Defense, Scandinavian Qa5).
-- Interactive drill features:
-  * Visual arrow showing the next recommended book move (`coachShowArrow`).
-  * Auto-reply mode (`coachAutoReply`) playing the opponent's book response automatically.
-  * Step-by-step tactical tips explaining the purpose of each move.
-  * Deviation detection (`coachDeviatedAtPly`) with 1-click "Undo & Retry Deviation"
-    or "Play Book Move" helper.
-- Opening auto-detection (`src/data/openings.ts`): 55+ ECO opening signatures
-  automatically identify the opening played during any live or archived game.
-
-4.7 Reworked Match Analysis & "Retry vs Stockfish" (`MatchAnalysisPanel.tsx`, `chessMoveExplainer.ts`)
-- Completely rebuilt post-game review engine (`stockfishService.analyzeMatch`):
-  * Evaluates every ply (`totalPositions = moves.length + 1`) at MultiPV=2 (115ms/pos)
-    to capture both top engine choice and 2nd-best move gap.
-  * `classifyMove()` categorizes every move into 9 classes with custom Lucide icons
-    and color badges (`CLASSIFICATION_META`):
-      - Brilliant (`!!`, Sparkles) — Verified via `isTacticalSacrifice()` (checks net
-        material sacrifice on destination or newly hung >=3pc pieces) in non-trivial lines.
-      - Great (`!`, Zap) — Critical only-move where `secondBestGap >= 115cp`.
-      - Best (`★`, Crown), Excellent (`✓`, CheckCheck), Good (`✓`, Check),
-        Book (`B`, BookOpen), Inaccuracy (`?!`, HelpCircle), Mistake (`?`, AlertTriangle),
-        Blunder (`??`, AlertOctagon).
-  * `explainMove()` (`chessMoveExplainer.ts`) generates plain-English tactical and
-    positional breakdowns for every move:
-      - `tacticalTheme` (e.g., Checkmate Delivered, Missed Forced Mate, Hung Piece,
-        Pin/Fork/Center Control, Castling King Safety, Material Capture)
-      - `whatWentWrong` (why the played move lost centipawns or missed a tactic)
-      - `whatWasBetter` (the engine's best SAN move)
-      - `whyBetter` (concrete reason why the engine move improves the position)
-  * `calculateEstimatedElo()` computes a calibrated per-side Performance Elo
-    (300–2850 range) from Accuracy %, ACPL, blunder rate, mistake rate, and
-    brilliants, awarding a performance title (e.g. Strong Club, Expert, Master, GM).
-  * Includes move-classification filters, eval graph/win-rate bar, board best-move
-    arrows, and a **"Retry Move vs Stockfish"** button (`onRetryFromPly`) that
-    forks the game right before any mistake/blunder so the user can replay against
-    Stockfish from that exact position.
-
-4.8 Puzzles, Puzzle Rush, Endgames & Archive
-- **Puzzles (`PuzzlesWorkspace.tsx`, `src/data/puzzles.ts`)**:
-  * 26 curated puzzles across 5 themes (`Mate in 1`, `Mate in 2`, `Fork & Tactics`,
-    `Pin & Skewer`, `Sacrifice`) with difficulty filters, hints, streak tracking,
-    and daily XP integration.
-  * **3-Minute Puzzle Rush**: 180-second countdown, 3 strikes (`RUSH_MAX_LIVES`),
-    escalating difficulty deck (`rating <= 1050` -> `1051..1350` -> `> 1350`), and
-    persistent best score/streak tracking.
-- **Endgames (`EndgamesWorkspace.tsx`, `src/data/endgames.ts`)**:
-  * 6 interactive endgame drills (KQ vs K, KR vs K, KP Opposition, Lucena Bridge,
-    Philidor Rook Defense, Two Bishops Checkmate) played live against Stockfish.
-- **Archive (`ArchiveWorkspace.tsx`)**:
-  * Stores up to 50 recent games (`squareeight_matches_v1`) with accuracy/brilliant/
-    Elo badges, full PGN copy/export, FEN/PGN import/replay, and delete/clear controls.
-
-4.9 Online Multiplayer Chess (`OnlineChessPanel.tsx`, `onlineChessService.ts`)
-- Supports both Public Lobby matchmaking (`visibility: 'public'`) and Private
-  6-character Room Code / URL Invite (`?room=CODE`).
-- Encodes `MoveRecord` objects into compact pipe-delimited tokens (`ply|san|lan|
-  from|to|fen|color|flags`) stored in Firestore `moves[]` to satisfy strict list-size
-  and string-element validation in `firestore.rules`.
-- Real-time `onSnapshot` sync for moves, clocks, draw offers (`drawOfferBy`),
-  resignations, timeouts, and deterministic rematch rooms (`getDeterministicRematchId`).
+4.6 Online Multiplayer Chess (`OnlineChessPanel.tsx`, `OnlineChessChatPanel.tsx`, `onlineChessService.ts`)
+- Public Lobby matchmaking and 6-char private room codes / invite links.
+- Real-time move tokens, clocks, draw offers, resignations, timeouts, deterministic
+  rematches, in-game chat (`/chessGames/{gameId}/messages`), and live spectator sync
+  for singleplayer matches (`/singleplayerChessGames/{matchId}`).
 
 
 ================================================================================
 5. GAME 2: CORK7 ALPINE SKI
 ================================================================================
-Implementation: `src/components/SkiGameWorkspace.tsx`, `src/ski/SkiViewport.tsx`,
+Files: `src/components/SkiGameWorkspace.tsx`, `src/ski/SkiViewport.tsx`,
 `src/ski/skierModel.ts`, `src/data/skiMaps.ts`, `src/types/ski.ts`, `src/utils/skiAudio.ts`.
 
-5.1 Slopes & Procedural Endless Mode (`skiMaps.ts`)
-- 5 distinct slopes (`SKI_MAPS`):
-  1. `the-yard`     — Park (1,100m, smooth kickers & beginner rails)
-  2. `forest-line`  — Freeride (1,300m, gladed pines, boulders, stepped rails)
-  3. `aspen-pipe`   — Halfpipe (1,350m, sculpted U-pipe canyon walls, coping rails)
-  4. `apex-night`   — Pro Night (1,500m, steep floodlit night chute, kinked rails)
-  5. `endless`      — Endless Backcountry (infinite streaming chunks of 450m via
-                      `generateEndlessChunk()`, ensuring/disposing Three.js chunk
-                      scenes dynamically around the skier's Z position, plus optional
-                      Immortal / No-Wipeout cruise mode).
-- Terrain math (`getBaseTerrainHeight`, `getTerrainAndRampHeight`, `getTerrainSlopeNormal`):
-  analytic cosine/sine rolling moguls, halfpipe U-wall parabola, and smooth kicker
-  takeoff ramps.
-
-5.2 Trick, Grab & Rail Physics (`SkiViewport.tsx`, `skierModel.ts`)
-- Combines horizontal carve/spin (`A/D` or analog stick), pitch flips (`W/S`),
-  ollie jump (`Space`), tuck/nitro boost (`Shift`), and 4 mid-air grabs (`mute`,
-  `safety`, `tail`, `japan`).
-- Automatically identifies complex freestyle combinations via `formatLiveTrick()`:
-  180/360/540/720+ spins, Backflips/Frontflips, Cork / Double Cork / Rodeo / Misty
-  off-axis spins, switch landings, and rail slides (`Rainbow Box Slide`, `Kink Rail
-  50-50`, `Steel Lipslide`).
-- Includes Pro Alpine vs Legacy Physics toggle (`legacyPhysics`), selectable
-  Max Altitude Limits (`20m`, `35m`, `65m`, `150m`, `500m`), Bronze/Silver/Gold
-  medals, Slalom Gates, collectible Air/Slalom Rings, and Park Objectives.
-- Features **Personal Best Ghost Skier** (`SkiGhostSample` tuples `[t, x, y, yaw]`),
-  4 camera modes (`chase`, `low`, `wide`, `fpv`), 3 graphics quality presets (`low`,
-  `medium`, `high`), animated articulated 3D skier rig (`updateSkierPose`), and
-  XP-unlockable ski gear suits (`SKI_GEAR_STYLES`).
+- 5 slopes (`the-yard` Park, `forest-line` Freeride, `aspen-pipe` Halfpipe,
+  `apex-night` Pro Night, `endless` streaming 450m chunks + optional Immortal mode).
+- Analytic rolling mogul / U-pipe / kicker terrain math (`getBaseTerrainHeight`,
+  `getTerrainAndRampHeight`, `getTerrainSlopeNormal`).
+- Freestyle trick system: spins (180–720+), back/front flips, cork/double-cork/
+  rodeo/misty, switch landings, rail slides, 4 grabs (`mute`, `safety`, `tail`, `japan`).
+- Pro Alpine vs Legacy physics toggle, selectable altitude caps (20m–500m),
+  Bronze/Silver/Gold medals, Slalom Gates, Air Rings, Park Objectives.
+- Personal-Best Ghost Skier (`[t, x, y, yaw]` tuples), 4 cameras (`chase`, `low`,
+  `wide`, `fpv`), 3 quality tiers, XP-unlockable ski gear suits.
 
 
 ================================================================================
 6. GAME 3: POOL 2.0 BILLIARDS
 ================================================================================
-Implementation: `src/components/PoolGameWorkspace.tsx`, `src/data/poolTrickShots.ts`,
+Files: `src/components/PoolGameWorkspace.tsx`, `src/data/poolTrickShots.ts`,
 `src/engine/onlinePoolService.ts`, `src/utils/poolAudio.ts`.
 
-6.1 Game Modes & Table Physics
-- 880x440 high-DPI HTML5 2D Canvas table (`RAIL_PAD = 42`, `BALL_R = 12.2`, 6 pockets
-  with jaw cushions and wooden/brass rail trim).
-- 3 Rules Variants:
-  * **8-Ball**: Standard 15-ball rack, open table until first legal solid/stripe pot,
-    call/pocket 8-ball finale, foul -> Ball-in-Hand.
-  * **9-Ball**: Diamond rack of balls 1–9; must strike the lowest-numbered ball on
-    table first; potting the 9-ball legally wins immediately.
-  * **5 Trick Shot Presets (`POOL_TRICK_SHOTS`)**:
-      1. Rail Bank Corner (rectangular blocker)
-      2. Split The Twins (double-kiss carom)
-      3. Canyon Carom (twin circular steel bumpers)
-      4. Masse Swirl Cut (guard wall requiring cue English)
-      5. Three-Ball Gauntlet (three staggered diamond bumpers)
-    Supports both rectangular and circular steel/brass obstacle bumpers (`TrickObstacle`)
-    with elastic collision response.
-- **Cue Spin (English) Control Pad**:
-  * Interactive 2D cue-ball contact pad letting players dial Topspin (follow),
-    Backspin (draw), and Left/Right Side English, affecting post-impact cue-ball
-    follow/draw acceleration, curve/swerve, and rail rebound deflection angles.
-- Opponents: Local AI Bot (`vs-ai`, computes ghost-ball cut angles + obstacle avoidance),
-  Local 2-Player Pass-and-Play (`two-player`), and Online Multiplayer (`online`).
-- Integrated XP Cue Locker (`POOL_CUE_STYLES`: Classic Maple, Walnut & Brass,
-  Emerald Carbon, Crimson Ivory, Championship Gold) rendered directly on the aiming cue.
-
-6.2 Online Pool 2.0 (`onlinePoolService.ts`)
-- Synced via Firestore `/poolGames/{gameId}` supporting 8-Ball and 9-Ball in Public
-  Lobby or `?poolRoom=CODE` invite links.
-- Compact ball state encoding: each ball is serialized as `"id:x:y:potted"`
-  (e.g. `"0:228.0:220.0:0"`) in a max-16-element string array (`balls[]`), allowing
-  atomic turn + ball-position + group + ball-in-hand updates after every shot resolves.
+- 880x440 high-DPI HTML5 2D canvas table (`RAIL_PAD = 42`, `BALL_R = 12.2`, 6 pockets).
+- 3 rules variants: **8-Ball**, **9-Ball**, and **5 Trick Shots** (`POOL_TRICK_SHOTS`
+  with rectangular/circular steel/brass obstacle bumpers).
+- Interactive 2D Cue Spin (English) pad: topspin (follow), backspin (draw), left/right
+  side English with curve/swerve & cushion deflection physics.
+- Local AI Bot (`vs-ai`), Pass-and-Play (`two-player`), and Online Multiplayer
+  (`online` via `/poolGames/{gameId}`, compact `"id:x:y:potted"` state tokens).
+- XP-unlockable Cue Styles and Felt Themes (`pool-cue`, `pool-felt`).
 
 
 ================================================================================
-7. GAME 4: METRO HEIST 2.0
+7. GAME 4: METRO HEIST 3D
 ================================================================================
-Implementation: `src/components/HeistGameWorkspace.tsx`, `src/heist/HeistViewport.tsx`,
+Files: `src/components/HeistGameWorkspace.tsx`, `src/heist/HeistViewport.tsx`,
 `src/heist/cityLayout.ts`, `src/heist/heistModels.ts`, `src/types/heist.ts`,
 `src/utils/heistAudio.ts`.
 
-7.1 Procedural Open City (`cityLayout.ts`, `heistModels.ts`)
-- 228m x 228m urban grid (`CITY_HALF_BOUND = 114`) with 5 avenues (`[-96, -48, 0,
-  48, 96]`), 16 raised sidewalk city blocks, procedural night-lit skyscraper geometry
-  with emissive window facade textures, wet-asphalt roughness maps, streetlamps,
-  traffic signals, falling rain particles, and circle-vs-AABB building collision +
-  bullet raycast occlusion (`segmentIntersectsAabb`).
-- 8 named heist sites (Apex State Bank, Sterling Diamond Vault, 24/7 Neon Mart,
-  Harbor Cash Depot, Metro Pawn & Gold, Eclipse Casino Cage, Cipher Tech Exchange,
-  Reserve Armored Van).
-
-7.2 Weapons, Vehicles, PIT Maneuvers & Police Escalation
-- **4 Weapons (`HEIST_WEAPONS`)**:
-  1. `9mm Pistol` (unlimited reserve, fast reload)
-  2. `Street SMG` (high fire rate, 32-rd mag, unlocked at Heist #1 or crate)
-  3. `Pump Shotgun` (6 pellets, wide spread, unlocked at Heist #2 or crate)
-  4. `Carbine Rifle` (high damage/range, unlocked at Heist #3 or SWAT drop)
-- **3 Driveable Vehicle Classes (`HEIST_VEHICLE_SPECS`)**:
-  * `Street Coupe` (balanced drift & agility)
-  * `Crimson Muscle` (highest top speed `33` & acceleration `38`)
-  * `Armored SUV` (high HP `380` & heavy ram damage `135`)
-  * Features lateral slip/drift physics, nitro boost (`Shift`), handbrake (`Space`),
-    suspension pitch/roll, steering front wheels, and **PIT Maneuver detection**:
-    side-swiping police cruisers spins them out (`spinOutTimer`, angular impulse),
-    awards bonus cash/score, and increments `pitCount`.
-- **1★ to 5★ Police Escalation**:
-  * Escalates from foot officers and Patrol Cruisers up to Interceptors, SWAT APCs
-    & SWAT troopers, and an overhead Police Chopper spotlight.
-  * **3★+ Police Roadblocks & Spike Strips (`SimRoadblock`)**: Spawn across main
-    avenues ahead of the player; driving over spike strips inflicts tire blowout
-    damage (`tireDamageSec`), wobbling handling and top-speed penalty until repaired/
-    expired, while heavy armored rams can smash through barricades.
-- **3 Rotating Contract Types (`HeistContractKind`)**:
-  * `vault-drill`     — Hold ground inside bank/vault zones while drilling completes.
-  * `armored-convoy`  — Intercept and rob a moving Armored Convoy (`SimConvoy`)
-                        patrolling the city grid.
-  * `rooftop-drop`    — High-value street/plaza extraction drops.
-- **Crew Garage & Persistent Economy**:
-  * Earned run cash is banked into persistent `walletCash` (`squareeight_heist_progress_v1`).
-  * Spend cash in the Garage modal between runs to upgrade **Engine** (speed/accel),
-    **Armor** (car HP, max player HP/armor, starting armor), and **Handling** (turn
-    rate & nitro regen) up to Level 4 each, or unlock/equip **Crimson Muscle** ($2,400)
-    and **Armored SUV** ($4,800) as your starter getaway ride.
-- **Cameras & Mobile Support**:
-  * 3 camera modes: `chase`, `first-person` (with FPS weapon rig & car cockpit
-    steering wheel/dashboard rig), and `tactical` overhead view.
-  * Built-in mobile touch mode with virtual left movement/steering joystick and
-    right aim/fire/enter-car/nitro buttons.
+- 228m x 228m procedural open urban grid (5 avenues, 16 raised blocks, wet asphalt,
+  skyscrapers, emissive windows, rain particles, AABB building/bullet collisions).
+- 8 heist sites, 3 rotating contract types (`vault-drill`, `armored-convoy`,
+  `rooftop-drop`).
+- 4 Weapons (`9mm Pistol`, `Street SMG`, `Pump Shotgun`, `Carbine Rifle`).
+- 3 Driveable Vehicles (`Street Coupe`, `Crimson Muscle`, `Armored SUV`) with drift
+  physics, nitro, handbrake, and **PIT Maneuver** cruiser spinouts.
+- 1★–5★ Police Escalation: officers, cruisers, interceptors, SWAT APCs, chopper
+  spotlight, and 3★+ roadblocks with spike strips (`tireDamageSec`).
+- Persistent Crew Garage (`walletCash`, Engine/Armor/Handling upgrades up to Lv.4,
+  purchasable starter rides), 3 cameras (`chase`, `first-person`, `tactical`),
+  and mobile touch joystick/buttons.
 
 
 ================================================================================
-8. GAME 5: APEX DRIFT 3D
+8. GAME 5: APEX GT RACING 3D / DRIFT
 ================================================================================
-Implementation: `src/components/DriftGameWorkspace.tsx`, `src/drift/DriftViewport.tsx`,
-`src/data/driftTracks.ts`, `src/types/drift.ts`, `src/utils/driftAudio.ts`.
+Files: `src/components/DriftGameWorkspace.tsx`, `src/drift/DriftViewport.tsx`,
+`src/drift/driftModels.ts`, `src/data/driftTracks.ts`,
+`src/engine/onlineDriftService.ts`, `src/types/drift.ts`, `src/utils/driftAudio.ts`.
 
-8.1 Closed-Loop Spline Circuits (`driftTracks.ts`)
-- 3 tracks generated from closed `THREE.CatmullRomCurve3` splines (`sampleClosedTrackSpline`,
-  280 track samples, 3 laps per race):
-  1. `coastal-twilight`   (Flow, roadHalfWidth 11.5, sunset sweepers)
-  2. `neon-canyon`        (Technical, roadHalfWidth 10.5, midnight canyon hairpins)
-  3. `alpine-switchbacks` (Pro, roadHalfWidth 9.8, tight high-altitude S-curves)
-- Procedural track ribbon + red/white rumble curbs + checkered start/finish gantry
-  + glowing cyan/emerald track boost pads + off-track gravel slowdown detection.
-
-8.2 Slip-Angle Drift Physics, Nitro & Ghost Replay (`DriftViewport.tsx`)
-- Car physics compute forward velocity vs heading (`slipAngle`), dynamic rear-traction
-  loss when holding Handbrake (`Space`) or turning hard at speed, counter-steer snap,
-  6-speed simulated RPM & gear readout, and dual exhaust nitro flames + tire smoke
-  particles (`InstancedMesh`).
-- **Drift Scoring & Combos**: Sustained slip angles accumulate live `activeDriftPts`
-  with rising combo multiplier (`1x` up to `5x`), banking into `bankedDriftScore`
-  on clean recovery (or losing active combo on heavy barrier impacts).
-- **4 Coupe Liveries (`DRIFT_LIVERIES`)**: Emerald GT, Solar Flare, Cobalt Spec,
-  Crimson RS.
-- **Personal Best Ghost Car**: Records `[timeMs, x, z, yaw]` samples up to 600 points
-  when setting a new best 3-lap race time and renders a translucent cyan ghost car on
-  subsequent runs + live ghost dot on the SVG minimap (`DriftGameWorkspace.tsx`).
-- 3 camera modes (`chase`, `drift`, `hood`), 3-second race start countdown, keyboard
-  + mobile touch pedal/steer/handbrake/nitro controls.
+- 3 closed-loop `CatmullRomCurve3` spline circuits (`coastal-twilight`,
+  `neon-canyon`, `alpine-switchbacks`) with rumble curbs, start/finish gantry,
+  boost pads, and off-track gravel slowdown.
+- Slip-angle rear traction physics, handbrake (`Space`), nitro exhaust flames,
+  instanced tire smoke, 6-speed RPM readout, live `1x–5x` drift combo multiplier.
+- Personal-best ghost car replay + SVG minimap dot, 3 cameras (`chase`, `drift`, `hood`).
+- **Online Multiplayer Drift** (`onlineDriftService.ts` + `/driftRooms/{roomId}`):
+  6-char room codes, invite URLs, compact peer state packet encoding
+  (`encodeDriftPeerPacket`), and live admin room monitoring.
+- XP-unlockable coupe liveries (`drift-livery`).
 
 
 ================================================================================
-9. 3D RENDERING, WEBGL PERFORMANCE & SOFTWARE-GL FALLBACK ARCHITECTURE
+9. GAME 6: SKYBOUND BRAWL
 ================================================================================
-Applied consistently across `SkiViewport.tsx`, `HeistViewport.tsx`, and
-`DriftViewport.tsx`:
+Files: `src/components/BrawlGameWorkspace.tsx`, `src/components/BrawlCanvasArena.tsx`,
+`src/components/BrawlFighterSpriteBadge.tsx`, `src/data/brawlData.ts`,
+`src/types/brawl.ts`, `src/utils/brawlAudio.ts`.
 
-1. Software WebGL Detection (`isSoftwareGl`):
-   Probes `WEBGL_debug_renderer_info` on a temporary WebGL2 context for
-   `/SwiftShader|llvmpipe|softpipe|Software|Basic Render/i`.
-   When software rendering is detected (or on lower quality presets):
-   - Disables `antialias` and `shadowMap`
-   - Caps `pixelRatio` to `1` (otherwise `Math.min(devicePixelRatio, 1.75 or 2)`)
-   - Skips `EffectComposer` + `UnrealBloomPass` post-processing to prevent CPU stalls
-2. HDR Image-Based Lighting (IBL) & Tone Mapping:
-   Uses `THREE.ACESFilmicToneMapping`, `THREE.SRGBColorSpace`, and `PMREMGenerator`
-   baked from `THREE.RoomEnvironment` for crisp metallic/clearcoat reflections on
-   cars, ski helmets, railings, and wet asphalt.
-3. Zero-GC Animation Loops:
-   Pre-allocated module-level `THREE.Vector3`, `THREE.Quaternion`, and
-   `THREE.Object3D` scratch helpers (`_vecA`, `_camTarget`, `_dummy`, etc.) plus
-   `InstancedMesh` pools for snow/smoke/rain/skid particles eliminate per-frame
-   garbage collection spikes.
-4. Full Resource Cleanup:
-   `useEffect` teardown explicitly cancels `requestAnimationFrame`, removes event
-   listeners, clears `PMREM` env textures, disposes composer passes, and calls
-   `renderer.dispose()`.
+- Fast 2D canvas platform fighter featuring **8 unique fighters**, each with **3
+  palettes (24 total palettes)**:
+  1. `vanguard` — Vanguard (Skyblade Knight)
+  2. `volt`     — Volt (Storm Striker)
+  3. `kaze`     — Kaze (Shadow Ronin)
+  4. `titan`    — Titan (Iron Colossus)
+  5. `pyra`     — Pyra (Solar Ember)
+  6. `cryo`     — Cryo (Frost Weaver)
+  7. `bramble`  — Bramble (Thorn Warden)
+  8. `echo`     — Echo (Cyber Archer)
+- **7 dynamic stages**: `sanctum` (Emerald Sanctum), `colosseum` (Skyline
+  Colosseum), `skyship` (Alpine Skyship with moving platforms), `foundry` (Foundry
+  Spire), `volcano` (Volcanic Forge), `dojo` (Rooftop Dojo), `glacier` (Frost Cavern).
+- Custom difficulty tiers (`BRAWL_DIFFICULTY_LABELS`), knockback/KO tracking,
+  daily XP integration (`brawlWins`, `brawlKos`), and XP-unlockable palettes.
 
 
 ================================================================================
-10. PROCEDURAL WEB AUDIO ENGINE (ZERO EXTERNAL AUDIO FILES)
+10. GAME 7: STRIKER SHOOTOUT 3D
 ================================================================================
-All 5 games synthesize real-time sound effects entirely via Web Audio API
-oscillators, filtered white-noise buffers, and gain envelopes (zero MP3/WAV
-network fetches, 100% offline compatible):
+Files: `src/components/StrikerGameWorkspace.tsx`, `src/striker/StrikerViewport.tsx`,
+`src/striker/strikerModels.ts`, `src/types/striker.ts`, `src/utils/strikerAudio.ts`.
 
-- `src/utils/sound.ts`       -> Wooden acoustic chess piece impacts (move, capture,
-                                castle, check, promote, illegal, gameover, draw).
-- `src/utils/skiAudio.ts`    -> Snow carving hiss, rail metallic grind scrape, wind
-                                rush, landing thud, bail crunch, ring chime.
-- `src/utils/poolAudio.ts`   -> Chalked cue strike, crisp phenolic ball-ball clack,
-                                cushion thump, pocket drop rattle.
-- `src/utils/heistAudio.ts`  -> Weapon-specific gunshots (`pistol`, `smg`, `shotgun`,
-                                `rifle`), sirens, tire screech, PIT crunch, cash pickup.
-- `src/utils/driftAudio.ts`  -> Continuous speed/RPM-modulated engine synth, tire
-                                squeal bandpass noise during slip angles, nitro whoosh,
-                                countdown beeps, lap chime.
+- 3D Three.js football/soccer shootout & goalkeeper duel.
+- **9 Match Balls (`STRIKER_BALLS`)**: `classic-telstar`, `hyper-emerald`,
+  `solar-pro`, `obsidian-gold`, `imperial-ruby`, `arctic-glacier`, `neon-prism`,
+  `gold-trophy`, `emerald-viper`.
+- **6 Stadium Lighting Themes (`STRIKER_STADIUM_THEMES`)**: `night-floodlights`,
+  `golden-hour`, `daylight-cup`, `aurora-night`, `midnight-violet`, `winter-frost`.
+- **4 Difficulties (`STRIKER_DIFFICULTIES`)**: `amateur`, `club`, `pro`, `world-class`.
+- XP-unlockable balls & stadiums, daily metrics (`strikerGoals`, `strikerWins`).
 
 
 ================================================================================
-11. FIREBASE AUTHENTICATION, FIRESTORE SCHEMAS & SECURITY RULES
+11. GAME 8: PITCH OFFICIAL: REFEREE SIM 3D
 ================================================================================
-Defined in `src/firebase.ts`, `firebase-applet-config.json`,
-`firebase-blueprint.json`, `firestore.rules`, and `firestore.rules.test.ts`.
+Files: `src/components/RefereeGameWorkspace.tsx`, `src/referee/RefereePitchCanvas.tsx`,
+`src/referee/refereeModels.ts`, `src/referee/refereePoses.ts`,
+`src/referee/refereeSimulation.ts`, `src/referee/VarReplayModal.tsx`,
+`src/types/referee.ts`, `src/utils/refereeAudio.ts`.
 
-11.1 Authentication & Firestore Setup (`src/firebase.ts`)
-- Supports Anonymous Guest Sign-In (`signInGuestAnonymously`) and Google Popup OAuth
-  (`signInWithGoogle`).
-- Uses `initializeFirestore(app, { experimentalForceLongPolling: true }, databaseId)`
-  for reliable connectivity inside restricted preview iframes.
-
-11.2 Collections (`firebase-blueprint.json` & `firestore.rules`)
-- Default-deny root rule (`allow read, write: if false;`), requiring authenticated
-  players (`anonymous` or `email_verified == true`) everywhere else.
-- `/users/{userId}` (`UserProfile`):
-  * Owner-only `get`, `create`, `update` (`nickname`, `updatedAt == request.time`).
-- `/chessGames/{gameId}` (`ChessGame`):
-  * Strict field allowlist (`hasAll`/`hasOnly`, 40 fields), immutable setup fields
-    (`hostUid`, `variant`, `timeControlId`, `startFen`, `createdAt`, etc.).
-  * Turn-enforced `isMoveAction()`: only the active player's UID (`whiteUid`/`blackUid`)
-    may advance `ply` by exactly `+1` and `moves.size()` by `+1`.
-  * Explicit state transitions for `isJoinAction()`, `isDrawOfferAction()`, and
-    `isFinishAction()`.
-- `/poolGames/{gameId}` (`PoolGame`):
-  * Strict 22-field schema for `8-ball` and `9-ball` matches.
-  * Turn-enforced `isPoolShotAction()`: only the active shooter's UID (`p1Uid`/`p2Uid`)
-    may advance `shotCount` by `+1` and update `balls` (max 16 string tokens),
-    `turn`, `p1Group`, `p2Group`, and `ballInHand`.
-  * Enforces immutable room metadata (`id`, `hostUid`, `mode`, `visibility`, `createdAt`).
+- Football match officiating simulation with articulated referee poses, whistle,
+  yellow/red card calls, fouls/offsides/penalties, and interactive **VAR Replay
+  Modal** (`VarReplayModal.tsx`).
+- **7 Referee Kits (`REFEREE_KITS`)**: `fifa-yellow`, `obsidian-pro`,
+  `sky-official`, `crimson-elite`, `emerald-gold`, `violet-var`, `frost-silver`.
+- **4 Modes (`REFEREE_MODE_SPECS`)**: `standard`, `derby`, `cup-final`, `var-gauntlet`.
+- **4 Difficulties (`REFEREE_DIFFICULTIES`)**: `rookie` (Academy), `league`
+  (League Official), `champions` (Continental), `world-final` (FIFA Final).
+- XP-unlockable kits, daily metrics (`refereeMatches`, `refereeAccurateCalls`).
 
 
 ================================================================================
-12. LOCALSTORAGE PERSISTENCE & FULLSCREEN SYSTEM
+12. GAME 9: SKETCHRUSH ONLINE
 ================================================================================
-12.1 LocalStorage Keys (`src/utils/storage.ts` & `src/utils/arcadeProgress.ts`)
-- `squareeight_arcade_v1`        -> Global XP, daily challenge date/counters/claims,
-                                    unlocked locker IDs, Puzzle Rush PB, Pool stats & cue.
-- `squareeight_matches_v1`       -> Up to 50 saved Chess games (`SavedMatch[]`).
-- `squareeight_chess_elo_v1`     -> Chess Elo rating, peak, W/D/L, last 30 rated games.
-- `squareeight_defeated_bots_v1` -> Array of defeated `BotId`s.
-- `squareeight_defeated_sf_v1`   -> Array of defeated Stockfish level numbers (1–10).
-- `squareeight_puzzles_v1`       -> Solved puzzle IDs, current streak, best streak.
-- `squareeight_endgames_v1`      -> Completed endgame drill IDs.
-- `squareeight_prefs_v1`         -> `darkMode`, `soundEnabled`, `boardTheme`, `pieceSet`,
-                                    `skiLegacyPhysics`.
-- `squareeight_ski_progress_v1`  -> Selected slope/gear, ghost/immortal toggles, altitude
-                                    limit, per-map best scores/medals/objectives/ghosts.
-- `squareeight_heist_progress_v1`-> Best haul/score/survival, runs played, persistent
-                                    `walletCash`, `unlockedStarterCars`, garage upgrades.
-- `squareeight_drift_v1`         -> Selected track & livery, per-track best race/lap
-                                    times, best drift scores, and PB Ghost samples.
+Files: `src/components/SketchGameWorkspace.tsx`, `src/components/SketchCanvasBoard.tsx`,
+`src/data/sketchWords.ts`, `src/engine/onlineSketchService.ts`,
+`src/types/sketch.ts`, `src/utils/sketchAudio.ts`.
 
-12.2 Fullscreen System (`src/hooks/useFullscreen.ts`)
-- Integrated across Chess, Cork7 Ski, Pool 2.0, Metro Heist 2.0, and Apex Drift 3D.
-- Calls native `Element.requestFullscreen()` when supported, and automatically
-  activates a CSS fixed-viewport fallback (`fallbackFullscreen` with `Escape` key
-  exit and `body.style.overflow = 'hidden'`) when native Fullscreen API is blocked
-  by iOS Safari or sandboxed iframes.
+- Real-time multiplayer draw-and-guess party game backed by Firestore subcollections:
+  * `/sketchRooms/{roomId}` (room state, round, timer, mode)
+  * `/sketchRooms/{roomId}/players/{playerId}` (scores, roles, presence)
+  * `/sketchRooms/{roomId}/strokes/{strokeId}` (live synced drawing strokes)
+  * `/sketchRooms/{roomId}/messages/{messageId}` (guesses & chat)
+  * `/sketchRooms/{roomId}/drawerSecret/{secretId}` (restricted secret word doc
+    so only the active drawer can read the word before guesses resolve!)
+- **5 Word Packs + Mixed (`SKETCH_PACK_LABELS`)**: `mixed` (All Packs),
+  `classic`, `animals`, `food`, `sports`, `objects`.
+- XP-unlockable brush palettes (`sketch-palette`), daily metrics (`sketchGuesses`, `sketchWins`).
 
 
 ================================================================================
-13. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
+13. GAME 10: HOOKSHOT COURIER
 ================================================================================
-Root Configuration & Security:
-- `.env.example`                 — Environment variable template
-- `package.json`                 — Dependencies & npm scripts
-- `tsconfig.json`                — TypeScript compiler configuration
-- `vite.config.ts`               — Vite + Tailwind + Workbox PWA + asset copy setup
-- `eslint.config.mjs`            — ESLint configuration (including Firebase rules plugin)
-- `index.html`                   — Entry HTML, fonts, PWA/OG metadata
-- `metadata.json`                — Applet name/description/capabilities metadata
-- `firebase-applet-config.json`  — Firebase project & Firestore database config
-- `firebase-blueprint.json`      — Declarative schema blueprint for Firestore collections
-- `firestore.rules`              — Production Firestore security & schema validation rules
-- `firestore.rules.test.ts`      — Security rules verification tests
-- `security_spec.md`             — Security specification notes
-- `public/`                      — PWA icons, favicons, `stockfish/stockfish-19-lite-single.*`
-- `docs/`                        — Static GitHub Pages build mirror (with `.nojekyll`)
+Files: `src/components/HookshotGameWorkspace.tsx`, `src/engine/hookshotEngine.ts`,
+`src/engine/hookshotAudio.ts`, `src/data/hookshotLevels.ts`, `src/types/hookshot.ts`.
 
-Application Entry & Hooks:
-- `src/main.tsx`                 — React root mount wrapped in ErrorBoundary
-- `src/App.tsx`                  — Main router/shell + complete Chess workspace & state
-- `src/firebase.ts`              — Firebase Auth + Firestore initialization & helpers
-- `src/index.css`                — Global Tailwind CSS (`@import "tailwindcss";`)
-- `src/hooks/useFullscreen.ts`   — Native + fallback fullscreen hook
+- 2D momentum grappling-hook courier platformer with pendulum swing physics,
+  parcel pickups, best-time medals, and **Ghost Replay recording** (up to 900
+  samples per level saved in `squareeight_hookshot_v1`).
+- **6 Hand-Crafted Levels (`HOOKSHOT_LEVELS`)**:
+  1. `dawn-terraces` (Dawn Terraces)
+  2. `market-awnings` (Market Awnings)
+  3. `harbor-cranes` (Harbor Cranes)
+  4. `belfry-gorges` (Belfry Gorges)
+  5. `lantern-viaduct` (Lantern Viaduct)
+  6. `cloudbreak-spire` (Cloudbreak Spire)
+- **5 Unlockable Courier Outfits (`HOOKSHOT_OUTFITS`)**: `emerald-courier`,
+  `amber-express`, `harbor-cobalt`, `crimson-airmail`, `twilight-gold`.
+- Daily metrics: `hookshotDeliveries`, `hookshotMedals`.
 
-Components (`src/components/`):
-- `GamesHub.tsx`                 — Arcade home screen, Daily Challenges, XP Unlock Locker
-- `ChessBoard.tsx`               — Interactive board, drag/click, arrows, premoves, fog, drops
-- `ChessPieceSvg.tsx`            — Vector chess piece renderer (`classic`, `neo`, `pixel`)
-- `PlayerBar.tsx`                — Player/opponent clock, captures, score & badge bar
-- `EvalBar.tsx`                  — Vertical Stockfish centipawn / mate evaluation bar
-- `MoveHistoryPanel.tsx`         — Navigable two-column move list + classification dots
-- `CrazyhousePocketBar.tsx`      — Interactive reserve drop piece tray
-- `OpeningCoachPanel.tsx`        — 14-line Opening Explorer & interactive coach UI
-- `MatchAnalysisPanel.tsx`       — Rebuilt post-game review, icons, explanations, Elo, retry
-- `OnlineChessPanel.tsx`         — Chess lobby, private room codes, invite links, rematches
-- `PuzzlesWorkspace.tsx`         — Classic theme puzzles + 3-minute Puzzle Rush mode
-- `EndgamesWorkspace.tsx`        — Interactive Stockfish endgame drill workspace
-- `ArchiveWorkspace.tsx`         — Match history, PGN/FEN import/export & replay
-- `SkiGameWorkspace.tsx`         — Cork7 Alpine Ski HUD, controls, trick book, settings
-- `PoolGameWorkspace.tsx`        — Pool 2.0 table canvas, physics, bot AI, online & cue shop
-- `HeistGameWorkspace.tsx`       — Metro Heist HUD, minimap, touch controls & Crew Garage
-- `DriftGameWorkspace.tsx`       — Apex Drift HUD, SVG minimap, livery/track select, summary
-- `OfflineIndicator.tsx`         — Online/offline status indicator
-- `PWAInstallButton.tsx`         — PWA install banner/button
-- `ErrorBoundary.tsx`            — React top-level error boundary fallback
 
-3D Game Viewports & Models:
-- `src/ski/SkiViewport.tsx`      — Cork7 Three.js terrain, physics, tricks, ghost, chunks
-- `src/ski/skierModel.ts`        — Articulated 3D skier, ghost rig, sky dome, park props
-- `src/heist/HeistViewport.tsx`  — Metro Heist Three.js loop, cops, PIT, roadblocks, convoy
-- `src/heist/cityLayout.ts`      — Procedural 228m urban grid, buildings, heist sites, nav
-- `src/heist/heistModels.ts`     — Cars, police cruisers, chopper, FPS cockpit/weapons, textures
-- `src/drift/DriftViewport.tsx`  — Apex Drift Three.js spline track, slip physics, ghost, smoke
+================================================================================
+14. GAME 11: AUTOBAHN SIM (3D GERMAN HIGHWAY & POLIZEI SIM)
+================================================================================
+Files: `src/components/AutobahnGameWorkspace.tsx`, `src/engine/autobahnEngine.ts`,
+`src/engine/autobahnWorld.ts`, `src/engine/autobahnModels.ts`,
+`src/engine/autobahnAudio.ts`, `src/types/autobahn.ts`.
 
-Data Catalogs (`src/data/`):
-- `openings.ts`                  — 55+ ECO opening recognition signatures
-- `openingCoach.ts`              — 14 interactive White & Black opening coach lines
-- `puzzles.ts`                   — 26 tactical puzzles across 5 motifs
-- `endgames.ts`                  — 6 endgame drill positions
-- `skiMaps.ts`                   — 5 ski slopes, gear styles, objectives, trick guide, terrain math
-- `poolTrickShots.ts`            — 5 trick-shot setups with steel/brass bumpers
-- `driftTracks.ts`               — 3 closed-loop spline race tracks & track projection math
+14.1 Design & Performance Architecture
+- **First-person cockpit view ONLY** (`cockpit.group` mounted to `camera`).
+- **Zero extra `THREE.PointLight`s** for sirens, hazards, or traffic (additive
+  emissive strobe halos only).
+- **Zero CSS `backdrop-blur`** over the WebGL canvas.
+- **Zero per-frame allocations** (reuses `tmpFrame`, `tmpTrfFrame`, `tmpForward`,
+  `tmpLookTarget`, `tmpSameRoadTraffic`).
+- Distance culling (`drawDistSq` = `440^2` high / `290^2` low-end, `wheelDistSq` = `120^2`),
+  software-GL/low-end device detection (`detectSoftwareGl`, `detectLowEndDevice`),
+  and Graphics presets (`auto`, `low`, `medium`, `high`).
 
-Engines & Network Services (`src/engine/`):
-- `stockfishService.ts`          — Stockfish 19 WASM worker manager, MultiPV & match analysis
-- `botService.ts`                — 24 bot personalities, opening books & style evaluators
-- `variantAi.ts`                 — Specialized AI heuristics for Chess variants
-- `onlineChessService.ts`        — Firestore CRUD/listeners & token serialization for Chess
-- `onlinePoolService.ts`         — Firestore CRUD/listeners & token serialization for Pool 2.0
+14.2 Interconnected 5-Road German Network (`autobahnWorld.ts`)
+  1. `a8-main`             — Closed-loop 3-lane Autobahn (unrestricted sections,
+                             median barrier, Tankstelle 24h, Blitzer speed traps)
+  2. `city-munich`         — München Zentrum urban boulevard (Isar-Brücke, Ostpark)
+  3. `landstrasse-b500`    — Winding 2-lane Schwarzwald & Fachwerkstadt village road
+  4. `city-augsburg`       — Augsburg Altstadt city ring & industrial zone
+  5. `landstrasse-garmisch`— Alpine B23 lake road & Alpenpass viaduct
+- **Realistic Ausfahrt Exits**: deceleration/merge slip aprons, white diagonal
+  `Sperrfläche` gore wedges, and 3-2-1 countdown `Baken` signs.
+- **Grounded World Scenery**: stone foundations under village homes, deep concrete
+  bases under Tankstelle stations, sunken tree/turbine roots to prevent slope floating.
+- **8 Named Regions (`AUTOBAHN_REGION_LABELS`)**: `a8-munich`, `munich-city`,
+  `isar-bridge`, `schwarzwald`, `fachwerkstadt`, `augsburg-city`, `garmisch-alps`,
+  `alpenpass`.
 
-Types & Utilities (`src/types/`, `src/utils/`):
-- `src/types/arcade.ts`          — Arcade games, daily metrics, cues, XP unlockables
-- `src/types/chess.ts`           — Chess types, 16 variants, 10 SF levels, 24 bots, analysis types
-- `src/types/ski.ts`             — Ski maps, tricks, HUD snapshots, ghost & progress types
-- `src/types/heist.ts`           — Weapons, vehicles, contracts, garage upgrades, HUD snapshots
-- `src/types/drift.ts`           — Tracks, liveries, ghost samples, race HUD & summary types
-- `src/utils/arcadeProgress.ts`  — Daily challenge hashing, XP tracking & unlock redemption
-- `src/utils/storage.ts`         — Typed `localStorage` persistence for all 5 games
-- `src/utils/elo.ts`             — FIDE-style Elo calculation & rank titles
-- `src/utils/variants.ts`        — Chess960/Double960 generators, KotH/3-Check/Fog/Racing rules
-- `src/utils/crazyhouse.ts`      — Crazyhouse pockets, capture conversion & drop legality
-- `src/utils/chessMoveExplainer.ts` — Tactical theme detection, move explanations, Est. Elo
-- `src/utils/sound.ts`           — Web Audio Chess sound synthesizer
-- `src/utils/skiAudio.ts`        — Web Audio Ski sound synthesizer
-- `src/utils/poolAudio.ts`       — Web Audio Pool sound synthesizer
-- `src/utils/heistAudio.ts`      — Web Audio Heist sound synthesizer
-- `src/utils/driftAudio.ts`      — Web Audio Drift engine/tire/nitro sound synthesizer
+14.3 Dealership Garage (5 Cars) & In-Car Radio (5 Stations)
+- **Cars (`AUTOBAHN_CARS`)**:
+  1. `kompakt`  — Kompakt 1.4 TSI (starter)
+  2. `tourer`   — Tourer 2.0D Avant
+  3. `coupe`    — Coupé 3.0S BiTurbo
+  4. `gt3`      — GT3 RS-Line
+  5. `hyperion` — Hyperion V10
+- **Transmission**: Automatic (+ full-throttle kickdown) & Manual Paddles (`E`/`Q`).
+- **Radio (`AUTOBAHN_RADIO_STATIONS`, independent compressed Web Audio bus)**:
+  `off`, `berlin-house` (98.4, 122 BPM), `autobahn-synth` (101.7, 112 BPM),
+  `schwarzwald-lofi` (92.1, 84 BPM), `munich-rock` (106.3, 132 BPM).
+- **Time of Day**: `morning`, `day`, `golden`, `dusk`, `night`.
+
+14.4 Dense AI Traffic & Mass-Based Crashing Physics (`autobahnEngine.ts`)
+- `ROAD_TRAFFIC_PLAN` spawns **114 civilian + 6 emergency vehicles** across all
+  5 roads (scaled by `trafficDensity`, default **90%**):
+  * `a8-main`: 34 fwd / 20 onc + 6 emergency units (Polizei, Ambulance, Firetruck)
+  * `city-munich`: 10 / 7  |  `landstrasse-b500`: 9 / 6
+  * `city-augsburg`: 8 / 6 |  `landstrasse-garmisch`: 8 / 6
+- **Live Road Events & Convoys**: random breakdowns (`PANNE`), roadworks
+  (`BAUSTELLE`), accidents (`UNFALL`), huge multi-car pileups (`STAU · MASSENCRASH`)
+  with AI traffic jams queueing up to 290m back, plus `vip-escort` (Staatskonvoi)
+  and `oversize` (Schwertransport) convoys.
+- **Actual Crashing Physics**:
+  * Vehicle mass table (`getVehicleMass`): firetruck `6.8`, truck `5.8`, ambulance
+    `2.8`, van `2.3`, suv `1.85`, polizei `1.45`, cars `1.28`.
+  * Computes relative closing speed & mass ratio for head-on, rear-end, and sideswipe.
+  * Player suffers lateral knockback (`crashLatVel`), yaw whip (`crashYawVel`),
+    cockpit dive/roll (`pitchBounce`/`rollTilt`), red radial impact flash
+    (`crashFlash`), guardrail rebound, speed scrubbing, and `vehicleHealthPct`
+    damage (limp mode below 20% HP; repaired at Tankstelle or 1-click ADAC Repair).
+  * AI vehicles physically skid sideways (`latVel`), spin out (`spinVel`), bounce
+    off barriers, flash hazards/brakes while `wreckedTimer > 0`, and trigger
+    **chain-reaction AI-to-AI secondary crashes**!
+  * `autobahnAudio.playCrash(intensity)` layers sub-bass thud + filtered metallic
+    crunch using a cached noise buffer (`crashNoiseBuf`).
+
+14.5 Polizei Duty Mode (Lights, Siren, Pull-Overs, Dispatch & Real PIT Pursuits)
+- Clearly selectable directly on the Start Overlay (`Civilian Drive` vs `Polizei Mode`),
+  top-right `Polizei Mode` button, `U` key, and mobile thumb buttons (`LGT`, `SRN`, `STOP`).
+- **Rettungsgasse**: AI traffic automatically parts left & right when blue lights are ON.
+- **Martinshorn Siren**: two-tone German horn (`440/587.3 Hz`) or fast pursuit yelp
+  (`493.9/698.5 Hz`).
+- **Traffic Stops (`G`)**: pull over cars ahead (`8–85m`), follow onto shoulder, issue
+  citation for cash reward.
+- **8 Dispatch Call Types (`PoliceCallKind`)**:
+  `pursuit` (`110 · CODE 3`), `wrongway` (`110 · GEISTERFAHRER`, +€2,100),
+  `streetrace` (`110 · RENNEN`, +€1,900), `speeder` (`110 · INTERCEPT`),
+  `check` (`110 · KONTROLLE`), `debris` (`110 · GEFAHR`), `pileup` (`110 · STAU`),
+  `accident` (`110 · UNFALL`).
+- **Far-Away Calls & Minimap Radar**: spawn `0.64–2.15 km` ahead on A8 (`0.32–0.96 km`
+  on branches); calls beyond the GPS circle clamp onto the radar rim as directional
+  arrows. Brisk cadence (`1.6s` on start, `5–8s` between calls, `5s` on cancel; press
+  `N` or tap Request Call anytime).
+- **Real PIT Maneuver Pursuits**: suspects evade & weave until physically struck in
+  the rear quarter (full spinout `34–42%` dmg) or rammed (`20–26%` dmg) / boxed in;
+  once `integrityPct <= 0`, suspect slides onto the shoulder with hazards flashing
+  and the arrest bar (`arrestPct`) fills when holding close.
+
+14.6 Controls & Mobile Touch Support
+- **Engine (`autobahnEngine.ts`)**: `W/S`/`↑/↓` Gas/Brake · `A/D`/`←/→` Steer ·
+  `E`/`Shift` Shift Up · `Q`/`CtrlLeft` Shift Down · `T` Auto/Manual · `L` Headlights ·
+  `H` Horn · `Z`/`[` & `X`/`]` Blinkers · `U` Enter Polizei / Toggle Lights · `G` Pull
+  Over · `N` Request Dispatch Call · `Enter` Take Exit · `P`/`Esc` Pause.
+- **Workspace (`AutobahnGameWorkspace.tsx`)**: `F` Fullscreen · `M` Next Radio Station.
+- **Mobile Controls**: `auto`/`on`/`off` mode, `slider` (analog) or `buttons` steering,
+  blinkers, horn, gear paddles, headlights, plus `LGT`/`SRN`/`STOP` when on duty.
+
+
+================================================================================
+15. ADMIN, LIVE-OPS, RBAC MODERATION, PMS & LIVE SPECTATING
+================================================================================
+Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
+`src/components/AdminPanelModal.tsx`, `src/components/AdminLiveSpectatorView.tsx`,
+`src/components/PlayerPmModal.tsx`, `src/components/PlayerReportModal.tsx`,
+`src/hooks/useLiveArcadeReporter.ts`.
+
+- **10 Granular RBAC Permissions (`AdminPermissionKey`)**:
+  `manageSiteControls`, `manageXpResets`, `viewOnlineUsers`, `moderateUsers`,
+  `sendAlerts`, `manageLiveRooms`, `manageInbox`, `managePms`, `spectateSolo`,
+  `viewAuditLog`.
+- **Site Controls & Live-Ops (`/arcadeConfig/global`)**:
+  Global announcement banner, maintenance mode, update countdown timer, XP
+  multiplier, featured game/chess variant/drift track/ski map, force theme,
+  guest play toggle, multiplayer freeze, blocked word filter, disabled games
+  list, bonus quest definition, promo codes, global XP reset epoch.
+- **Moderation & Comms**:
+  Live online presence list, nickname reset, temporary/permanent user bans
+  (`/bannedUsers`), targeted player alerts (`/playerAlerts`), feedback/abuse
+  report inbox (`/feedbackReports`), two-way Admin↔Player PM threads
+  (`/adminChats`), and full audit logs (`/adminAuditLogs`).
+- **Live Room Management & Spectating**:
+  Monitor/preview/abort/delete multiplayer rooms across Chess, Pool, Drift, and
+  SketchRush; live spectate solo Chess matches (`/singleplayerChessGames`) and
+  active arcade runs (`/liveArcadeSessions` via `useLiveArcadeReporter`).
+
+
+================================================================================
+16. 3D RENDERING, WEBGL PERFORMANCE & SOFTWARE-GL FALLBACKS
+================================================================================
+Consistent across `SkiViewport.tsx`, `HeistViewport.tsx`, `DriftViewport.tsx`,
+`StrikerViewport.tsx`, and `autobahnEngine.ts`:
+- Detects software WebGL renderers (`SwiftShader`, `llvmpipe`, `software`) and
+  low-end mobile devices (`deviceMemory <= 4`, `hardwareConcurrency <= 4`, narrow
+  coarse pointers) to cap pixel ratio, disable antialiasing/shadows, tighten draw
+  distances, and skip costly post-processing passes.
+- Uses `ACESFilmicToneMapping`, `SRGBColorSpace`, and `PMREMGenerator` environment
+  reflections where appropriate.
+- Zero-GC scratch objects inside animation loops + `InstancedMesh` particles.
+- Explicit teardown on unmount (`cancelAnimationFrame`, remove listeners, dispose
+  PMREM/geometries/materials/renderer).
+
+
+================================================================================
+17. PROCEDURAL WEB AUDIO ENGINE (ZERO EXTERNAL AUDIO FILES)
+================================================================================
+Every game synthesizes sound effects locally via Web Audio API oscillators and
+reused noise buffers (100% offline compatible, zero MP3/WAV fetches):
+- `src/utils/sound.ts`            -> Chess piece impacts, checks, captures, endgames
+- `src/utils/skiAudio.ts`         -> Carving hiss, rail grind, wind, landings, chimes
+- `src/utils/poolAudio.ts`        -> Cue strike, phenolic ball clacks, rails, pockets
+- `src/utils/heistAudio.ts`       -> Guns (pistol/smg/shotgun/rifle), sirens, PIT, cash
+- `src/utils/driftAudio.ts`       -> RPM engine, tire screech, nitro, countdown, laps
+- `src/utils/brawlAudio.ts`       -> Hit impacts, slashes, KO blasts, jumps, UI clicks
+- `src/utils/strikerAudio.ts`     -> Kick thump, post ping, net swish, crowd roar
+- `src/utils/refereeAudio.ts`     -> Whistle blasts, card pull, crowd reactions, VAR
+- `src/utils/sketchAudio.ts`      -> Brush tick, guess ding, timer warning, round win
+- `src/engine/hookshotAudio.ts`   -> Hook launch, latch clank, wind whoosh, delivery
+- `src/engine/autobahnAudio.ts`   -> Engine voices (`i4`/`i6`/`tdi`/`flat6`/`v10`),
+                                     independent compressed radio bus, Martinshorn
+                                     siren & pursuit yelp, layered crash SFX
+
+
+================================================================================
+18. FIREBASE AUTHENTICATION, FIRESTORE SCHEMAS & SECURITY RULES
+================================================================================
+Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.json`,
+`firestore.rules`, `firestore.rules.test.ts`, `eslint.config.mjs`.
+
+- Auth: Anonymous Guest or Google OAuth.
+- Database: `ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`
+  (`experimentalForceLongPolling: true` for iframe compatibility).
+- Root default-deny rule (`allow read, write: if false;`).
+- Complete Firestore Collections (`firestore.rules`):
+  * Core & Moderation:
+    - `/users/{userId}`
+    - `/onlinePresence/{userId}`
+    - `/bannedUsers/{userId}`
+    - `/xpResets/{userId}`
+  * Admin & Live-Ops:
+    - `/arcadeConfig/{configId}`
+    - `/adminRoles/{roleId}`
+    - `/admins/{userId}`
+    - `/adminAuditLogs/{logId}`
+    - `/playerAlerts/{alertId}`
+    - `/feedbackReports/{reportId}`
+    - `/adminChats/{chatId}` + `/messages/{messageId}`
+    - `/liveArcadeSessions/{sessionId}`
+  * Games:
+    - `/chessGames/{gameId}` + `/messages/{messageId}`
+    - `/singleplayerChessGames/{matchId}`
+    - `/poolGames/{gameId}`
+    - `/driftRooms/{roomId}`
+    - `/sketchRooms/{roomId}` + `/players/{playerId}`, `/strokes/{strokeId}`,
+      `/messages/{messageId}`, `/drawerSecret/{secretId}`
+
+
+================================================================================
+19. LOCALSTORAGE PERSISTENCE, FULLSCREEN, MOBILE & TOUCH SYSTEMS
+================================================================================
+19.1 All LocalStorage Keys (`src/utils/storage.ts` & `src/utils/arcadeProgress.ts`)
+- `squareeight_arcade_v1`             -> Global XP, dailies, unlocks, Pool stats
+- `squareeight_matches_v1`            -> Up to 50 saved Chess matches
+- `squareeight_chess_elo_v1`          -> Chess Elo, peak, W/D/L, last 30 games
+- `squareeight_defeated_bots_v1`      -> Defeated Chess Bot IDs
+- `squareeight_defeated_sf_v1`        -> Defeated Stockfish levels (1–10)
+- `squareeight_puzzles_v1`            -> Solved puzzle IDs, streak, best streak
+- `squareeight_endgames_v1`           -> Completed endgame drill IDs
+- `squareeight_learn_v1`              -> Completed Learn lessons & vision streaks
+- `squareeight_prefs_v1`              -> Theme, sound, board/piece sets, anim speed,
+                                         victory FX, montage style, title, ski physics
+- `squareeight_ski_progress_v1`       -> Slopes, suits, altitude cap, medals, ghosts
+- `squareeight_heist_progress_v1`     -> Wallet cash, upgrades, starter cars, PBs
+- `squareeight_drift_v1`              -> Tracks, liveries, best times/scores, ghosts
+- `squareeight_brawl_progress_v1`     -> Fighters, palettes, stages, win/KO stats
+- `squareeight_striker_v1`            -> Balls, stadiums, scores, difficulty stats
+- `squareeight_referee_v1`            -> Kits, modes, accuracy ratings, match history
+- `squareeight_sketch_v1`             -> Brush palettes, wins, guesses, preferences
+- `squareeight_hookshot_v1`           -> Outfits, parcels, medals, best times, ghosts
+- `squareeight_autobahn_v1`           -> Cash, owned/selected car, transmission, time,
+                                         radio, trafficDensity (default 90), mobile
+                                         controls, graphics quality, driving stats
+- `sq8_applied_global_xp_epoch_v1`    -> Last applied global XP reset epoch
+- `sq8_applied_user_xp_nonce_v1`      -> Last applied user XP reset nonce
+- `sq8_claimed_bonus_quests_v1`       -> Claimed Live-Ops bonus quest IDs
+- `sq8_redeemed_promos_v1`            -> Redeemed promo codes
+
+19.2 Fullscreen & Mobile Touch Support
+- `src/hooks/useFullscreen.ts` wraps native `requestFullscreen()` with an automatic
+  CSS fixed-viewport fallback (`Escape` exit + scroll lock) for iOS Safari / iframes.
+- `src/index.css` sets `touch-action: none` on canvases and `[data-touch-control="true"]`,
+  prevents iOS auto-zoom on `<768px` inputs (`font-size: 16px !important`), and
+  respects `prefers-reduced-motion`.
+
+
+================================================================================
+20. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
+================================================================================
+Root:
+  AGENTS.md, README.md, SECURITY.md, security_spec.md, SQUARE_EIGHT_DOCUMENTATION.txt
+  package.json, bun.lock, tsconfig.json, vite.config.ts, eslint.config.mjs
+  index.html, metadata.json, .env.example, .gitignore
+  firebase-applet-config.json, firebase-blueprint.json, firestore.rules,
+  firestore.rules.test.ts, DRAFT_firestore.rules
+  public/ (icons, favicons, robots.txt, sitemap.xml, assets/, stockfish/*)
+  docs/ (static production mirror with .nojekyll, CNAME, sw.js, workbox-*.js)
+
+Entry & Core (`src/`):
+  main.tsx, App.tsx, firebase.ts, index.css
+
+Hooks (`src/hooks/`):
+  useFullscreen.ts, useLiveArcadeReporter.ts, useOnlineStatus.ts, usePWAInstall.ts
+
+Components (`src/components/` — 39 files):
+  AdminLiveSpectatorView.tsx, AdminPanelModal.tsx, ArchiveWorkspace.tsx,
+  AutobahnGameWorkspace.tsx, BrawlCanvasArena.tsx, BrawlFighterSpriteBadge.tsx,
+  BrawlGameWorkspace.tsx, BrilliantMontageOverlay.tsx, ChessBoard.tsx,
+  ChessPieceSvg.tsx, ChessStartScreen.tsx, CrazyhousePocketBar.tsx,
+  DriftGameWorkspace.tsx, EndgamesWorkspace.tsx, ErrorBoundary.tsx, EvalBar.tsx,
+  GamesHub.tsx, HeistGameWorkspace.tsx, HookshotGameWorkspace.tsx,
+  LearnWorkspace.tsx, LiveCoachPanel.tsx, LoadingScreen.tsx,
+  MatchAnalysisPanel.tsx, MoveHistoryPanel.tsx, OfflineIndicator.tsx,
+  OnlineChessChatPanel.tsx, OnlineChessPanel.tsx, OpeningCoachPanel.tsx,
+  PlayerBar.tsx, PlayerPmModal.tsx, PlayerReportModal.tsx,
+  PoolGameWorkspace.tsx, PuzzlesWorkspace.tsx, PWAInstallButton.tsx,
+  RefereeGameWorkspace.tsx, SketchCanvasBoard.tsx, SketchGameWorkspace.tsx,
+  SkiGameWorkspace.tsx, StrikerGameWorkspace.tsx
+
+3D / Canvas Game Submodules:
+  src/drift/    -> DriftViewport.tsx, driftModels.ts
+  src/heist/    -> HeistViewport.tsx, cityLayout.ts, heistModels.ts
+  src/referee/  -> RefereePitchCanvas.tsx, VarReplayModal.tsx, refereeModels.ts,
+                   refereePoses.ts, refereeSimulation.ts
+  src/ski/      -> SkiViewport.tsx, skierModel.ts
+  src/striker/  -> StrikerViewport.tsx, strikerModels.ts
+
+Engines & Services (`src/engine/` — 14 files):
+  adminService.ts, autobahnAudio.ts, autobahnEngine.ts, autobahnModels.ts,
+  autobahnWorld.ts, botService.ts, hookshotAudio.ts, hookshotEngine.ts,
+  onlineChessService.ts, onlineDriftService.ts, onlinePoolService.ts,
+  onlineSketchService.ts, stockfishService.ts, variantAi.ts
+
+Data Catalogs (`src/data/` — 11 files):
+  brawlData.ts, driftTracks.ts, endgames.ts, hookshotLevels.ts, learnLessons.ts,
+  openingCoach.ts, openings.ts, poolTrickShots.ts, puzzles.ts, sketchWords.ts,
+  skiMaps.ts
+
+Types (`src/types/` — 12 files):
+  admin.ts, arcade.ts, autobahn.ts, brawl.ts, chess.ts, drift.ts, heist.ts,
+  hookshot.ts, referee.ts, sketch.ts, ski.ts, striker.ts
+
+Utilities (`src/utils/` — 18 files):
+  arcadeProgress.ts, bombChess.ts, brawlAudio.ts, chessMoveExplainer.ts,
+  crazyhouse.ts, driftAudio.ts, elo.ts, heistAudio.ts, lazyChunks.ts,
+  liveCoachEngine.ts, poolAudio.ts, refereeAudio.ts, sketchAudio.ts,
+  skiAudio.ts, sound.ts, storage.ts, strikerAudio.ts, variants.ts
 
 ================================================================================
 END OF DOCUMENTATION

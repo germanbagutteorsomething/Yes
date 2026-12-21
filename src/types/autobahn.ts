@@ -18,12 +18,23 @@ export type AutobahnQuestKind =
   | 'emergency-yield'
   | 'smooth-vip';
 
+export type AutobahnRoadId =
+  | 'a8-main'
+  | 'city-munich'
+  | 'landstrasse-b500'
+  | 'city-augsburg'
+  | 'landstrasse-garmisch';
+
+export type AutobahnRoadKind = 'autobahn' | 'city' | 'landstrasse';
+
 export type AutobahnRegionId =
   | 'a8-munich'
   | 'munich-city'
   | 'isar-bridge'
   | 'schwarzwald'
   | 'fachwerkstadt'
+  | 'augsburg-city'
+  | 'garmisch-alps'
   | 'alpenpass';
 
 export interface AutobahnCarSpec {
@@ -204,15 +215,112 @@ export interface AutobahnMinimapTraffic {
   kind: string;
 }
 
+export interface AutobahnExitPrompt {
+  exitId: string;
+  routeBadge: string;
+  label: string;
+  roadKind: AutobahnRoadKind;
+  distanceM: number;
+  inExitZone: boolean;
+  armed: boolean; // true when player is in right lane or signalling right to take exit
+}
+
+export type AutobahnIncidentKind = 'accident' | 'pileup' | 'roadwork' | 'breakdown';
+
+export interface AutobahnIncidentAlert {
+  kind: AutobahnIncidentKind;
+  title: string;
+  laneLabel: string;
+  distanceM: number;
+}
+
+export interface AutobahnMinimapIncident {
+  x: number;
+  z: number;
+  kind: AutobahnIncidentKind;
+}
+
+export interface AutobahnEscortAlert {
+  kind: 'vip-escort' | 'oversize';
+  title: string;
+  subtitle: string;
+  distanceM: number;
+}
+
+export interface AutobahnMinimapEvent {
+  x: number;
+  z: number;
+  kind: 'vip-escort' | 'oversize';
+}
+
+export type PoliceCallKind =
+  | 'pileup'
+  | 'accident'
+  | 'speeder'
+  | 'pursuit'
+  | 'wrongway'
+  | 'streetrace'
+  | 'debris'
+  | 'check';
+
+export interface PoliceCallState {
+  id: string;
+  kind: PoliceCallKind;
+  codeLabel: string;
+  roadBadge: string;
+  title: string;
+  subtitle: string;
+  distanceM: number;
+  etaSec: number;
+  rewardEur: number;
+  accepted: boolean;
+  targetX: number;
+  targetZ: number;
+}
+
+export interface PolicePulloverState {
+  phase: 'signaling' | 'stopping' | 'stopped';
+  reason: string;
+  distanceM: number;
+  progressPct: number;
+  rewardEur: number;
+  targetX: number;
+  targetZ: number;
+}
+
+export interface PolicePursuitState {
+  suspectName: string;
+  speedKmh: number;
+  distanceM: number;
+  integrityPct: number; // 100 = fleeing strong, 0 = disabled by PIT/ramming
+  pitHits: number;
+  disabled: boolean;
+  arrestPct: number;
+  rewardEur: number;
+  targetX: number;
+  targetZ: number;
+}
+
+export interface PoliceDutyStats {
+  stops: number;
+  arrests: number;
+  calls: number;
+}
+
 export interface AutobahnHudSnapshot {
   speedKmh: number;
   rpm: number;
   redlineRpm: number;
   gear: number; // -1 = R, 0 = N, 1..7 = forward
   shiftingMode: AutobahnShiftingMode;
+  shiftHint: 'up' | 'down' | null;
   fuelPct: number;
   headlights: boolean;
   turnSignal: -1 | 0 | 1;
+  roadId: AutobahnRoadId;
+  roadKind: AutobahnRoadKind;
+  roadRouteBadge: string;
+  speedLimitKmh: number | null; // null = unrestricted Autobahn
   regionName: string;
   regionHint: string;
   distanceKm: number;
@@ -221,6 +329,9 @@ export interface AutobahnHudSnapshot {
   noticeText: string | null;
   noticeTone: 'info' | 'cash' | 'warning' | 'emergency';
   emergencyAlert: { active: boolean; kind: 'polizei' | 'ambulance' | 'firetruck'; distanceM: number } | null;
+  incidentAlert: AutobahnIncidentAlert | null;
+  escortAlert: AutobahnEscortAlert | null;
+  exitPrompt: AutobahnExitPrompt | null;
   nearestTrapM: number | null;
   nearGasStation: boolean;
   playerHeadingRad: number;
@@ -229,6 +340,18 @@ export interface AutobahnHudSnapshot {
   roadS: number;
   totalRoadLength: number;
   minimapTraffic: AutobahnMinimapTraffic[];
+  minimapIncidents: AutobahnMinimapIncident[];
+  minimapEvents: AutobahnMinimapEvent[];
+  policeMode: boolean;
+  policeLightsOn: boolean;
+  policeSirenOn: boolean;
+  policeCall: PoliceCallState | null;
+  policePullover: PolicePulloverState | null;
+  policePursuit: PolicePursuitState | null;
+  canPullOver: boolean;
+  policeStats: PoliceDutyStats;
+  vehicleHealthPct: number;
+  crashFlash: number; // 0..1 brief red/amber impact pulse
 }
 
 export type AutobahnMobileControlsMode = 'auto' | 'on' | 'off';
@@ -259,9 +382,11 @@ export function getAutobahnCar(id: string): AutobahnCarSpec {
 
 export const AUTOBAHN_REGION_LABELS: Record<AutobahnRegionId, { name: string; hint: string }> = {
   'a8-munich': { name: 'A8 München – Salzburg', hint: 'Unrestricted 3-Lane Autobahn' },
-  'munich-city': { name: 'München Zentrum', hint: 'City Boulevard · Skyscrapers & Shops' },
+  'munich-city': { name: 'München Zentrum', hint: 'City Boulevard · Frauenkirche & Shops' },
   'isar-bridge': { name: 'Isar-Brücke', hint: 'River Crossing & Ostpark' },
-  schwarzwald: { name: 'Schwarzwald Pass', hint: 'Forest Curves & Pines' },
-  fachwerkstadt: { name: 'Fachwerkstadt', hint: 'Old Town & Tankstelle 24h' },
+  schwarzwald: { name: 'B500 Schwarzwald', hint: 'Winding 2-Lane Landstraße' },
+  fachwerkstadt: { name: 'Fachwerkstadt', hint: 'Historic Village & Tankstelle 24h' },
+  'augsburg-city': { name: 'Augsburg Altstadt', hint: 'City Ring · Rathaus & Industry' },
+  'garmisch-alps': { name: 'B23 Garmisch', hint: 'Alpine Landstraße & Lake' },
   alpenpass: { name: 'Alpenpass Panorama', hint: 'Highland Viaduct & Alps' },
 };
