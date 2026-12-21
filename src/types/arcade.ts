@@ -11,7 +11,11 @@ export type ArcadeGameId =
   | 'referee'
   | 'sketch'
   | 'hookshot'
-  | 'autobahn';
+  | 'autobahn'
+  | 'batcave'
+  | 'blockblast'
+  | 'brickblitz'
+  | 'dinorunner';
 
 export type DailyChallengeMetric =
   | 'puzzlesSolved'
@@ -35,7 +39,15 @@ export type DailyChallengeMetric =
   | 'hookshotDeliveries'
   | 'hookshotMedals'
   | 'autobahnKm'
-  | 'autobahnQuests';
+  | 'autobahnQuests'
+  | 'batcaveRuns'
+  | 'batcaveBestScore'
+  | 'blockblastLines'
+  | 'blockblastBestScore'
+  | 'brickblitzBricks'
+  | 'brickblitzBestScore'
+  | 'dinorunnerRuns'
+  | 'dinorunnerBestScore';
 
 export interface DailyChallengeDefinition {
   id: string;
@@ -119,6 +131,14 @@ export interface DailyProgressCounters {
   hookshotMedals: number;
   autobahnKm: number;
   autobahnQuests: number;
+  batcaveRuns: number;
+  batcaveBestScore: number;
+  blockblastLines: number;
+  blockblastBestScore: number;
+  brickblitzBricks: number;
+  brickblitzBestScore: number;
+  dinorunnerRuns: number;
+  dinorunnerBestScore: number;
 }
 
 export interface LifetimeProgressCounters {
@@ -136,6 +156,10 @@ export interface LifetimeProgressCounters {
   sketchGuesses: number;
   hookshotDeliveries: number;
   autobahnQuests: number;
+  batcaveBestScore: number;
+  blockblastLines: number;
+  brickblitzBricks: number;
+  dinorunnerBestScore: number;
 }
 
 export interface RankLevel {
@@ -361,6 +385,38 @@ export const TIERED_BADGES: TieredBadgeDefinition[] = [
     description: 'Complete side quests across Germany in Autobahn Sim',
     metricLabel: 'Quests Done',
     thresholds: { bronze: 2, silver: 6, gold: 15, diamond: 35 },
+  },
+  {
+    id: 'batcave-pilot',
+    category: 'arcade',
+    title: 'Cavern Echo',
+    description: 'Push your high score deeper into the cavern in Bat Cave',
+    metricLabel: 'Best Bat Cave Score',
+    thresholds: { bronze: 10, silver: 25, gold: 50, diamond: 90 },
+  },
+  {
+    id: 'blockblast-master',
+    category: 'arcade',
+    title: 'Gem Grid Master',
+    description: 'Clear full rows and columns in Block Blast',
+    metricLabel: 'Lines Cleared',
+    thresholds: { bronze: 15, silver: 50, gold: 120, diamond: 250 },
+  },
+  {
+    id: 'brickblitz-breaker',
+    category: 'arcade',
+    title: 'Brick Smasher',
+    description: 'Smash bricks across campaign and endless arenas in Brick Blitz',
+    metricLabel: 'Bricks Broken',
+    thresholds: { bronze: 50, silver: 200, gold: 500, diamond: 1200 },
+  },
+  {
+    id: 'dinorunner-sprinter',
+    category: 'arcade',
+    title: 'Canyon Sprinter',
+    description: 'Set a blistering distance high score in Dino Runner',
+    metricLabel: 'Best Dino Runner Score',
+    thresholds: { bronze: 300, silver: 800, gold: 1800, diamond: 3500 },
   },
 ];
 

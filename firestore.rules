@@ -48,7 +48,8 @@ service cloud.firestore {
           request.auth.token.get('email', '') in [
             'anadas.2013marokko@gmail.com',
             'ananasdermehr@gmail.com',
-            'felixhalfter@icloud.com'
+            'felixhalfter@icloud.com',
+            'thongbamrungsukanya@gmail.com'
           ]
           || request.auth.uid == 'VlSVaF6RGAYhyzdWAte0ukAGYKs1'
         );

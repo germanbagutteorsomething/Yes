@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Anchor,
   Archive,
+  Blocks,
   CarFront,
   CircleDot,
   ClipboardCheck,
@@ -9,10 +10,13 @@ import {
   Crown,
   Gauge,
   GraduationCap,
+  LayoutGrid,
   Loader2,
+  Moon,
   Mountain,
   Palette,
   Puzzle,
+  Rocket,
   Swords,
   Target,
   Zap,
@@ -34,6 +38,10 @@ export type LoadingSceneKey =
   | 'sketch'
   | 'hookshot'
   | 'autobahn'
+  | 'batcave'
+  | 'blockblast'
+  | 'brickblitz'
+  | 'dinorunner'
   | 'default';
 
 const SCENE_META: Record<
@@ -150,6 +158,34 @@ const SCENE_META: Record<
     accentBg: 'bg-amber-600/12 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
     barClass: 'bg-amber-600 dark:bg-amber-400',
     Icon: CarFront,
+  },
+  batcave: {
+    title: 'Bat Cave',
+    subtitle: 'Höhle und Hindernisse werden geladen…',
+    accentBg: 'bg-purple-600/12 text-purple-700 dark:bg-purple-500/15 dark:text-purple-300',
+    barClass: 'bg-purple-600 dark:bg-purple-400',
+    Icon: Moon,
+  },
+  blockblast: {
+    title: 'Block Blast',
+    subtitle: '8×8-Spielfeld und Blöcke werden geladen…',
+    accentBg: 'bg-orange-600/12 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300',
+    barClass: 'bg-orange-600 dark:bg-orange-400',
+    Icon: LayoutGrid,
+  },
+  brickblitz: {
+    title: 'Brick Blitz',
+    subtitle: 'Arena, Power-Ups und 12 Level werden geladen…',
+    accentBg: 'bg-sky-600/12 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+    barClass: 'bg-sky-600 dark:bg-sky-400',
+    Icon: Blocks,
+  },
+  dinorunner: {
+    title: 'Dino Runner',
+    subtitle: 'T-Rex, Flieger & Rakete werden gestartet…',
+    accentBg: 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    barClass: 'bg-emerald-600 dark:bg-emerald-400',
+    Icon: Rocket,
   },
   default: {
     title: 'SquareEight',

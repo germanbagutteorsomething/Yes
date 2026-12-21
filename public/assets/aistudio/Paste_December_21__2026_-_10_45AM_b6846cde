@@ -1,0 +1,950 @@
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Lock, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX, Gamepad2, Zap, Maximize2, Minimize2 } from 'lucide-react';
+import { soundFX } from '../utils/sound';
+import { saveGameResult } from '../utils/scores';
+import { loadBrickBlitzMaxUnlocked, saveBrickBlitzMaxUnlocked } from '../utils/admin';
+
+type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+type PowerType = 'wide' | 'multi' | 'fire' | 'laser' | 'shield' | 'slow' | 'magnet' | 'life';
+type BrickBlitzMode = 'campaign' | 'endless';
+type SpeedTier = 'normal' | 'turbo';
+type BrickKind = 'normal' | 'gold' | 'power' | 'steel';
+
+const LOGICAL_W = 960;
+const LOGICAL_H = 540;
+const WALL_PAD = 18;
+const TOP_WALL = 22;
+const PADDLE_Y = LOGICAL_H - 42;
+const PADDLE_H = 16;
+const BASE_PADDLE_W = 136;
+const WIDE_PADDLE_W = 208;
+const SHIELD_Y = LOGICAL_H - 12;
+const BALL_R = 9;
+
+interface LevelBlueprint {
+  name: string;
+  rows: string[];
+}
+
+// 10 columns per row:
+// . = empty, 1/2/3 = 1..3 HP brick, G = Gold bonus, P = Guaranteed Power-Up, # = Indestructible Steel
+const LEVEL_BLUEPRINTS: LevelBlueprint[] = [
+  {
+    name: 'Klassik-Mauer',
+    rows: [
+      'G11111111G',
+      '1121PP1211',
+      '1112112111',
+      '1111111111',
+    ],
+  },
+  {
+    name: 'Schachbrett',
+    rows: [
+      '2.2.G.G.2.',
+      '.2.1.P.1.2',
+      '1.2.1.1.2.',
+      '.1.1.P.1.1',
+      '1.1.1.1.1.',
+    ],
+  },
+  {
+    name: 'Pyramide',
+    rows: [
+      '....GG....',
+      '...2PP2...',
+      '..212212..',
+      '.11111111.',
+      '1111P11111',
+    ],
+  },
+  {
+    name: 'Zwillingstürme',
+    rows: [
+      'G22....22G',
+      '2P2.11.2P2',
+      '222.22.222',
+      '111....111',
+      '111.PP.111',
+      '111....111',
+    ],
+  },
+  {
+    name: 'Diamant-Kern',
+    rows: [
+      '....22....',
+      '...2GG2...',
+      '..221122..',
+      '.11P11P11.',
+      '..111111..',
+      '...1111...',
+    ],
+  },
+  {
+    name: 'Festungstor',
+    rows: [
+      'G22222222G',
+      '2#1P11P1#2',
+      '2#122221#2',
+      '1#111111#1',
+      '1#......#1',
+      '111....111',
+    ],
+  },
+  {
+    name: 'Wellen-Zickzack',
+    rows: [
+      '22..GG..22',
+      '.221PP122.',
+      '..212212..',
+      '.11122111.',
+      '11.1..1.11',
+      '.11....11.',
+    ],
+  },
+  {
+    name: 'Space-Invader',
+    rows: [
+      '..1....1..',
+      '...1..1...',
+      '..222222..',
+      '.22G22G22.',
+      '322P22P223',
+      '2.222222.2',
+      '2.1....1.2',
+    ],
+  },
+  {
+    name: 'Irrgarten',
+    rows: [
+      '3222GG2223',
+      '#11.PP.11#',
+      '1121##1211',
+      '.11111111.',
+      '##11PP11##',
+      '1111..1111',
+    ],
+  },
+  {
+    name: 'Doppelkreuz',
+    rows: [
+      '..2G..G2..',
+      '222P..P222',
+      '..22..22..',
+      '1111221111',
+      '..1P..P1..',
+      '1111..1111',
+    ],
+  },
+  {
+    name: 'Stahl-Kern',
+    rows: [
+      'G33322333G',
+      '3.#P11P#.3',
+      '2.#2GG#2.2',
+      '2.#1111#.2',
+      '1111PP1111',
+      '.11....11.',
+    ],
+  },
+  {
+    name: 'Finale Krone',
+    rows: [
+      'G.3G..G3.G',
+      '3333PP3333',
+      '3#222222#3',
+      '2221GG1222',
+      '2P111111P2',
+      '111.22.111',
+    ],
+  },
+];
+
+const CAMPAIGN_LEVELS = LEVEL_BLUEPRINTS.length;
+
+interface Brick2D {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  hp: number;
+  maxHp: number;
+  kind: BrickKind;
+  color: string;
+  highlight: string;
+}
+
+interface Ball2D {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  fire: boolean;
+  caughtOffset: number | null;
+  trail: Array<{ x: number; y: number }>;
+}
+
+interface Drop2D {
+  x: number;
+  y: number;
+  vy: number;
+  w: number;
+  h: number;
+  type: PowerType;
+}
+
+interface LaserBolt {
+  x: number;
+  y: number;
+  vy: number;
+}
+
+interface Particle2D {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface ShockRing {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface FloatingPopup {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+interface BrickBlitzProps {
+  onScoreRecorded?: () => void;
+}
+
+const BRICK_PALETTE = [
+  { color: '#F97316', highlight: '#FDBA74' },
+  { color: '#F59E0B', highlight: '#FDE68A' },
+  { color: '#38BDF8', highlight: '#BAE6FD' },
+  { color: '#10B981', highlight: '#A7F3D0' },
+  { color: '#A855F7', highlight: '#E9D5FF' },
+  { color: '#60A5FA', highlight: '#DBEAFE' },
+];
+
+const POWER_META: Record<PowerType, { bg: string; label: string; banner: string }> = {
+  wide: { bg: '#0284C7', label: 'BREIT', banner: 'BREITER SCHLÄGER' },
+  multi: { bg: '#059669', label: '3x BALL', banner: '3x MULTIBALL' },
+  fire: { bg: '#EA580C', label: 'FEUER', banner: 'FEUERBALL' },
+  laser: { bg: '#E11D48', label: 'LASER', banner: 'LASER-KANONE' },
+  shield: { bg: '#0891B2', label: 'SCHILD', banner: 'ENERGIE-SCHILD' },
+  slow: { bg: '#7C3AED', label: 'SLOW-MO', banner: 'ZEITLUPE' },
+  magnet: { bg: '#DB2777', label: 'MAGNET', banner: 'MAGNET-SCHLÄGER' },
+  life: { bg: '#D97706', label: '+1 ♥', banner: '+1 LEBEN' },
+};
+
+function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+function drawRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function getLevelInfo(level: number): LevelBlueprint {
+  const idx = ((level - 1) % LEVEL_BLUEPRINTS.length + LEVEL_BLUEPRINTS.length) % LEVEL_BLUEPRINTS.length;
+  return LEVEL_BLUEPRINTS[idx];
+}
+
+function buildLevel2D(level: number): Brick2D[] {
+  const bricks: Brick2D[] = [];
+  const bp = getLevelInfo(level);
+  const loopCycle = Math.floor((level - 1) / LEVEL_BLUEPRINTS.length);
+  const cols = 10;
+  const gap = 8;
+  const usableW = LOGICAL_W - WALL_PAD * 2 - 48;
+  const bw = (usableW - gap * (cols - 1)) / cols;
+  const bh = 24;
+  const startX = (LOGICAL_W - (cols * bw + (cols - 1) * gap)) / 2;
+  const startY = 50;
+
+  bp.rows.forEach((rowStr, r) => {
+    for (let c = 0; c < cols; c++) {
+      const ch = rowStr[c] ?? '.';
+      if (ch === '.' || ch === ' ') continue;
+
+      let kind: BrickKind = 'normal';
+      let hp = 1;
+
+      if (ch === 'G') {
+        kind = 'gold';
+        hp = 1;
+      } else if (ch === 'P') {
+        kind = 'power';
+        hp = 1 + loopCycle;
+      } else if (ch === '#') {
+        kind = 'steel';
+        hp = 999;
+      } else {
+        const parsed = Number(ch);
+        hp = (Number.isFinite(parsed) && parsed > 0 ? parsed : 1) + loopCycle;
+      }
+
+      const style = BRICK_PALETTE[(r + ((level - 1) % BRICK_PALETTE.length)) % BRICK_PALETTE.length];
+      let color = style.color;
+      let highlight = style.highlight;
+
+      if (kind === 'gold') {
+        color = '#FACC15';
+        highlight = '#FEF08A';
+      } else if (kind === 'power') {
+        color = '#06B6D4';
+        highlight = '#A5F3FC';
+      } else if (kind === 'steel') {
+        color = '#475569';
+        highlight = '#CBD5E1';
+      } else if (hp >= 3) {
+        color = '#94A3B8';
+        highlight = '#F8FAFC';
+      }
+
+      bricks.push({
+        x: startX + c * (bw + gap),
+        y: startY + r * (bh + gap),
+        w: bw,
+        h: bh,
+        hp,
+        maxHp: hp,
+        kind,
+        color,
+        highlight,
+      });
+    }
+  });
+
+  return bricks;
+}
+
+export const BrickBlitz: React.FC<BrickBlitzProps> = ({ onScoreRecorded }) => {
+  const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
+  const [playMode, setPlayMode] = useState<BrickBlitzMode>('campaign');
+  const [maxUnlockedLevel, setMaxUnlockedLevel] = useState<number>(() => loadBrickBlitzMaxUnlocked());
+  const [startLevel, setStartLevel] = useState<number>(() => loadBrickBlitzMaxUnlocked());
+  const [speedTier, setSpeedTier] = useState<SpeedTier>('normal');
+  const [muted, setMuted] = useState<boolean>(soundFX.isMuted());
+  const [showTouchControls, setShowTouchControls] = useState<boolean>(true);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [hud, setHud] = useState({
+    score: 0,
+    lives: 3,
+    level: 1,
+    levelName: LEVEL_BLUEPRINTS[0].name,
+    combo: 0,
+    wideLeft: 0,
+    fireLeft: 0,
+    laserLeft: 0,
+    shieldLeft: 0,
+    slowLeft: 0,
+    magnetLeft: 0,
+    won: false,
+  });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const keysRef = useRef<Record<string, boolean>>({});
+  const btnMoveRef = useRef<{ left: boolean; right: boolean }>({ left: false, right: false });
+  const playModeRef = useRef<BrickBlitzMode>('campaign');
+  const speedTierRef = useRef<SpeedTier>('normal');
+
+  useEffect(() => {
+    playModeRef.current = playMode;
+  }, [playMode]);
+
+  useEffect(() => {
+    speedTierRef.current = speedTier;
+  }, [speedTier]);
+
+  const engineRef = useRef<{
+    state: GameState;
+    paddleX: number;
+    paddleW: number;
+    paddleRecoil: number;
+    wideTimer: number;
+    fireTimer: number;
+    laserTimer: number;
+    shieldTimer: number;
+    slowTimer: number;
+    magnetTimer: number;
+    laserCooldown: number;
+    score: number;
+    lives: number;
+    level: number;
+    combo: number;
+    won: boolean;
+    attached: boolean;
+    shakeTimer: number;
+    bricks: Brick2D[];
+    balls: Ball2D[];
+    drops: Drop2D[];
+    lasers: LaserBolt[];
+    particles: Particle2D[];
+    rings: ShockRing[];
+    popups: FloatingPopup[];
+    startRun: (initialLevel?: number) => void;
+    launchOrShoot: () => void;
+  }>({
+    state: 'TITLE_MENU',
+    paddleX: LOGICAL_W / 2,
+    paddleW: BASE_PADDLE_W,
+    paddleRecoil: 0,
+    wideTimer: 0,
+    fireTimer: 0,
+    laserTimer: 0,
+    shieldTimer: 0,
+    slowTimer: 0,
+    magnetTimer: 0,
+    laserCooldown: 0,
+    score: 0,
+    lives: 3,
+    level: 1,
+    combo: 0,
+    won: false,
+    attached: true,
+    shakeTimer: 0,
+    bricks: buildLevel2D(1),
+    balls: [
+      {
+        x: LOGICAL_W / 2,
+        y: PADDLE_Y - BALL_R - 2,
+        vx: 255,
+        vy: -435,
+        fire: false,
+        caughtOffset: null,
+        trail: [],
+      },
+    ],
+    drops: [],
+    lasers: [],
+    particles: [],
+    rings: [],
+    popups: [],
+    startRun: () => {},
+    launchOrShoot: () => {},
+  });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = LOGICAL_W * dpr;
+    canvas.height = LOGICAL_H * dpr;
+
+    const spawnParticles = (x: number, y: number, color: string, count = 10) => {
+      const eng = engineRef.current;
+      for (let i = 0; i < count; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 70 + Math.random() * 220;
+        const maxLife = 0.28 + Math.random() * 0.28;
+        eng.particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 35,
+          size: 3 + Math.random() * 4,
+          color,
+          life: maxLife,
+          maxLife,
+        });
+      }
+    };
+
+    const spawnRing = (x: number, y: number, maxRadius: number, color: string) => {
+      engineRef.current.rings.push({
+        x,
+        y,
+        radius: 10,
+        maxRadius,
+        color,
+        life: 0.34,
+        maxLife: 0.34,
+      });
+    };
+
+    const spawnPopup = (x: number, y: number, text: string, color: string) => {
+      engineRef.current.popups.push({
+        x,
+        y,
+        text,
+        color,
+        life: 0.85,
+        maxLife: 0.85,
+      });
+    };
+
+    const spawnBall = (x: number, y: number, vx: number, vy: number, fire: boolean) => {
+      engineRef.current.balls.push({
+        x,
+        y,
+        vx,
+        vy,
+        fire,
+        caughtOffset: null,
+        trail: [],
+      });
+    };
+
+    const pickRandomPowerType = (): PowerType => {
+      const roll = Math.random();
+      if (roll < 0.08) return 'life';
+      const weighted: PowerType[] = ['wide', 'multi', 'fire', 'laser', 'shield', 'slow', 'magnet'];
+      return weighted[Math.floor(Math.random() * weighted.length)];
+    };
+
+    const fireLasers = () => {
+      const eng = engineRef.current;
+      if (eng.laserTimer <= 0 || eng.laserCooldown > 0) return;
+      eng.laserCooldown = 0.24;
+      const offset = eng.paddleW * 0.38;
+      eng.lasers.push(
+        { x: eng.paddleX - offset, y: PADDLE_Y - 8, vy: -760 },
+        { x: eng.paddleX + offset, y: PADDLE_Y - 8, vy: -760 }
+      );
+      eng.paddleRecoil = 3.5;
+      soundFX.set();
+    };
+
+    const getSpeedMult = () => (speedTierRef.current === 'turbo' ? 1.22 : 1.0);
+
+    const startRun = (initialLevel = 1) => {
+      const eng = engineRef.current;
+      const mult = getSpeedMult();
+      const lvl = clamp(initialLevel, 1, CAMPAIGN_LEVELS);
+      const bp = getLevelInfo(lvl);
+      eng.state = 'PLAYING';
+      eng.paddleX = LOGICAL_W / 2;
+      eng.paddleW = BASE_PADDLE_W;
+      eng.paddleRecoil = 0;
+      eng.wideTimer = 0;
+      eng.fireTimer = 0;
+      eng.laserTimer = 0;
+      eng.shieldTimer = 0;
+      eng.slowTimer = 0;
+      eng.magnetTimer = 0;
+      eng.laserCooldown = 0;
+      eng.score = 0;
+      eng.lives = 3;
+      eng.level = lvl;
+      eng.combo = 0;
+      eng.won = false;
+      eng.attached = true;
+      eng.shakeTimer = 0;
+      eng.bricks = buildLevel2D(lvl);
+      const lvlBoost = Math.min(110, (lvl - 1) * 10);
+      eng.balls = [
+        {
+          x: LOGICAL_W / 2,
+          y: PADDLE_Y - BALL_R - 2,
+          vx: (255 + lvlBoost * 0.5) * mult,
+          vy: (-435 - lvlBoost) * mult,
+          fire: false,
+          caughtOffset: null,
+          trail: [],
+        },
+      ];
+      eng.drops = [];
+      eng.lasers = [];
+      eng.particles = [];
+      eng.rings = [];
+      eng.popups = [
+        {
+          x: LOGICAL_W / 2,
+          y: LOGICAL_H * 0.62,
+          text: `LEVEL ${lvl}: ${bp.name.toUpperCase()}`,
+          color: '#FDBA74',
+          life: 1.5,
+          maxLife: 1.5,
+        },
+      ];
+    };
+
+    engineRef.current.startRun = startRun;
+    engineRef.current.launchOrShoot = () => {
+      const eng = engineRef.current;
+      if (eng.state !== 'PLAYING') return;
+
+      let released = false;
+      if (eng.attached) {
+        eng.attached = false;
+        released = true;
+      }
+      for (const b of eng.balls) {
+        if (b.caughtOffset !== null) {
+          b.caughtOffset = null;
+          released = true;
+        }
+      }
+      if (released) {
+        soundFX.bump();
+      } else if (eng.laserTimer > 0) {
+        fireLasers();
+      }
+    };
+
+    const finishGame = (won: boolean) => {
+      const eng = engineRef.current;
+      eng.state = 'GAME_OVER';
+      eng.won = won;
+      if (won) soundFX.score();
+      else soundFX.miss();
+      const modeLabel = playModeRef.current === 'endless' ? 'Endlos' : `Level ${eng.level}`;
+      saveGameResult('brick-blitz', eng.score, {
+        won,
+        bestMetricLabel: `${eng.score} Pkt · ${modeLabel} (2D)`,
+      });
+      onScoreRecorded?.();
+      setHud({
+        score: eng.score,
+        lives: eng.lives,
+        level: eng.level,
+        levelName: getLevelInfo(eng.level).name,
+        combo: eng.combo,
+        wideLeft: Math.ceil(eng.wideTimer),
+        fireLeft: Math.ceil(eng.fireTimer),
+        laserLeft: Math.ceil(eng.laserTimer),
+        shieldLeft: Math.ceil(eng.shieldTimer),
+        slowLeft: Math.ceil(eng.slowTimer),
+        magnetLeft: Math.ceil(eng.magnetTimer),
+        won,
+      });
+      setGameState('GAME_OVER');
+    };
+
+    const destroyBrick = (bi: number) => {
+      const eng = engineRef.current;
+      const br = eng.bricks[bi];
+      if (!br || br.kind === 'steel') return;
+      eng.bricks.splice(bi, 1);
+
+      const midX = br.x + br.w / 2;
+      const midY = br.y + br.h / 2;
+      eng.combo = Math.min(5, eng.combo + 1);
+      const mult = Math.max(1, eng.combo);
+      const basePts = br.kind === 'gold' ? 95 : br.kind === 'power' ? 60 : br.maxHp * 25;
+      const pts = basePts * mult;
+      eng.score += pts;
+
+      spawnParticles(midX, midY, br.color, 11);
+      spawnPopup(
+        midX,
+        midY,
+        mult > 1 ? `+${pts} · x${mult}` : `+${pts}`,
+        br.kind === 'gold' ? '#FACC15' : br.kind === 'power' ? '#22D3EE' : mult >= 3 ? '#FDE047' : '#FFFFFF'
+      );
+      soundFX.brickBreak(1 + (PADDLE_Y - midY) / 480);
+
+      // Drop Power-Ups: 100% on Power/Gold bricks, 24% on normal bricks
+      if (br.kind === 'power' || br.kind === 'gold' || Math.random() < 0.24) {
+        eng.drops.push({
+          x: midX - 30,
+          y: midY,
+          vy: 185,
+          w: 60,
+          h: 20,
+          type: pickRandomPowerType(),
+        });
+      }
+    };
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let hudAcc = 0;
+    let disposed = false;
+
+    const update = (dt: number) => {
+      const eng = engineRef.current;
+
+      for (let i = eng.particles.length - 1; i >= 0; i--) {
+        const pt = eng.particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          eng.particles.splice(i, 1);
+        } else {
+          pt.vy += 340 * dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+        }
+      }
+
+      for (let i = eng.rings.length - 1; i >= 0; i--) {
+        const rg = eng.rings[i];
+        rg.life -= dt;
+        if (rg.life <= 0) {
+          eng.rings.splice(i, 1);
+        } else {
+          const p = 1 - rg.life / rg.maxLife;
+          rg.radius = 10 + p * rg.maxRadius;
+        }
+      }
+
+      for (let i = eng.popups.length - 1; i >= 0; i--) {
+        const pop = eng.popups[i];
+        pop.life -= dt;
+        if (pop.life <= 0) {
+          eng.popups.splice(i, 1);
+        } else {
+          pop.y -= 36 * dt;
+        }
+      }
+
+      if (eng.shakeTimer > 0) eng.shakeTimer = Math.max(0, eng.shakeTimer - dt);
+      if (eng.paddleRecoil > 0) eng.paddleRecoil = Math.max(0, eng.paddleRecoil - dt * 18);
+
+      if (eng.state !== 'PLAYING') return;
+
+      const moveDir =
+        (keysRef.current['KeyD'] || keysRef.current['ArrowRight'] || btnMoveRef.current.right ? 1 : 0) -
+        (keysRef.current['KeyA'] || keysRef.current['ArrowLeft'] || btnMoveRef.current.left ? 1 : 0);
+      if (moveDir !== 0) {
+        eng.paddleX += moveDir * 700 * dt;
+      }
+
+      if (eng.wideTimer > 0) {
+        eng.wideTimer = Math.max(0, eng.wideTimer - dt);
+        if (eng.wideTimer <= 0) eng.paddleW = BASE_PADDLE_W;
+      }
+      if (eng.fireTimer > 0) {
+        eng.fireTimer = Math.max(0, eng.fireTimer - dt);
+        if (eng.fireTimer <= 0) {
+          for (const b of eng.balls) b.fire = false;
+        }
+      }
+      if (eng.laserTimer > 0) {
+        eng.laserTimer = Math.max(0, eng.laserTimer - dt);
+        if (eng.laserCooldown > 0) eng.laserCooldown = Math.max(0, eng.laserCooldown - dt);
+        if (!eng.attached && eng.laserCooldown <= 0) {
+          fireLasers();
+        }
+      }
+      if (eng.shieldTimer > 0) eng.shieldTimer = Math.max(0, eng.shieldTimer - dt);
+      if (eng.slowTimer > 0) eng.slowTimer = Math.max(0, eng.slowTimer - dt);
+      if (eng.magnetTimer > 0) {
+        eng.magnetTimer = Math.max(0, eng.magnetTimer - dt);
+        if (eng.magnetTimer <= 0) {
+          for (const b of eng.balls) b.caughtOffset = null;
+        }
+      }
+
+      eng.paddleX = clamp(
+        eng.paddleX,
+        WALL_PAD + eng.paddleW / 2,
+        LOGICAL_W - WALL_PAD - eng.paddleW / 2
+      );
+
+      // Update Laser Bolts
+      for (let li = eng.lasers.length - 1; li >= 0; li--) {
+        const l = eng.lasers[li];
+        l.y += l.vy * dt;
+        if (l.y < TOP_WALL) {
+          eng.lasers.splice(li, 1);
+          continue;
+        }
+        let hit = false;
+        for (let bi = eng.bricks.length - 1; bi >= 0; bi--) {
+          const br = eng.bricks[bi];
+          if (l.x >= br.x && l.x <= br.x + br.w && l.y >= br.y && l.y <= br.y + br.h) {
+            if (br.kind === 'steel') {
+              spawnParticles(l.x, l.y, '#CBD5E1', 4);
+              soundFX.bounce();
+            } else {
+              br.hp -= 1;
+              if (br.hp <= 0) {
+                destroyBrick(bi);
+              } else {
+                spawnParticles(l.x, l.y, br.highlight, 4);
+                soundFX.bounce();
+              }
+            }
+            hit = true;
+            break;
+          }
+        }
+        if (hit) eng.lasers.splice(li, 1);
+      }
+
+      if (eng.attached && eng.balls[0]) {
+        const b = eng.balls[0];
+        b.x = eng.paddleX;
+        b.y = PADDLE_Y - BALL_R - 2;
+        b.trail.length = 0;
+      } else {
+        const timeScale = eng.slowTimer > 0 ? 0.72 : 1;
+        const subSteps = 2;
+        const subDt = (dt * timeScale) / subSteps;
+
+        for (let step = 0; step < subSteps; step++) {
+          for (const b of eng.balls) {
+            if (b.caughtOffset !== null) {
+              b.x = clamp(
+                eng.paddleX + b.caughtOffset,
+                WALL_PAD + BALL_R,
+                LOGICAL_W - WALL_PAD - BALL_R
+              );
+              b.y = PADDLE_Y - BALL_R - 1;
+              b.trail.length = 0;
+              continue;
+            }
+
+            if (step === 0) {
+              b.trail.unshift({ x: b.x, y: b.y });
+              if (b.trail.length > 8) b.trail.pop();
+            }
+
+            b.x += b.vx * subDt;
+            b.y += b.vy * subDt;
+
+            if (b.x - BALL_R < WALL_PAD) {
+              b.x = WALL_PAD + BALL_R;
+              b.vx = Math.abs(b.vx);
+              soundFX.bounce();
+            } else if (b.x + BALL_R > LOGICAL_W - WALL_PAD) {
+              b.x = LOGICAL_W - WALL_PAD - BALL_R;
+              b.vx = -Math.abs(b.vx);
+              soundFX.bounce();
+            }
+
+            if (b.y - BALL_R < TOP_WALL) {
+              b.y = TOP_WALL + BALL_R;
+              b.vy = Math.abs(b.vy);
+              soundFX.bounce();
+            }
+
+            // Shield safety floor bounce
+            if (eng.shieldTimer > 0 && b.vy > 0 && b.y + BALL_R >= SHIELD_Y) {
+              b.y = SHIELD_Y - BALL_R - 1;
+              b.vy = -Math.abs(b.vy);
+              spawnParticles(b.x, SHIELD_Y, '#22D3EE', 6);
+              soundFX.bounce();
+            }
+
+            const pLeft = eng.paddleX - eng.paddleW / 2;
+            const pRight = eng.paddleX + eng.paddleW / 2;
+            if (
+              b.vy > 0 &&
+              b.y + BALL_R >= PADDLE_Y &&
+              b.y - BALL_R <= PADDLE_Y + PADDLE_H &&
+              b.x + BALL_R >= pLeft &&
+              b.x - BALL_R <= pRight
+            ) {
+              const offset = clamp((b.x - eng.paddleX) / (eng.paddleW / 2), -1, 1);
+              const curSpeed = Math.hypot(b.vx, b.vy);
+              const maxSpd = 740 * getSpeedMult();
+              const nextSpeed = Math.min(maxSpd, Math.max(460 * getSpeedMult(), curSpeed * 1.015));
+              const angle = offset * 1.12;
+              b.vx = Math.sin(angle) * nextSpeed;
+              b.vy = -Math.cos(angle) * nextSpeed;
+              b.y = PADDLE_Y - BALL_R - 0.5;
+              eng.combo = 0;
+              eng.paddleRecoil = 4.5;
+              if (eng.magnetTimer > 0) {
+                b.caughtOffset = b.x - eng.paddleX;
+                spawnParticles(b.x, PADDLE_Y, '#F472B6', 6);
+              } else {
+                spawnParticles(b.x, PADDLE_Y, '#FDBA74', 6);
+              }
+              soundFX.bump();
+            }
+
+            for (let bi = eng.bricks.length - 1; bi >= 0; bi--) {
+              const br = eng.bricks[bi];
+              const cx = clamp(b.x, br.x, br.x + br.w);
+              const cy = clamp(b.y, br.y, br.y + br.h);
+              const dx = b.x - cx;
+              const dy = b.y - cy;
+
+              if (dx * dx + dy * dy <= BALL_R * BALL_R) {
+                const isSteel = br.kind === 'steel';
+                if (!b.fire || isSteel) {
+                  const overlapLeft = Math.abs(b.x - br.x);
+                  const overlapRight = Math.abs(b.x - (br.x + br.w));
+                  const overlapTop = Math.abs(b.y - br.y);
+                  const overlapBottom = Math.abs(b.y - (br.y + br.h));
+                  const minX = Math.min(overlapLeft, overlapRight);
+                  const minY = Math.min(overlapTop, overlapBottom);
+                  if (minX < minY) {
+                    b.vx = b.x < br.x + br.w / 2 ? -Math.abs(b.vx) : Math.abs(b.vx);
+                  } else {
+                    b.vy = b.y < br.y + br.h / 2 ? -Math.abs(b.vy) : Math.abs(b.vy);
+                  }
+                }
+
+                if (Math.abs(b.vy) < 135) {
+                  b.vy = b.vy >= 0 ? 155 : -155;
+                }
+
+                if (isSteel) {
+                  spawnParticles(cx, cy, '#E2E8F0', 5);
+                  soundFX.bounce();
+                  break;
+                }
+
+                br.hp -= b.fire ? 2 : 1;
+                if (br.hp <= 0) {
+                  eng.shakeTimer = Math.max(eng.shakeTimer, b.fire ? 0.1 : 0.045);
+                  destroyBrick(bi);
+                } else {
+                  spawnParticles(cx, cy, br.highlight, 5);
+                  soundFX.bounce();
+                }
+
+                if (!b.fire) break;
+              }
+            }
+          }
+        }
+
+        eng.balls = eng.balls.filter((b) => b.y - BALL_R <= LOGICAL_H + 16);
+
+        if (eng.balls.length === 0) {
+          eng.lives -= 1;
+          eng.combo = 0;
+          eng.wideTimer = 0;
+          eng.fireTimer = 0;
+          eng.laserTimer = 0;
+          eng.shieldTimer = 0;
+          eng.slowTimer = 0;
+          eng.magnetTimer = 0;
+          eng.paddleW = BASE_PADDLE_W;
+          eng.lasers = [];
+          soundFX.miss();
+          if (eng.lives <= 0) {

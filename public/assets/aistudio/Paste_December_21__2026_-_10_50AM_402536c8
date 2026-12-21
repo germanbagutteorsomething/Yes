@@ -1,0 +1,951 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Maximize2,
+  Minimize2,
+  Pause,
+  Play,
+  Plane,
+  Rocket,
+  RotateCcw,
+  Sparkles,
+  Trophy,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { soundFX } from '../utils/sound';
+import { loadScoreBoard, saveGameResult } from '../utils/scores';
+
+type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
+type SkinId = 'dino' | 'plane' | 'rocket';
+
+interface SkinConfig {
+  id: SkinId;
+  name: string;
+  shortDesc: string;
+  explosion: boolean;
+}
+
+const SKINS: SkinConfig[] = [
+  { id: 'dino', name: 'T-Rex', shortDesc: 'Kakteen & Flugsaurier', explosion: false },
+  { id: 'plane', name: 'Flieger', shortDesc: 'Türme, Ballons & Boom!', explosion: true },
+  { id: 'rocket', name: 'Rakete', shortDesc: 'Kristalle, Asteroiden & Boom!', explosion: true },
+];
+
+const SKIN_STORAGE_KEY = 'spielhalle_dino_skin_v1';
+
+function loadSavedSkin(): SkinId {
+  try {
+    const raw = localStorage.getItem(SKIN_STORAGE_KEY);
+    if (raw === 'dino' || raw === 'plane' || raw === 'rocket') return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return 'dino';
+}
+
+const LOGICAL_W = 900;
+const LOGICAL_H = 300;
+const GROUND_Y = 248;
+const DINO_X = 78;
+
+// Pixel-art scale (each bitmap pixel = 3 logical pixels)
+const PX = 3;
+
+const GRAVITY = 2150;
+const FAST_DROP_GRAVITY = 5200;
+const JUMP_VY = -720;
+const BASE_SPEED = 390;
+const MAX_SPEED = 880;
+const SPEED_ACCEL = 11; // px/s gained per second
+
+// Compact pixel-art sprites (# = filled pixel, . = transparent)
+const DINO_STAND = [
+  '..........########',
+  '.........##.#.####',
+  '.........#########',
+  '.........#########',
+  '.........#####....',
+  '.........########.',
+  '........#####.....',
+  '....#.#######.....',
+  '#..#########......',
+  '##.##########.....',
+  '###.########.#....',
+  '###########.......',
+  '.#########........',
+  '..#######.........',
+  '...##..##.........',
+  '...##..#..........',
+  '...#...#..........',
+  '...##..##.........',
+];
+
+const DINO_RUN_1 = [
+  '..........########',
+  '.........##.#.####',
+  '.........#########',
+  '.........#########',
+  '.........#####....',
+  '.........########.',
+  '........#####.....',
+  '....#.#######.....',
+  '#..#########......',
+  '##.##########.....',
+  '###.########.#....',
+  '###########.......',
+  '.#########........',
+  '..#######.........',
+  '...##..##.........',
+  '...##...#.........',
+  '...##...##........',
+  '....##............',
+];
+
+const DINO_RUN_2 = [
+  '..........########',
+  '.........##.#.####',
+  '.........#########',
+  '.........#########',
+  '.........#####....',
+  '.........########.',
+  '........#####.....',
+  '....#.#######.....',
+  '#..#########......',
+  '##.##########.....',
+  '###.########.#....',
+  '###########.......',
+  '.#########........',
+  '..#######.........',
+  '...##..##.........',
+  '....#..##.........',
+  '....##.##.........',
+  '.......##.........',
+];
+
+const DINO_DEAD = [
+  '..........########',
+  '.........#.X#.####',
+  '.........#X#X#####',
+  '.........#########',
+  '.........#####....',
+  '.........########.',
+  '........#####.....',
+  '....#.#######.....',
+  '#..#########......',
+  '##.##########.....',
+  '###.########.#....',
+  '###########.......',
+  '.#########........',
+  '..#######.........',
+  '...##..##.........',
+  '...##..##.........',
+  '...#...#..........',
+  '...##..##.........',
+];
+
+const DINO_DUCK_1 = [
+  '................########',
+  '...............##.#.####',
+  '#..##.##################',
+  '##.#####################',
+  '.##################.....',
+  '..################.#....',
+  '...#############........',
+  '....#####..#####........',
+  '.....##......##.........',
+  '.....##......###........',
+  '......##................',
+];
+
+const DINO_DUCK_2 = [
+  '................########',
+  '...............##.#.####',
+  '#..##.##################',
+  '##.#####################',
+  '.##################.....',
+  '..################.#....',
+  '...#############........',
+  '....#####..#####........',
+  '......#.....##..........',
+  '......##....##..........',
+  '............###.........',
+];
+
+const BIRD_1 = [
+  '.....#...........',
+  '....###..........',
+  '...#####.........',
+  '..##.#.####......',
+  '##########.###...',
+  '..###############',
+  '....###########..',
+  '......#####......',
+  '.......###.......',
+];
+
+const BIRD_2 = [
+  '.......###.......',
+  '......#####......',
+  '..##.#.####......',
+  '##########.###...',
+  '..###############',
+  '....###########..',
+  '....####.........',
+  '...###...........',
+  '..##.............',
+];
+
+type ObstacleKind = 'cactus-sm' | 'cactus-lg' | 'bird';
+
+interface Obstacle {
+  id: number;
+  kind: ObstacleKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  count: number;
+  wingOffset: number;
+}
+
+interface Cloud {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+interface GroundBump {
+  x: number;
+  w: number;
+  yOff: number;
+}
+
+interface Star {
+  x: number;
+  y: number;
+  size: number;
+  twinkle: number;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  gravity: number;
+  kind: 'spark' | 'smoke' | 'debris' | 'trail';
+}
+
+interface Shockwave {
+  x: number;
+  y: number;
+  r: number;
+  maxR: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+let dinoAudioCtx: AudioContext | null = null;
+function playDinoTone(kind: 'jump' | 'score' | 'die' | 'explode') {
+  if (soundFX.isMuted()) return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!dinoAudioCtx) dinoAudioCtx = new AudioCtx();
+    if (dinoAudioCtx.state === 'suspended') {
+      void dinoAudioCtx.resume();
+    }
+    const ctx = dinoAudioCtx;
+    const now = ctx.currentTime;
+
+    if (kind === 'jump') {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(240, now);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.085);
+      gain.gain.setValueAtTime(0.06, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } else if (kind === 'score') {
+      [587.33, 880].forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        const t = now + i * 0.085;
+        osc.frequency.setValueAtTime(freq, t);
+        gain.gain.setValueAtTime(0.06, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.12);
+      });
+    } else if (kind === 'explode') {
+      // Filtered noise burst for crunchy arcade explosion
+      const dur = 0.55;
+      const sampleCount = Math.floor(ctx.sampleRate * dur);
+      const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < sampleCount; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / sampleCount, 1.5);
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1400, now);
+      filter.frequency.exponentialRampToValueAtTime(120, now + dur);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.22, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(now);
+
+      // Sub-bass boom punch
+      const sub = ctx.createOscillator();
+      const sGain = ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(145, now);
+      sub.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+      sGain.gain.setValueAtTime(0.24, now);
+      sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+      sub.connect(sGain);
+      sGain.connect(ctx.destination);
+      sub.start(now);
+      sub.stop(now + 0.46);
+    } else {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(65, now + 0.24);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    }
+  } catch {
+    // Ignore audio errors on restricted devices
+  }
+}
+
+function drawBitmap(
+  ctx: CanvasRenderingContext2D,
+  sprite: string[],
+  x: number,
+  y: number,
+  color: string,
+  eyeColor?: string,
+  px: number = PX
+) {
+  for (let row = 0; row < sprite.length; row++) {
+    const line = sprite[row];
+    for (let col = 0; col < line.length; col++) {
+      const ch = line[col];
+      if (ch === '#') {
+        ctx.fillStyle = color;
+        ctx.fillRect(Math.round(x + col * px), Math.round(y + row * px), px, px);
+      } else if (ch === 'X' && eyeColor) {
+        ctx.fillStyle = eyeColor;
+        ctx.fillRect(Math.round(x + col * px), Math.round(y + row * px), px, px);
+      }
+    }
+  }
+}
+
+function drawCactus(
+  ctx: CanvasRenderingContext2D,
+  obs: Obstacle,
+  color: string,
+  highlight: string
+) {
+  const isLarge = obs.kind === 'cactus-lg';
+  const unitW = isLarge ? 26 : 18;
+  const gap = 4;
+
+  for (let i = 0; i < obs.count; i++) {
+    const cx = Math.round(obs.x + i * (unitW + gap));
+    const h = isLarge ? (i % 2 === 0 ? obs.h : Math.round(obs.h * 0.86)) : obs.h - (i % 2) * 6;
+    const topY = GROUND_Y - h;
+    const stemW = isLarge ? 10 : 8;
+    const stemX = Math.round(cx + (unitW - stemW) / 2);
+
+    ctx.fillStyle = color;
+    ctx.fillRect(stemX, topY + 2, stemW, h - 2);
+    ctx.fillRect(stemX + 2, topY, stemW - 4, 2);
+
+    const lArmY = topY + Math.round(h * 0.34);
+    const armH = isLarge ? 16 : 11;
+    ctx.fillRect(cx, lArmY, stemX - cx, 5);
+    ctx.fillRect(cx, lArmY - armH + 5, 5, armH);
+
+    const rArmY = topY + Math.round(h * 0.24);
+    const rArmX = stemX + stemW;
+    const rArmW = cx + unitW - rArmX;
+    ctx.fillRect(rArmX, rArmY + 8, rArmW, 5);
+    ctx.fillRect(cx + unitW - 5, rArmY - 6, 5, 19);
+
+    ctx.fillStyle = highlight;
+    ctx.fillRect(stemX + 2, topY + 4, 2, Math.max(4, h - 10));
+  }
+}
+
+function drawTower(
+  ctx: CanvasRenderingContext2D,
+  obs: Obstacle,
+  isNight: number,
+  animTimer: number
+) {
+  const isLarge = obs.kind === 'cactus-lg';
+  const unitW = isLarge ? 26 : 18;
+  const gap = 4;
+  const stoneMain = isNight > 0.5 ? '#64748B' : '#78716C';
+  const stoneDark = isNight > 0.5 ? '#475569' : '#57534E';
+  const stoneLight = isNight > 0.5 ? '#94A3B8' : '#A8A29E';
+  const windowGlow = isNight > 0.35 ? '#FDE047' : '#334155';
+  const flagColors = ['#EF4444', '#3B82F6', '#F59E0B'];
+
+  for (let i = 0; i < obs.count; i++) {
+    const cx = Math.round(obs.x + i * (unitW + gap));
+    const h = isLarge
+      ? i % 2 === 0
+        ? obs.h + 4
+        : Math.round(obs.h * 0.88)
+      : obs.h - (i % 2) * 5;
+    const topY = GROUND_Y - h;
+
+    // Tower body (castle watchtower silhouette)
+    ctx.fillStyle = stoneMain;
+    ctx.fillRect(cx + 2, topY + 6, unitW - 4, h - 6);
+
+    // Side shadow & highlight for 3D arcade depth
+    ctx.fillStyle = stoneDark;
+    ctx.fillRect(cx + unitW - 6, topY + 6, 4, h - 6);
+    ctx.fillStyle = stoneLight;
+    ctx.fillRect(cx + 2, topY + 6, 3, h - 6);
+
+    // Horizontal stone brick courses
+    ctx.fillStyle = stoneDark;
+    for (let by = topY + 14; by < GROUND_Y - 6; by += 8) {
+      ctx.fillRect(cx + 3, by, unitW - 6, 1);
+    }
+
+    // Battlements / crenellations
+    ctx.fillStyle = stoneLight;
+    ctx.fillRect(cx, topY + 4, unitW, 4);
+    ctx.fillStyle = stoneMain;
+    const merlonW = isLarge ? 6 : 4;
+    for (let mx = cx; mx < cx + unitW - 1; mx += merlonW + 4) {
+      ctx.fillRect(mx, topY, Math.min(merlonW, cx + unitW - mx), 5);
+    }
+
+    // Tiny arched castle window
+    const winW = isLarge ? 6 : 4;
+    const winX = Math.round(cx + (unitW - winW) / 2);
+    ctx.fillStyle = windowGlow;
+    ctx.fillRect(winX, topY + 13, winW, 7);
+    if (isLarge && h > 34) {
+      ctx.fillRect(winX, topY + 26, winW, 6);
+    }
+
+    // Little waving pennant flag on primary tower
+    if (i === 0 || isLarge) {
+      const poleX = Math.round(cx + unitW / 2);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(poleX, topY - 12, 2, 12);
+      ctx.fillStyle = flagColors[(obs.id + i) % flagColors.length];
+      const wave = Math.sin(animTimer * 10 + i) > 0 ? 1 : 0;
+      ctx.fillRect(poleX + 2, topY - 11 + wave, 8, 4);
+      ctx.fillRect(poleX + 6, topY - 10 + wave, 5, 2);
+    }
+  }
+}
+
+function drawCrystal(ctx: CanvasRenderingContext2D, obs: Obstacle, animTimer: number) {
+  const isLarge = obs.kind === 'cactus-lg';
+  const unitW = isLarge ? 26 : 18;
+  const gap = 4;
+  const palette = ['#22D3EE', '#A855F7', '#38BDF8'];
+
+  for (let i = 0; i < obs.count; i++) {
+    const cx = Math.round(obs.x + i * (unitW + gap));
+    const h = isLarge
+      ? i % 2 === 0
+        ? obs.h + 4
+        : Math.round(obs.h * 0.85)
+      : obs.h - (i % 2) * 5;
+    const topY = GROUND_Y - h;
+    const color = palette[(obs.id + i) % palette.length];
+    const pulse = 0.78 + 0.22 * Math.sin(animTimer * 6 + i);
+
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(cx + 2, GROUND_Y);
+    ctx.lineTo(cx + 4, topY + 12);
+    ctx.lineTo(cx + unitW / 2, topY);
+    ctx.lineTo(cx + unitW - 4, topY + 12);
+    ctx.lineTo(cx + unitW - 2, GROUND_Y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Specular shard highlight
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(cx + 7, GROUND_Y - 4);
+    ctx.lineTo(cx + 8, topY + 13);
+    ctx.lineTo(cx + unitW / 2, topY + 3);
+    ctx.lineTo(cx + unitW / 2, GROUND_Y - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawBalloon(ctx: CanvasRenderingContext2D, obs: Obstacle, animTimer: number) {
+  const bx = Math.round(obs.x + 22);
+  const by = Math.round(obs.y + 11 + Math.sin(animTimer * 4 + obs.wingOffset) * 2);
+  const colors = ['#EF4444', '#F59E0B', '#3B82F6'];
+  const main = colors[obs.id % colors.length];
+
+  // Envelope
+  ctx.fillStyle = main;
+  ctx.fillRect(bx - 12, by - 10, 24, 16);
+  ctx.fillRect(bx - 8, by - 14, 16, 4);
+  ctx.fillRect(bx - 8, by + 6, 16, 4);
+
+  // Cream stripe
+  ctx.fillStyle = '#FEF3C7';
+  ctx.fillRect(bx - 3, by - 12, 6, 20);
+
+  // Ropes & basket
+  ctx.fillStyle = '#78350F';
+  ctx.fillRect(bx - 4, by + 10, 1, 5);
+  ctx.fillRect(bx + 3, by + 10, 1, 5);
+  ctx.fillStyle = '#92400E';
+  ctx.fillRect(bx - 6, by + 15, 12, 6);
+}
+
+function drawAsteroid(ctx: CanvasRenderingContext2D, obs: Obstacle, animTimer: number) {
+  const ax = Math.round(obs.x + obs.w / 2);
+  const ay = Math.round(obs.y + obs.h / 2);
+  ctx.save();
+  ctx.translate(ax, ay);
+  ctx.rotate(animTimer * 2.2 + obs.wingOffset);
+  ctx.fillStyle = '#64748B';
+  ctx.fillRect(-14, -10, 28, 20);
+  ctx.fillRect(-10, -14, 20, 28);
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillRect(-10, -8, 8, 6);
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(4, 2, 7, 6);
+  ctx.fillRect(-4, 6, 5, 5);
+  ctx.restore();
+}
+
+function drawPlaneSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  ducking: boolean,
+  animTimer: number,
+  dead: boolean
+) {
+  if (dead) return; // Hidden behind explosion particles!
+  ctx.save();
+  const cx = Math.round(x + 28);
+  const cy = Math.round(y + (ducking ? 20 : 28));
+  ctx.translate(cx, cy);
+  if (ducking) ctx.rotate(0.18);
+
+  // Tail fin
+  ctx.fillStyle = '#DC2626';
+  ctx.fillRect(-26, -15, 10, 10);
+  ctx.fillStyle = '#FEF3C7';
+  ctx.fillRect(-24, -13, 4, 4);
+
+  // Fuselage
+  ctx.fillStyle = '#EF4444';
+  ctx.fillRect(-22, -6, 44, 14);
+  ctx.fillStyle = '#FEF3C7';
+  ctx.fillRect(-22, 0, 40, 4);
+  ctx.fillStyle = '#B91C1C';
+  ctx.fillRect(-22, 6, 38, 3);
+
+  // Cockpit & scarf pilot
+  ctx.fillStyle = '#0EA5E9';
+  ctx.fillRect(-4, -12, 12, 6);
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(-6, -13, 14, 2);
+  // Fluttering white scarf
+  const scarfWave = Math.sin(animTimer * 24) > 0 ? 1 : -1;
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(-16, -11, 10, 3);
+  ctx.fillRect(-24, -11 + scarfWave, 9, 2);
+
+  // Biplane top & bottom wings
+  ctx.fillStyle = '#FDE047';
+  ctx.fillRect(-8, -17, 22, 4);
+  ctx.fillRect(-6, 7, 20, 4);
+  ctx.fillStyle = '#78350F';
+  ctx.fillRect(0, -13, 2, 20);
+  ctx.fillRect(8, -13, 2, 20);
+
+  // Landing wheel
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(2, 12, 8, 6);
+  ctx.fillStyle = '#94A3B8';
+  ctx.fillRect(4, 14, 4, 2);
+
+  // Spinning nose propeller
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(21, -3, 4, 8);
+  const propTall = Math.floor(animTimer * 35) % 2 === 0;
+  ctx.fillStyle = '#E2E8F0';
+  if (propTall) {
+    ctx.fillRect(24, -17, 3, 34);
+  } else {
+    ctx.fillRect(24, -9, 3, 18);
+  }
+
+  ctx.restore();
+}
+
+function drawRocketSprite(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  ducking: boolean,
+  animTimer: number,
+  dead: boolean
+) {
+  if (dead) return;
+  ctx.save();
+  const cx = Math.round(x + 28);
+  const cy = Math.round(y + (ducking ? 20 : 28));
+  ctx.translate(cx, cy);
+  if (ducking) ctx.rotate(0.14);
+
+  // Thruster flame
+  const flameLen = 10 + Math.floor((Math.sin(animTimer * 40) + 1) * 7);
+  ctx.fillStyle = '#F97316';
+  ctx.fillRect(-24 - flameLen, -6, flameLen, 12);
+  ctx.fillStyle = '#FDE047';
+  ctx.fillRect(-22 - Math.round(flameLen * 0.6), -3, Math.round(flameLen * 0.6), 6);
+
+  // Fins
+  ctx.fillStyle = '#EF4444';
+  ctx.fillRect(-22, -16, 12, 8);
+  ctx.fillRect(-22, 8, 12, 8);
+
+  // Rocket body
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(-20, -9, 34, 18);
+  ctx.fillStyle = '#CBD5E1';
+  ctx.fillRect(-20, 4, 34, 5);
+
+  // Nose cone
+  ctx.fillStyle = '#EF4444';
+  ctx.fillRect(14, -8, 6, 16);
+  ctx.fillRect(20, -5, 5, 10);
+  ctx.fillRect(25, -2, 3, 4);
+
+  // Window porthole
+  ctx.fillStyle = '#38BDF8';
+  ctx.fillRect(0, -5, 9, 9);
+  ctx.fillStyle = '#0EA5E9';
+  ctx.fillRect(2, -3, 5, 5);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(1, -4, 3, 3);
+
+  ctx.restore();
+}
+
+interface DinoRunnerProps {
+  onScoreRecorded?: () => void;
+}
+
+export const DinoRunner: React.FC<DinoRunnerProps> = ({ onScoreRecorded }) => {
+  const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
+  const [skin, setSkin] = useState<SkinId>(() => loadSavedSkin());
+  const [score, setScore] = useState<number>(0);
+  const [highScore, setHighScore] = useState<number>(() => {
+    const board = loadScoreBoard();
+    return board['dino-runner']?.highScore ?? 0;
+  });
+  const [isNight, setIsNight] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(soundFX.isMuted());
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [pressedUI, setPressedUI] = useState<{ duck: boolean; jump: boolean }>({
+    duck: false,
+    jump: false,
+  });
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const stateRef = useRef<GameState>('TITLE_MENU');
+  const skinRef = useRef<SkinId>(skin);
+  const onScoreRecordedRef = useRef(onScoreRecorded);
+  const gameOverTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    onScoreRecordedRef.current = onScoreRecorded;
+  }, [onScoreRecorded]);
+
+  useEffect(() => {
+    stateRef.current = gameState;
+  }, [gameState]);
+
+  useEffect(() => {
+    skinRef.current = skin;
+    try {
+      localStorage.setItem(SKIN_STORAGE_KEY, skin);
+    } catch {
+      // ignore storage errors
+    }
+  }, [skin]);
+
+  useEffect(() => {
+    return () => {
+      if (gameOverTimerRef.current !== null) {
+        window.clearTimeout(gameOverTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Multi-touch & keyboard input refs
+  const keysRef = useRef<Record<string, boolean>>({});
+  const activePointersRef = useRef<{ duck: Set<number>; jump: Set<number> }>({
+    duck: new Set(),
+    jump: new Set(),
+  });
+
+  const syncTouchState = useCallback(() => {
+    const nextDuck = activePointersRef.current.duck.size > 0;
+    const nextJump = activePointersRef.current.jump.size > 0;
+    setPressedUI((prev) =>
+      prev.duck === nextDuck && prev.jump === nextJump
+        ? prev
+        : { duck: nextDuck, jump: nextJump }
+    );
+  }, []);
+
+  const resetInputs = useCallback(() => {
+    keysRef.current = {};
+    activePointersRef.current.duck.clear();
+    activePointersRef.current.jump.clear();
+    syncTouchState();
+  }, [syncTouchState]);
+
+  // Simulation state ref
+  const simRef = useRef({
+    dinoY: GROUND_Y - DINO_STAND.length * PX,
+    dinoVy: 0,
+    grounded: true,
+    ducking: false,
+    dead: false,
+    exploding: false,
+    speed: BASE_SPEED,
+    distance: 0,
+    scoreFloat: 0,
+    score: 0,
+    highScore: loadScoreBoard()['dino-runner']?.highScore ?? 0,
+    nextMilestone: 100,
+    flashTimer: 0,
+    shakeTime: 0,
+    shakeIntensity: 0,
+    nightFactor: 0,
+    targetNight: 0,
+    moonPhase: 0,
+    animTimer: 0,
+    trailTimer: 0,
+    spawnTimer: 1.0,
+    nextObsId: 1,
+    obstacles: [] as Obstacle[],
+    particles: [] as Particle[],
+    shockwaves: [] as Shockwave[],
+    clouds: [
+      { x: 180, y: 66, scale: 1.0 },
+      { x: 520, y: 48, scale: 0.85 },
+      { x: 810, y: 78, scale: 1.15 },
+    ] as Cloud[],
+    bumps: Array.from({ length: 24 }, (_, i) => ({
+      x: i * 44 + Math.random() * 22,
+      w: 3 + Math.floor(Math.random() * 10),
+      yOff: 5 + Math.floor(Math.random() * 10),
+    })) as GroundBump[],
+    stars: Array.from({ length: 20 }, () => ({
+      x: Math.random() * LOGICAL_W,
+      y: 20 + Math.random() * 125,
+      size: Math.random() > 0.6 ? 3 : 2,
+      twinkle: Math.random() * Math.PI * 2,
+    })) as Star[],
+    scoreSaved: false,
+  });
+
+  const spawnExplosion = (x: number, y: number, mode: 'plane' | 'rocket' | 'dust') => {
+    const sim = simRef.current;
+    if (mode === 'dust') {
+      for (let i = 0; i < 12; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 60 + Math.random() * 140;
+        sim.particles.push({
+          x,
+          y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 40,
+          size: 4 + Math.random() * 4,
+          color: i % 2 === 0 ? '#9CA3AF' : '#D1D5DB',
+          life: 0.4 + Math.random() * 0.25,
+          maxLife: 0.65,
+          gravity: 380,
+          kind: 'smoke',
+        });
+      }
+      return;
+    }
+
+    const isRocket = mode === 'rocket';
+    // Expanding shockwave rings
+    sim.shockwaves.push({
+      x,
+      y,
+      r: 8,
+      maxR: 110,
+      life: 0.45,
+      maxLife: 0.45,
+      color: isRocket ? '#38BDF8' : '#FDE047',
+    });
+    sim.shockwaves.push({
+      x,
+      y,
+      r: 4,
+      maxR: 72,
+      life: 0.3,
+      maxLife: 0.3,
+      color: '#FFFFFF',
+    });
+
+    // Bright fiery pixel sparks
+    const sparkPalette = isRocket
+      ? ['#FFFFFF', '#38BDF8', '#A855F7', '#FDE047', '#F97316']
+      : ['#FFFFFF', '#FEF08A', '#F97316', '#EF4444', '#DC2626'];
+    for (let i = 0; i < 48; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 90 + Math.random() * 340;
+      sim.particles.push({
+        x: x + (Math.random() - 0.5) * 16,
+        y: y + (Math.random() - 0.5) * 16,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 70,
+        size: 4 + Math.random() * 7,
+        color: sparkPalette[Math.floor(Math.random() * sparkPalette.length)],
+        life: 0.45 + Math.random() * 0.5,
+        maxLife: 0.95,
+        gravity: 480,
+        kind: 'spark',
+      });
+    }
+
+    // Thick smoke puffs rising upward
+    for (let i = 0; i < 20; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 30 + Math.random() * 140;
+      sim.particles.push({
+        x: x + (Math.random() - 0.5) * 20,
+        y: y + (Math.random() - 0.5) * 18,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 90,
+        size: 10 + Math.random() * 12,
+        color: i % 2 === 0 ? '#334155' : '#64748B',
+        life: 0.65 + Math.random() * 0.55,
+        maxLife: 1.2,
+        gravity: -85,
+        kind: 'smoke',
+      });
+    }
+
+    // Tumbling stone/metal debris chunks
+    const debrisPalette = isRocket
+      ? ['#CBD5E1', '#22D3EE', '#EF4444']
+      : ['#78716C', '#EF4444', '#FDE047', '#57534E'];
+    for (let i = 0; i < 16; i++) {
+      sim.particles.push({
+        x: x + (Math.random() - 0.5) * 12,
+        y: y + (Math.random() - 0.5) * 12,
+        vx: (Math.random() - 0.35) * 320,
+        vy: -160 - Math.random() * 240,
+        size: 5 + Math.random() * 5,
+        color: debrisPalette[Math.floor(Math.random() * debrisPalette.length)],
+        life: 0.75 + Math.random() * 0.5,
+        maxLife: 1.25,
+        gravity: 900,
+        kind: 'debris',
+      });
+    }
+
+    sim.shakeTime = 0.45;
+    sim.shakeIntensity = 12;
+  };
+
+  const startGame = useCallback(() => {
+    if (gameOverTimerRef.current !== null) {
+      window.clearTimeout(gameOverTimerRef.current);
+      gameOverTimerRef.current = null;
+    }
+    const sim = simRef.current;
+    sim.dinoY = GROUND_Y - DINO_STAND.length * PX;
+    sim.dinoVy = 0;
+    sim.grounded = true;
+    sim.ducking = false;
+    sim.dead = false;
+    sim.exploding = false;
+    sim.speed = BASE_SPEED;
+    sim.distance = 0;
+    sim.scoreFloat = 0;
+    sim.score = 0;
+    sim.nextMilestone = 100;
+    sim.flashTimer = 0;
+    sim.shakeTime = 0;
+    sim.shakeIntensity = 0;
+    sim.nightFactor = 0;
+    sim.targetNight = 0;
+    sim.animTimer = 0;
+    sim.trailTimer = 0;
+    sim.spawnTimer = 0.95;
+    sim.obstacles = [];
+    sim.particles = [];
+    sim.shockwaves = [];
+    sim.scoreSaved = false;
+
+    setScore(0);
+    setIsNight(false);
+    setGameState('PLAYING');
+    stateRef.current = 'PLAYING';
+    playDinoTone('jump');
+  }, []);
+
+  const triggerJump = useCallback(() => {
+    const cur = stateRef.current;
+    if (cur === 'TITLE_MENU' || cur === 'GAME_OVER') {
+      startGame();
+      return;
+    }

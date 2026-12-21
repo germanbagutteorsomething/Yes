@@ -3,6 +3,7 @@ import {
   Anchor,
   ArrowRight,
   Award,
+  Blocks,
   CarFront,
   CheckCircle2,
   CircleDot,
@@ -13,11 +14,13 @@ import {
   Flame,
   Gauge,
   Gift,
+  LayoutGrid,
   Lock,
   Moon,
   Mountain,
   Palette,
   Play,
+  Rocket,
   Settings,
   Shield,
   Snowflake,
@@ -70,6 +73,10 @@ import {
 } from '../utils/arcadeProgress';
 import {
   loadAutobahnProgress,
+  loadBatCaveProgress,
+  loadBlockBlastProgress,
+  loadBrickBlitzProgress,
+  loadDinoRunnerProgress,
   loadBrawlProgress,
   loadChessElo,
   loadCompletedEndgames,
@@ -117,6 +124,10 @@ interface GamesHubProps {
   onSelectSketch: () => void;
   onSelectHookshot: () => void;
   onSelectAutobahn: () => void;
+  onSelectBatCave: () => void;
+  onSelectBlockBlast: () => void;
+  onSelectBrickBlitz: () => void;
+  onSelectDinoRunner: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   soundEnabled: boolean;
@@ -136,7 +147,7 @@ interface GamesHubProps {
   onPrefetchGame?: (key: PrefetchableGameKey) => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -150,6 +161,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectSketch,
   onSelectHookshot,
   onSelectAutobahn,
+  onSelectBatCave,
+  onSelectBlockBlast,
+  onSelectBrickBlitz,
+  onSelectDinoRunner,
   darkMode,
   onToggleDarkMode,
   soundEnabled,
@@ -183,6 +198,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     sketch: false,
     hookshot: false,
     autobahn: false,
+    batcave: true,
+    blockblast: true,
+    brickblitz: true,
+    dinorunner: true,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
   const [lockerFilter, setLockerFilter] = useState<'all' | 'fx-titles' | ArcadeGameId>('all');
@@ -239,6 +258,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const sketch = loadSketchProgress();
     const hookshot = loadHookshotProgress();
     const autobahn = loadAutobahnProgress();
+    const batcave = loadBatCaveProgress();
+    const blockblast = loadBlockBlastProgress();
+    const brickblitz = loadBrickBlitzProgress();
+    const dinorunner = loadDinoRunnerProgress();
     const chessElo = loadChessElo();
 
     let bestDriftScore = 0;
@@ -283,6 +306,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       sketch,
       hookshot,
       autobahn,
+      batcave,
+      blockblast,
+      brickblitz,
+      dinorunner,
       chessElo,
     };
   }, []);
@@ -332,6 +359,14 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           return Math.max(summary.hookshot.deliveriesCompleted, arcade.lifetimeCounters?.hookshotDeliveries ?? 0);
         case 'autobahn-driver':
           return Math.max(summary.autobahn.questsCompleted, arcade.lifetimeCounters?.autobahnQuests ?? 0);
+        case 'batcave-pilot':
+          return Math.max(summary.batcave.bestScore, arcade.lifetimeCounters?.batcaveBestScore ?? 0);
+        case 'blockblast-master':
+          return Math.max(summary.blockblast.totalLinesCleared, arcade.lifetimeCounters?.blockblastLines ?? 0);
+        case 'brickblitz-breaker':
+          return Math.max(summary.brickblitz.totalBricksBroken, arcade.lifetimeCounters?.brickblitzBricks ?? 0);
+        case 'dinorunner-sprinter':
+          return Math.max(summary.dinorunner.bestScore, arcade.lifetimeCounters?.dinorunnerBestScore ?? 0);
         default:
           return 0;
       }
@@ -514,6 +549,58 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <CarFront className="w-12 h-12 text-amber-300 opacity-85" aria-hidden="true" />,
       onLaunch: onSelectAutobahn,
     },
+    batcave: {
+      id: 'batcave',
+      shortLabel: 'Bat Cave',
+      title: 'Bat Cave',
+      kicker: '2D Cavern Flight · Crystal Orbs · Speed Scaling',
+      hook: 'Steuere deine Fledermaus durch enge Stalaktiten, schwebende Felsen und bewegliche Tore. Mit jedem Punkt steigt dein Tempo!',
+      ctaLabel: 'Play Bat Cave',
+      cover: '',
+      alt: 'Purple bat flying through a dark crystal cavern with amber echo orbs',
+      fallbackGradient: 'from-[#070A12] via-[#1B133A] to-[#0E172A]',
+      icon: <Moon className="w-12 h-12 text-purple-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectBatCave,
+    },
+    blockblast: {
+      id: 'blockblast',
+      shortLabel: 'Block Blast',
+      title: 'Block Blast',
+      kicker: '8×8 Gem Grid · Combos · All Clear Bonus',
+      hook: 'Ziehe bunte Block-Formen auf das 8×8-Raster, räume volle Reihen & Spalten ab und jage hohe Combo-Multiplikatoren!',
+      ctaLabel: 'Play Block Blast',
+      cover: '',
+      alt: 'Colorful gem blocks arranged on a dark 8x8 Block Blast puzzle grid',
+      fallbackGradient: 'from-[#0B111C] via-[#162033] to-[#1E1B2E]',
+      icon: <LayoutGrid className="w-12 h-12 text-orange-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectBlockBlast,
+    },
+    brickblitz: {
+      id: 'brickblitz',
+      shortLabel: 'Brick Blitz',
+      title: 'Brick Blitz',
+      kicker: '12 Handbuilt Levels · 8 Power-Ups · Endlos',
+      hook: 'Zerschlage bunte Steinmauern, Gold- & Power-Up-Blöcke mit Feuerball, Laser-Kanone, Multiball und Energieschild!',
+      ctaLabel: 'Play Brick Blitz',
+      cover: '',
+      alt: 'Brick Blitz arena with colorful layered bricks, laser paddle, and glowing ball trail',
+      fallbackGradient: 'from-[#070B14] via-[#0E1E38] to-[#1E1B2E]',
+      icon: <Blocks className="w-12 h-12 text-sky-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectBrickBlitz,
+    },
+    dinorunner: {
+      id: 'dinorunner',
+      shortLabel: 'Dino Runner',
+      title: 'Dino Runner',
+      kicker: 'Pixel Endless Runner · T-Rex · Flieger · Rakete',
+      hook: 'Springe über Kakteen, Türme und Kristalle, ducke dich unter Ballons & Asteroiden weg und knacke den Highscore!',
+      ctaLabel: 'Play Dino Runner',
+      cover: '',
+      alt: 'Pixel art endless runner with T-Rex, biplane, and rocket skins under a starry night sky',
+      fallbackGradient: 'from-[#0B1021] via-[#12263A] to-[#0E2F28]',
+      icon: <Rocket className="w-12 h-12 text-emerald-300 opacity-85" aria-hidden="true" />,
+      onLaunch: onSelectDinoRunner,
+    },
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
@@ -674,7 +761,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -1807,6 +1894,471 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+
+          {/* Card 12: Bat Cave */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('batcave')}
+            onFocus={() => onPrefetchGame?.('batcave')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-[#070A12] overflow-hidden">
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#070A12] via-[#161936] to-[#0B0F1A] relative">
+                <svg
+                  viewBox="0 0 320 180"
+                  className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <radialGradient id="sq8-bat-glow" cx="50%" cy="50%" r="50%">
+                      <stop offset="0%" stopColor="#A855F7" stopOpacity="0.48" />
+                      <stop offset="100%" stopColor="#A855F7" stopOpacity="0" />
+                    </radialGradient>
+                  </defs>
+                  {/* Stalactites & Stalagmites */}
+                  <polygon points="36,0 76,0 60,54 56,82 48,48" fill="#1E2538" />
+                  <line x1="56" y1="82" x2="56" y2="52" stroke="#38BDF8" strokeWidth="2" />
+                  <polygon points="224,0 268,0 250,48 246,74 238,44" fill="#1E2538" />
+                  <line x1="246" y1="74" x2="246" y2="48" stroke="#A855F7" strokeWidth="2" />
+                  <polygon points="150,180 198,180 182,126 174,104 164,132" fill="#1E2538" />
+                  <line x1="174" y1="104" x2="174" y2="132" stroke="#F59E0B" strokeWidth="2" />
+                  {/* Amber echo orbs */}
+                  <polygon points="246,112 254,122 246,132 238,122" fill="#FBBF24" stroke="#FEF3C7" strokeWidth="1.5" />
+                  <polygon points="56,120 62,128 56,136 50,128" fill="#FBBF24" stroke="#FEF3C7" strokeWidth="1.2" opacity="0.85" />
+                  {/* Purple flight trail */}
+                  <path d="M 38 96 Q 80 108 118 86" fill="none" stroke="#A855F7" strokeWidth="3.5" strokeLinecap="round" opacity="0.55" />
+                  {/* Bat aura & silhouette */}
+                  <circle cx="128" cy="84" r="36" fill="url(#sq8-bat-glow)" />
+                  <g transform="translate(128 84) rotate(-8)">
+                    <path d="M-2,-3 Q-18,-22 -30,-6 Q-18,4 -4,4 Z" fill="#4C1D95" />
+                    <ellipse cx="0" cy="0" rx="15" ry="11" fill="#6D28D9" />
+                    <polygon points="2,-9 7,-21 11,-7" fill="#7C3AED" />
+                    <polygon points="-4,-9 -1,-19 3,-9" fill="#7C3AED" />
+                    <path d="M-1,1 Q-16,-20 -28,2 L-16,8 L-8,6 Z" fill="#8B5CF6" stroke="#DDD6FE" strokeWidth="1.2" />
+                    <circle cx="8" cy="-2" r="2.7" fill="#FBBF24" />
+                    <circle cx="9" cy="-2" r="1.1" fill="#0F172A" />
+                    <polygon points="10,4 12,8 14,4" fill="#FFFFFF" />
+                  </g>
+                </svg>
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/55 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>One-Touch Arcade</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Crystal Orbs</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Speed Scaling</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Bat Cave
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Tippe oder halte zum Hochfliegen, lass los zum Sinken. Weiche Stalaktiten und beweglichen Toren aus — mit jedem Punkt steigt dein Tempo!
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Rekord{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.batcave.bestScore}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.batcave.runsPlayed > 0
+                      ? `Top ${summary.batcave.bestSpeedMultiplier.toFixed(1)}x · ${summary.batcave.runsPlayed} Flüge`
+                      : 'Noch kein Flug'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('batcave') && !isAdminUser}
+                  onClick={onSelectBatCave}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-purple-700 dark:hover:bg-purple-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('batcave')
+                      ? isAdminUser
+                        ? 'Play Bat Cave (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Bat Cave'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 13: Block Blast */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('blockblast')}
+            onFocus={() => onPrefetchGame?.('blockblast')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-[#0B111C] overflow-hidden">
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0B111C] via-[#131D2E] to-[#1A1629] relative">
+                <svg
+                  viewBox="0 0 320 180"
+                  className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                  aria-hidden="true"
+                >
+                  {/* Board outer frame */}
+                  <rect x="40" y="18" width="144" height="144" rx="10" fill="#141B29" stroke="rgba(255,255,255,0.14)" strokeWidth="1.5" />
+                  {/* 8x8 Subtle background grid cells */}
+                  {[0, 1, 2, 3, 4, 5, 6, 7].map((r) =>
+                    [0, 1, 2, 3, 4, 5, 6, 7].map((c) => (
+                      <rect
+                        key={`${r}-${c}`}
+                        x={48 + c * 16}
+                        y={26 + r * 16}
+                        width={14}
+                        height={14}
+                        rx="2.5"
+                        fill={(r + c) % 2 === 0 ? '#182234' : '#151E2E'}
+                      />
+                    ))
+                  )}
+                  {/* Highlighted clear-ready row 5 */}
+                  <rect x="47" y="105" width="130" height="16" rx="3" fill="rgba(250,204,21,0.2)" stroke="rgba(250,204,21,0.75)" strokeWidth="1.2" />
+                  {/* Colored gem blocks */}
+                  {[
+                    [0, 0, '#0EA5E9'], [0, 1, '#0EA5E9'], [1, 0, '#0EA5E9'],
+                    [0, 4, '#A855F7'], [0, 5, '#A855F7'], [1, 4, '#A855F7'], [1, 5, '#A855F7'],
+                    [2, 2, '#10B981'], [3, 2, '#10B981'], [3, 3, '#10B981'],
+                    [5, 0, '#F97316'], [5, 1, '#F97316'], [5, 2, '#F59E0B'], [5, 3, '#F59E0B'],
+                    [5, 5, '#EC4899'], [5, 6, '#EC4899'], [5, 7, '#EC4899'],
+                    [6, 1, '#10B981'], [7, 1, '#10B981'], [7, 2, '#10B981'],
+                    [6, 5, '#0EA5E9'], [6, 6, '#0EA5E9'],
+                    [4, 6, '#F59E0B'], [4, 7, '#F59E0B'],
+                  ].map(([r, c, col], i) => (
+                    <g key={i}>
+                      <rect x={48 + (c as number) * 16} y={26 + (r as number) * 16} width={14} height={14} rx="2.5" fill={col as string} />
+                      <rect x={50 + (c as number) * 16} y={28 + (r as number) * 16} width={10} height={4} rx="1" fill="#FFFFFF" opacity="0.32" />
+                    </g>
+                  ))}
+                  {/* Ghost block completing row 5 */}
+                  <rect x={112} y={106} width={14} height={14} rx="2.5" fill="#F97316" opacity="0.55" stroke="#FDBA74" strokeWidth="1" />
+                  {/* Right tray slots */}
+                  <rect x="206" y="22" width="76" height="40" rx="7" fill="#141B29" stroke="rgba(255,255,255,0.12)" strokeWidth="1.2" />
+                  <rect x="220" y="34" width="14" height="14" rx="2.5" fill="#F97316" />
+                  <rect x="236" y="34" width="14" height="14" rx="2.5" fill="#F97316" />
+                  <rect x="252" y="34" width="14" height="14" rx="2.5" fill="#F97316" />
+
+                  <rect x="206" y="70" width="76" height="40" rx="7" fill="#1E293B" stroke="#F97316" strokeWidth="1.6" />
+                  <rect x="228" y="77" width="12" height="12" rx="2" fill="#A855F7" />
+                  <rect x="242" y="77" width="12" height="12" rx="2" fill="#A855F7" />
+                  <rect x="228" y="91" width="12" height="12" rx="2" fill="#A855F7" />
+                  <rect x="242" y="91" width="12" height="12" rx="2" fill="#A855F7" />
+
+                  <rect x="206" y="118" width="76" height="40" rx="7" fill="#141B29" stroke="rgba(255,255,255,0.12)" strokeWidth="1.2" />
+                  <rect x="229" y="125" width="12" height="12" rx="2" fill="#10B981" />
+                  <rect x="229" y="139" width="12" height="12" rx="2" fill="#10B981" />
+                  <rect x="243" y="139" width="12" height="12" rx="2" fill="#10B981" />
+                </svg>
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/55 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>8×8 Puzzle</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Drag &amp; Tap</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Combo Multiplier</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Block Blast
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Platziere bunte Block-Formen auf dem 8×8-Feld, bilde volle Reihen &amp; Spalten und kassiere All-Clear- sowie Combo-Boni!
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Rekord{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.blockblast.bestScore}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.blockblast.runsPlayed > 0
+                      ? `Combo x${summary.blockblast.bestCombo} · ${summary.blockblast.totalLinesCleared} Linien`
+                      : 'Noch keine Runde'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('blockblast') && !isAdminUser}
+                  onClick={onSelectBlockBlast}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-orange-600 dark:hover:bg-orange-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('blockblast')
+                      ? isAdminUser
+                        ? 'Play Block Blast (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Block Blast'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 14: Brick Blitz */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('brickblitz')}
+            onFocus={() => onPrefetchGame?.('brickblitz')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-[#070B14] overflow-hidden">
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#070B14] via-[#0B1220] to-[#0F172A] relative">
+                <svg
+                  viewBox="0 0 320 180"
+                  className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                  aria-hidden="true"
+                >
+                  {/* Side glow walls */}
+                  <rect x="8" y="8" width="304" height="164" fill="none" stroke="#38BDF8" strokeWidth="1.5" opacity="0.5" />
+                  {/* Layered brick rows */}
+                  {[
+                    ['#FACC15', '#F97316', '#F97316', '#F97316', '#06B6D4', '#06B6D4', '#F97316', '#FACC15'],
+                    ['#F59E0B', '#F59E0B', '#475569', '#F59E0B', '#F59E0B', '#475569', '#F59E0B', '#F59E0B'],
+                    ['#38BDF8', '#38BDF8', '#38BDF8', null, null, '#38BDF8', '#38BDF8', '#38BDF8'],
+                    ['#10B981', '#A855F7', null, null, null, null, '#A855F7', '#10B981'],
+                  ].map((row, r) =>
+                    row.map((col, c) =>
+                      col ? (
+                        <g key={`${r}-${c}`}>
+                          <rect
+                            x={22 + c * 35}
+                            y={20 + r * 18}
+                            width={31}
+                            height={13}
+                            rx="3"
+                            fill={col}
+                          />
+                          <rect
+                            x={24 + c * 35}
+                            y={22 + r * 18}
+                            width={27}
+                            height={4}
+                            rx="1.5"
+                            fill="#FFFFFF"
+                            opacity="0.3"
+                          />
+                        </g>
+                      ) : null
+                    )
+                  )}
+                  {/* Falling power-up pill */}
+                  <rect x="144" y="96" width="32" height="11" rx="5.5" fill="#E11D48" stroke="#FFF1F2" strokeWidth="1" />
+                  <text x="160" y="104" textAnchor="middle" fill="#FFFFFF" fontSize="6" fontFamily="monospace" fontWeight="bold">LASER</text>
+                  {/* Ball trail & glowing ball */}
+                  <circle cx="198" cy="126" r="4" fill="#F97316" opacity="0.25" />
+                  <circle cx="206" cy="116" r="5" fill="#F97316" opacity="0.45" />
+                  <circle cx="215" cy="105" r="6" fill="#F97316" stroke="#FEF08A" strokeWidth="1.5" />
+                  {/* Laser bolts */}
+                  <rect x="122" y="118" width="2.5" height="14" rx="1" fill="#FB7185" />
+                  <rect x="195" y="128" width="2.5" height="14" rx="1" fill="#FB7185" />
+                  {/* Paddle */}
+                  <rect x="112" y="148" width="96" height="11" rx="5.5" fill="#F8FAFC" stroke="#38BDF8" strokeWidth="1.2" />
+                  <rect x="144" y="151" width="32" height="5" rx="2.5" fill="#F97316" />
+                </svg>
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/55 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>12 Level</span>
+                  <span aria-hidden="true">·</span>
+                  <span>8 Power-Ups</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Kampagne &amp; Endlos</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Brick Blitz
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Knacke Stahl-, Gold- und Power-Up-Steine mit Feuerball, 3x Multiball, Laser-Kanone, Magnet und Energieschild!
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Rekord{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.brickblitz.bestScore}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.brickblitz.runsPlayed > 0
+                      ? `Lvl ${summary.brickblitz.maxUnlockedLevel}/12 · ${summary.brickblitz.totalBricksBroken} Steine`
+                      : 'Level 1 bereit'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('brickblitz') && !isAdminUser}
+                  onClick={onSelectBrickBlitz}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-sky-600 dark:hover:bg-sky-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('brickblitz')
+                      ? isAdminUser
+                        ? 'Play Brick Blitz (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Brick Blitz'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 15: Dino Runner */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('dinorunner')}
+            onFocus={() => onPrefetchGame?.('dinorunner')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-[#0F172A] overflow-hidden">
+              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#0B1021] via-[#131F36] to-[#1E293B] relative">
+                <svg
+                  viewBox="0 0 320 180"
+                  className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                  aria-hidden="true"
+                >
+                  {/* Crescent moon & stars */}
+                  <circle cx="256" cy="40" r="14" fill="#FEF3C7" />
+                  <circle cx="262" cy="36" r="12" fill="#0E172A" />
+                  <rect x="44" y="28" width="3" height="3" fill="#F8FAFC" opacity="0.85" />
+                  <rect x="116" y="22" width="2" height="2" fill="#F8FAFC" opacity="0.7" />
+                  <rect x="182" y="42" width="3" height="3" fill="#F8FAFC" opacity="0.8" />
+                  <rect x="290" y="66" width="2" height="2" fill="#F8FAFC" opacity="0.6" />
+                  {/* Distant cloud */}
+                  <rect x="128" y="64" width="44" height="8" fill="#334155" />
+                  <rect x="136" y="58" width="24" height="6" fill="#334155" />
+                  {/* Ground line & bumps */}
+                  <rect x="0" y="140" width="320" height="2" fill="#94A3B8" />
+                  <rect x="24" y="149" width="12" height="2" fill="#475569" />
+                  <rect x="108" y="152" width="8" height="2" fill="#475569" />
+                  <rect x="218" y="148" width="16" height="2" fill="#475569" />
+                  <rect x="284" y="154" width="10" height="2" fill="#475569" />
+                  {/* Stylized Pixel T-Rex */}
+                  <g fill="#F1F5F9" transform="translate(56 84)">
+                    <rect x="26" y="0" width="24" height="16" />
+                    <rect x="32" y="4" width="4" height="4" fill="#0F172A" />
+                    <rect x="26" y="16" width="18" height="6" />
+                    <rect x="14" y="22" width="28" height="20" />
+                    <rect x="4" y="26" width="10" height="12" />
+                    <rect x="0" y="22" width="6" height="8" />
+                    <rect x="18" y="42" width="6" height="14" />
+                    <rect x="32" y="42" width="6" height="10" />
+                    <rect x="38" y="26" width="8" height="4" />
+                  </g>
+                  {/* Pixel Cactus cluster */}
+                  <g fill="#6EE7B7">
+                    <rect x="198" y="102" width="10" height="38" />
+                    <rect x="190" y="114" width="8" height="5" />
+                    <rect x="190" y="104" width="5" height="14" />
+                    <rect x="208" y="118" width="8" height="5" />
+                    <rect x="211" y="106" width="5" height="17" />
+                    <rect x="228" y="112" width="8" height="28" />
+                    <rect x="222" y="122" width="6" height="4" />
+                    <rect x="222" y="115" width="4" height="10" />
+                  </g>
+                  {/* Flying Balloon silhouette (Flieger skin hint) */}
+                  <rect x="264" y="76" width="16" height="12" rx="2" fill="#EF4444" />
+                  <rect x="269" y="76" width="5" height="12" fill="#FEF3C7" />
+                  <rect x="268" y="92" width="8" height="4" fill="#92400E" />
+                </svg>
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/55 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>3 Skins</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Tag &amp; Nacht</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Explosion FX</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Dino Runner
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Wähle zwischen T-Rex, Flieger oder Rakete, weiche Kakteen, Türmen, Kristallen und Asteroiden aus und knacke deinen HI-Score!
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Rekord{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.dinorunner.bestScore}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.dinorunner.runsPlayed > 0
+                      ? `${summary.dinorunner.runsPlayed} Läufe · Skin ${
+                          summary.dinorunner.selectedSkin === 'plane'
+                            ? 'Flieger'
+                            : summary.dinorunner.selectedSkin === 'rocket'
+                            ? 'Rakete'
+                            : 'T-Rex'
+                        }`
+                      : 'Noch kein Lauf'}
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isGameOffline('dinorunner') && !isAdminUser}
+                  onClick={onSelectDinoRunner}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-600 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <span>
+                    {isGameOffline('dinorunner')
+                      ? isAdminUser
+                        ? 'Play Dino Runner (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Play Dino Runner'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -2087,6 +2639,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 { id: 'sketch', label: 'SketchRush' },
                 { id: 'hookshot', label: 'Hookshot' },
                 { id: 'autobahn', label: 'Autobahn' },
+                { id: 'batcave', label: 'Bat Cave' },
+                { id: 'blockblast', label: 'Block Blast' },
+                { id: 'brickblitz', label: 'Brick Blitz' },
+                { id: 'dinorunner', label: 'Dino Runner' },
                 { id: 'heist', label: 'Metro Heist' },
               ] as const
             ).map((tab) => {

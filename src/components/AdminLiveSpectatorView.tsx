@@ -33,6 +33,10 @@ const GAME_TITLES: Record<AdminControlledGameId, string> = {
   sketch: 'SketchRush Solo',
   hookshot: 'Hookshot Courier',
   autobahn: 'Autobahn Sim',
+  batcave: 'Bat Cave',
+  blockblast: 'Block Blast',
+  brickblitz: 'Brick Blitz',
+  dinorunner: 'Dino Runner',
 };
 
 const POOL_BALL_COLORS: Record<number, string> = {

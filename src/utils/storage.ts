@@ -70,6 +70,10 @@ import type {
   AutobahnShiftingMode,
   AutobahnTimeOfDay,
 } from '../types/autobahn';
+import type { BatCaveProgressStats } from '../types/batcave';
+import type { BlockBlastProgressStats } from '../types/blockblast';
+import type { BrickBlitzProgressStats } from '../types/brickblitz';
+import type { DinoRunnerProgressStats, DinoRunnerSkinId } from '../types/dinorunner';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -1282,5 +1286,194 @@ export function saveAutobahnProgress(updates: {
   };
   safeWriteJson(AUTOBAHN_PROGRESS_KEY, next);
   return next;
+}
+
+const BATCAVE_PROGRESS_KEY = 'squareeight_batcave_v1';
+
+export function loadBatCaveProgress(): BatCaveProgressStats {
+  const raw = safeReadJson<Partial<BatCaveProgressStats>>(BATCAVE_PROGRESS_KEY, {});
+  return {
+    bestScore: typeof raw.bestScore === 'number' && Number.isFinite(raw.bestScore) ? raw.bestScore : 0,
+    bestSpeedMultiplier:
+      typeof raw.bestSpeedMultiplier === 'number' && Number.isFinite(raw.bestSpeedMultiplier)
+        ? Math.max(1, raw.bestSpeedMultiplier)
+        : 1,
+    runsPlayed: typeof raw.runsPlayed === 'number' && Number.isFinite(raw.runsPlayed) ? raw.runsPlayed : 0,
+    totalPoints: typeof raw.totalPoints === 'number' && Number.isFinite(raw.totalPoints) ? raw.totalPoints : 0,
+    totalOrbsCollected:
+      typeof raw.totalOrbsCollected === 'number' && Number.isFinite(raw.totalOrbsCollected)
+        ? raw.totalOrbsCollected
+        : 0,
+  };
+}
+
+export function recordBatCaveRun(params: {
+  score: number;
+  speedMultiplier: number;
+  orbsCollected: number;
+}): { progress: BatCaveProgressStats; isNewBest: boolean } {
+  const cur = loadBatCaveProgress();
+  const isNewBest = params.score > cur.bestScore;
+  const next: BatCaveProgressStats = {
+    bestScore: Math.max(cur.bestScore, params.score),
+    bestSpeedMultiplier: Math.max(cur.bestSpeedMultiplier, params.speedMultiplier),
+    runsPlayed: cur.runsPlayed + 1,
+    totalPoints: cur.totalPoints + Math.max(0, params.score),
+    totalOrbsCollected: cur.totalOrbsCollected + Math.max(0, params.orbsCollected),
+  };
+  safeWriteJson(BATCAVE_PROGRESS_KEY, next);
+  return { progress: next, isNewBest };
+}
+
+const BLOCKBLAST_PROGRESS_KEY = 'squareeight_blockblast_v1';
+
+export function loadBlockBlastProgress(): BlockBlastProgressStats {
+  const raw = safeReadJson<Partial<BlockBlastProgressStats>>(BLOCKBLAST_PROGRESS_KEY, {});
+  return {
+    bestScore:
+      typeof raw.bestScore === 'number' && Number.isFinite(raw.bestScore) ? raw.bestScore : 0,
+    bestCombo:
+      typeof raw.bestCombo === 'number' && Number.isFinite(raw.bestCombo) ? raw.bestCombo : 0,
+    totalLinesCleared:
+      typeof raw.totalLinesCleared === 'number' && Number.isFinite(raw.totalLinesCleared)
+        ? raw.totalLinesCleared
+        : 0,
+    runsPlayed:
+      typeof raw.runsPlayed === 'number' && Number.isFinite(raw.runsPlayed) ? raw.runsPlayed : 0,
+  };
+}
+
+export function recordBlockBlastRun(params: {
+  score: number;
+  bestCombo: number;
+  linesCleared: number;
+}): { progress: BlockBlastProgressStats; isNewBest: boolean } {
+  const cur = loadBlockBlastProgress();
+  const isNewBest = params.score > cur.bestScore;
+  const next: BlockBlastProgressStats = {
+    bestScore: Math.max(cur.bestScore, params.score),
+    bestCombo: Math.max(cur.bestCombo, params.bestCombo),
+    totalLinesCleared: cur.totalLinesCleared + Math.max(0, params.linesCleared),
+    runsPlayed: cur.runsPlayed + 1,
+  };
+  safeWriteJson(BLOCKBLAST_PROGRESS_KEY, next);
+  return { progress: next, isNewBest };
+}
+
+const BRICKBLITZ_PROGRESS_KEY = 'squareeight_brickblitz_v1';
+
+export function loadBrickBlitzProgress(): BrickBlitzProgressStats {
+  const raw = safeReadJson<Partial<BrickBlitzProgressStats>>(BRICKBLITZ_PROGRESS_KEY, {});
+  const maxUnlocked =
+    typeof raw.maxUnlockedLevel === 'number' && Number.isFinite(raw.maxUnlockedLevel)
+      ? Math.max(1, Math.min(12, Math.floor(raw.maxUnlockedLevel)))
+      : 1;
+  return {
+    bestScore:
+      typeof raw.bestScore === 'number' && Number.isFinite(raw.bestScore) ? raw.bestScore : 0,
+    maxUnlockedLevel: maxUnlocked,
+    totalBricksBroken:
+      typeof raw.totalBricksBroken === 'number' && Number.isFinite(raw.totalBricksBroken)
+        ? raw.totalBricksBroken
+        : 0,
+    campaignWins:
+      typeof raw.campaignWins === 'number' && Number.isFinite(raw.campaignWins)
+        ? raw.campaignWins
+        : 0,
+    runsPlayed:
+      typeof raw.runsPlayed === 'number' && Number.isFinite(raw.runsPlayed) ? raw.runsPlayed : 0,
+    bestEndlessLevel:
+      typeof raw.bestEndlessLevel === 'number' && Number.isFinite(raw.bestEndlessLevel)
+        ? raw.bestEndlessLevel
+        : 0,
+  };
+}
+
+export function saveBrickBlitzMaxUnlocked(level: number): number {
+  const cur = loadBrickBlitzProgress();
+  const nextLevel = Math.max(cur.maxUnlockedLevel, Math.max(1, Math.min(12, Math.floor(level))));
+  if (nextLevel !== cur.maxUnlockedLevel) {
+    safeWriteJson(BRICKBLITZ_PROGRESS_KEY, { ...cur, maxUnlockedLevel: nextLevel });
+  }
+  return nextLevel;
+}
+
+export function recordBrickBlitzRun(params: {
+  score: number;
+  bricksBroken: number;
+  levelReached: number;
+  wonCampaign: boolean;
+  isEndless: boolean;
+}): { progress: BrickBlitzProgressStats; isNewBest: boolean } {
+  const cur = loadBrickBlitzProgress();
+  const isNewBest = params.score > cur.bestScore;
+  const next: BrickBlitzProgressStats = {
+    bestScore: Math.max(cur.bestScore, params.score),
+    maxUnlockedLevel: Math.max(
+      cur.maxUnlockedLevel,
+      Math.max(1, Math.min(12, Math.floor(params.levelReached)))
+    ),
+    totalBricksBroken: cur.totalBricksBroken + Math.max(0, params.bricksBroken),
+    campaignWins: cur.campaignWins + (params.wonCampaign ? 1 : 0),
+    runsPlayed: cur.runsPlayed + 1,
+    bestEndlessLevel: params.isEndless
+      ? Math.max(cur.bestEndlessLevel, params.levelReached)
+      : cur.bestEndlessLevel,
+  };
+  safeWriteJson(BRICKBLITZ_PROGRESS_KEY, next);
+  return { progress: next, isNewBest };
+}
+
+const DINORUNNER_PROGRESS_KEY = 'squareeight_dinorunner_v1';
+
+export function loadDinoRunnerProgress(): DinoRunnerProgressStats {
+  const raw = safeReadJson<Partial<DinoRunnerProgressStats>>(DINORUNNER_PROGRESS_KEY, {});
+  const skin: DinoRunnerSkinId =
+    raw.selectedSkin === 'plane' || raw.selectedSkin === 'rocket' ? raw.selectedSkin : 'dino';
+  return {
+    bestScore:
+      typeof raw.bestScore === 'number' && Number.isFinite(raw.bestScore) ? raw.bestScore : 0,
+    runsPlayed:
+      typeof raw.runsPlayed === 'number' && Number.isFinite(raw.runsPlayed) ? raw.runsPlayed : 0,
+    selectedSkin: skin,
+    bestPlaneScore:
+      typeof raw.bestPlaneScore === 'number' && Number.isFinite(raw.bestPlaneScore)
+        ? raw.bestPlaneScore
+        : 0,
+    bestRocketScore:
+      typeof raw.bestRocketScore === 'number' && Number.isFinite(raw.bestRocketScore)
+        ? raw.bestRocketScore
+        : 0,
+    totalDistance:
+      typeof raw.totalDistance === 'number' && Number.isFinite(raw.totalDistance)
+        ? raw.totalDistance
+        : 0,
+  };
+}
+
+export function saveDinoRunnerSkin(skin: DinoRunnerSkinId): void {
+  const cur = loadDinoRunnerProgress();
+  safeWriteJson(DINORUNNER_PROGRESS_KEY, { ...cur, selectedSkin: skin });
+}
+
+export function recordDinoRunnerRun(params: {
+  score: number;
+  skin: DinoRunnerSkinId;
+  distance: number;
+}): { progress: DinoRunnerProgressStats; isNewBest: boolean } {
+  const cur = loadDinoRunnerProgress();
+  const isNewBest = params.score > cur.bestScore;
+  const next: DinoRunnerProgressStats = {
+    bestScore: Math.max(cur.bestScore, params.score),
+    runsPlayed: cur.runsPlayed + 1,
+    selectedSkin: params.skin,
+    bestPlaneScore:
+      params.skin === 'plane' ? Math.max(cur.bestPlaneScore, params.score) : cur.bestPlaneScore,
+    bestRocketScore:
+      params.skin === 'rocket' ? Math.max(cur.bestRocketScore, params.score) : cur.bestRocketScore,
+    totalDistance: cur.totalDistance + Math.max(0, Math.round(params.distance)),
+  };
+  safeWriteJson(DINORUNNER_PROGRESS_KEY, next);
+  return { progress: next, isNewBest };
 }
 

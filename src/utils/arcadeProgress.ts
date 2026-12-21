@@ -339,6 +339,114 @@ const AUTOBAHN_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
   },
 ];
 
+const BATCAVE_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'batcave',
+    title: 'Night Flight',
+    description: 'Complete 3 flights in Bat Cave',
+    metric: 'batcaveRuns',
+    target: 3,
+    rewardXp: 70,
+  },
+  {
+    game: 'batcave',
+    title: 'Echo Dodger',
+    description: 'Score 12+ points in a single Bat Cave flight',
+    metric: 'batcaveBestScore',
+    target: 12,
+    rewardXp: 90,
+  },
+  {
+    game: 'batcave',
+    title: 'Cavern Ace',
+    description: 'Score 25+ points in a single Bat Cave flight',
+    metric: 'batcaveBestScore',
+    target: 25,
+    rewardXp: 120,
+  },
+];
+
+const BLOCKBLAST_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'blockblast',
+    title: 'Line Clearer',
+    description: 'Clear 8 lines in Block Blast today',
+    metric: 'blockblastLines',
+    target: 8,
+    rewardXp: 70,
+  },
+  {
+    game: 'blockblast',
+    title: 'Gem Strategist',
+    description: 'Score 1,200+ points in a single Block Blast run',
+    metric: 'blockblastBestScore',
+    target: 1200,
+    rewardXp: 90,
+  },
+  {
+    game: 'blockblast',
+    title: 'Combo Architect',
+    description: 'Score 2,500+ points in a single Block Blast run',
+    metric: 'blockblastBestScore',
+    target: 2500,
+    rewardXp: 125,
+  },
+];
+
+const BRICKBLITZ_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'brickblitz',
+    title: 'Wall Breaker',
+    description: 'Smash 40 bricks in Brick Blitz today',
+    metric: 'brickblitzBricks',
+    target: 40,
+    rewardXp: 75,
+  },
+  {
+    game: 'brickblitz',
+    title: 'Power-Up Frenzy',
+    description: 'Score 2,500+ points in a single Brick Blitz run',
+    metric: 'brickblitzBestScore',
+    target: 2500,
+    rewardXp: 95,
+  },
+  {
+    game: 'brickblitz',
+    title: 'Laser Legend',
+    description: 'Score 5,000+ points in a single Brick Blitz run',
+    metric: 'brickblitzBestScore',
+    target: 5000,
+    rewardXp: 130,
+  },
+];
+
+const DINORUNNER_CHALLENGE_POOL: Omit<DailyChallengeDefinition, 'id'>[] = [
+  {
+    game: 'dinorunner',
+    title: 'Desert Dash',
+    description: 'Complete 3 runs in Dino Runner today',
+    metric: 'dinorunnerRuns',
+    target: 3,
+    rewardXp: 65,
+  },
+  {
+    game: 'dinorunner',
+    title: 'Horizon Sprinter',
+    description: 'Reach a score of 500 in Dino Runner',
+    metric: 'dinorunnerBestScore',
+    target: 500,
+    rewardXp: 90,
+  },
+  {
+    game: 'dinorunner',
+    title: 'Night Runner',
+    description: 'Reach a score of 1,000 in Dino Runner',
+    metric: 'dinorunnerBestScore',
+    target: 1000,
+    rewardXp: 125,
+  },
+];
+
 export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeDefinition[] {
   const seed = hashSeed(`sq8-daily-${dateKey}`);
   const c = CHESS_CHALLENGE_POOL[seed % CHESS_CHALLENGE_POOL.length];
@@ -352,6 +460,10 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
   const sk = SKETCH_CHALLENGE_POOL[(seed >>> 3) % SKETCH_CHALLENGE_POOL.length];
   const hs = HOOKSHOT_CHALLENGE_POOL[(seed >>> 6) % HOOKSHOT_CHALLENGE_POOL.length];
   const ab = AUTOBAHN_CHALLENGE_POOL[(seed >>> 9) % AUTOBAHN_CHALLENGE_POOL.length];
+  const bc = BATCAVE_CHALLENGE_POOL[(seed >>> 14) % BATCAVE_CHALLENGE_POOL.length];
+  const bb = BLOCKBLAST_CHALLENGE_POOL[(seed >>> 18) % BLOCKBLAST_CHALLENGE_POOL.length];
+  const br = BRICKBLITZ_CHALLENGE_POOL[(seed >>> 22) % BRICKBLITZ_CHALLENGE_POOL.length];
+  const dr = DINORUNNER_CHALLENGE_POOL[(seed >>> 26) % DINORUNNER_CHALLENGE_POOL.length];
   return [
     { ...c, id: `${dateKey}-chess` },
     { ...s, id: `${dateKey}-ski` },
@@ -364,6 +476,10 @@ export function getDailyChallenges(dateKey = getTodayDateKey()): DailyChallengeD
     { ...sk, id: `${dateKey}-sketch` },
     { ...hs, id: `${dateKey}-hookshot` },
     { ...ab, id: `${dateKey}-autobahn` },
+    { ...bc, id: `${dateKey}-batcave` },
+    { ...bb, id: `${dateKey}-blockblast` },
+    { ...br, id: `${dateKey}-brickblitz` },
+    { ...dr, id: `${dateKey}-dinorunner` },
   ];
 }
 
@@ -390,6 +506,14 @@ const EMPTY_COUNTERS: DailyProgressCounters = {
   hookshotMedals: 0,
   autobahnKm: 0,
   autobahnQuests: 0,
+  batcaveRuns: 0,
+  batcaveBestScore: 0,
+  blockblastLines: 0,
+  blockblastBestScore: 0,
+  brickblitzBricks: 0,
+  brickblitzBestScore: 0,
+  dinorunnerRuns: 0,
+  dinorunnerBestScore: 0,
 };
 
 const EMPTY_LIFETIME_COUNTERS: LifetimeProgressCounters = {
@@ -407,6 +531,10 @@ const EMPTY_LIFETIME_COUNTERS: LifetimeProgressCounters = {
   sketchGuesses: 0,
   hookshotDeliveries: 0,
   autobahnQuests: 0,
+  batcaveBestScore: 0,
+  blockblastLines: 0,
+  brickblitzBricks: 0,
+  dinorunnerBestScore: 0,
 };
 
 function getDayDiff(d1Str: string, d2Str: string): number {
@@ -605,6 +733,14 @@ export function recordDailyProgress(updates: {
   addHookshotMedals?: number;
   addAutobahnKm?: number;
   addAutobahnQuests?: number;
+  addBatcaveRuns?: number;
+  batcaveScore?: number;
+  addBlockblastLines?: number;
+  blockblastScore?: number;
+  addBrickblitzBricks?: number;
+  brickblitzScore?: number;
+  addDinorunnerRuns?: number;
+  dinorunnerScore?: number;
   bonusXp?: number;
   bonusReason?: string;
   addBrilliantMoves?: number;
@@ -636,6 +772,14 @@ export function recordDailyProgress(updates: {
     hookshotMedals: (c.hookshotMedals ?? 0) + (updates.addHookshotMedals ?? 0),
     autobahnKm: Number(((c.autobahnKm ?? 0) + (updates.addAutobahnKm ?? 0)).toFixed(2)),
     autobahnQuests: (c.autobahnQuests ?? 0) + (updates.addAutobahnQuests ?? 0),
+    batcaveRuns: (c.batcaveRuns ?? 0) + (updates.addBatcaveRuns ?? 0),
+    batcaveBestScore: Math.max(c.batcaveBestScore ?? 0, updates.batcaveScore ?? 0),
+    blockblastLines: (c.blockblastLines ?? 0) + (updates.addBlockblastLines ?? 0),
+    blockblastBestScore: Math.max(c.blockblastBestScore ?? 0, updates.blockblastScore ?? 0),
+    brickblitzBricks: (c.brickblitzBricks ?? 0) + (updates.addBrickblitzBricks ?? 0),
+    brickblitzBestScore: Math.max(c.brickblitzBestScore ?? 0, updates.brickblitzScore ?? 0),
+    dinorunnerRuns: (c.dinorunnerRuns ?? 0) + (updates.addDinorunnerRuns ?? 0),
+    dinorunnerBestScore: Math.max(c.dinorunnerBestScore ?? 0, updates.dinorunnerScore ?? 0),
   };
 
   const lc = cur.lifetimeCounters;
@@ -659,6 +803,10 @@ export function recordDailyProgress(updates: {
     sketchGuesses: lc.sketchGuesses + (updates.addSketchGuesses ?? 0),
     hookshotDeliveries: (lc.hookshotDeliveries ?? 0) + (updates.addHookshotDeliveries ?? 0),
     autobahnQuests: (lc.autobahnQuests ?? 0) + (updates.addAutobahnQuests ?? 0),
+    batcaveBestScore: Math.max(lc.batcaveBestScore ?? 0, updates.batcaveScore ?? 0),
+    blockblastLines: (lc.blockblastLines ?? 0) + (updates.addBlockblastLines ?? 0),
+    brickblitzBricks: (lc.brickblitzBricks ?? 0) + (updates.addBrickblitzBricks ?? 0),
+    dinorunnerBestScore: Math.max(lc.dinorunnerBestScore ?? 0, updates.dinorunnerScore ?? 0),
   };
 
   const scaledBonus = Math.round((updates.bonusXp ?? 0) * activeXpMultiplier);
@@ -923,6 +1071,10 @@ export function getGameLabel(game: ArcadeGameId): string {
   if (game === 'sketch') return 'SketchRush';
   if (game === 'hookshot') return 'Hookshot Courier';
   if (game === 'autobahn') return 'Autobahn Sim';
+  if (game === 'batcave') return 'Bat Cave';
+  if (game === 'blockblast') return 'Block Blast';
+  if (game === 'brickblitz') return 'Brick Blitz';
+  if (game === 'dinorunner') return 'Dino Runner';
   return 'Metro Heist';
 }
 

@@ -9,6 +9,10 @@ export type PrefetchableGameKey =
   | 'sketch'
   | 'hookshot'
   | 'autobahn'
+  | 'batcave'
+  | 'blockblast'
+  | 'brickblitz'
+  | 'dinorunner'
   | 'puzzles'
   | 'learn'
   | 'endgames'
@@ -28,6 +32,10 @@ export const chunkLoaders = {
   sketch: () => import('../components/SketchGameWorkspace'),
   hookshot: () => import('../components/HookshotGameWorkspace'),
   autobahn: () => import('../components/AutobahnGameWorkspace'),
+  batcave: () => import('../components/BatCaveGameWorkspace'),
+  blockblast: () => import('../components/BlockBlastGameWorkspace'),
+  brickblitz: () => import('../components/BrickBlitzGameWorkspace'),
+  dinorunner: () => import('../components/DinoRunnerGameWorkspace'),
   puzzles: () => import('../components/PuzzlesWorkspace'),
   learn: () => import('../components/LearnWorkspace'),
   endgames: () => import('../components/EndgamesWorkspace'),

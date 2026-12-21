@@ -2,7 +2,7 @@ import type { DailyChallengeMetric } from './arcade';
 
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
-export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn';
+export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner';
 
 export type AdminActiveArea = 'hub' | AdminControlledGameId;
 
@@ -57,7 +57,6 @@ export interface ArcadeGlobalConfig {
   pollVotesA: number;
   pollVotesB: number;
   pollVotesC: number;
-  jumpscareTriggerMs: number;
   updatedByUid: string;
   updatedAtMs: number;
 }
@@ -475,6 +474,10 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'sketch', label: 'SketchRush Online', subtitle: 'Multiplayer Drawing & Guessing Rooms' },
   { id: 'hookshot', label: 'Hookshot Courier', subtitle: '2D Rooftop Swing Platformer & Time Trials' },
   { id: 'autobahn', label: 'Autobahn Sim', subtitle: 'First-Person German Driving Simulator' },
+  { id: 'batcave', label: 'Bat Cave', subtitle: 'Fast-Paced Cavern Flight & Crystal Chase' },
+  { id: 'blockblast', label: 'Block Blast', subtitle: '8×8 Gem Block Puzzle & Combo Clears' },
+  { id: 'brickblitz', label: 'Brick Blitz', subtitle: '12-Level Brick Breaker & Power-Ups' },
+  { id: 'dinorunner', label: 'Dino Runner', subtitle: 'Pixel Endless Runner · T-Rex, Flieger & Rakete' },
 ];
 
 export const DEFAULT_UPDATE_MESSAGE =
@@ -528,7 +531,6 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   pollVotesA: 12,
   pollVotesB: 24,
   pollVotesC: 18,
-  jumpscareTriggerMs: 0,
   updatedByUid: '',
   updatedAtMs: 0,
 };

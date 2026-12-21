@@ -6,6 +6,7 @@ import {
   Archive,
   ArrowUpDown,
   BarChart3,
+  Blocks,
   BookOpen,
   CarFront,
   ChevronLeft,
@@ -22,6 +23,7 @@ import {
   GitBranch,
   GraduationCap,
   Handshake,
+  LayoutGrid,
   Lightbulb,
   Loader2,
   Maximize2,
@@ -35,6 +37,7 @@ import {
   PenTool,
   Puzzle,
   RefreshCw,
+  Rocket,
   RotateCcw,
   Settings,
   Shield,
@@ -108,6 +111,18 @@ const HookshotGameWorkspace = lazy(() =>
 );
 const AutobahnGameWorkspace = lazy(() =>
   chunkLoaders.autobahn().then((m) => ({ default: m.AutobahnGameWorkspace }))
+);
+const BatCaveGameWorkspace = lazy(() =>
+  chunkLoaders.batcave().then((m) => ({ default: m.BatCaveGameWorkspace }))
+);
+const BlockBlastGameWorkspace = lazy(() =>
+  chunkLoaders.blockblast().then((m) => ({ default: m.BlockBlastGameWorkspace }))
+);
+const BrickBlitzGameWorkspace = lazy(() =>
+  chunkLoaders.brickblitz().then((m) => ({ default: m.BrickBlitzGameWorkspace }))
+);
+const DinoRunnerGameWorkspace = lazy(() =>
+  chunkLoaders.dinorunner().then((m) => ({ default: m.DinoRunnerGameWorkspace }))
 );
 const SketchGameWorkspace = lazy(() =>
   chunkLoaders.sketch().then((m) => ({ default: m.SketchGameWorkspace }))
@@ -435,7 +450,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner'>('hub');
   const [activeView, setActiveView] = useState<AppView>('play');
   const [chessPlayPhase, setChessPlayPhase] = useState<'setup' | 'playing'>('setup');
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('moves');
@@ -476,8 +491,6 @@ export default function App() {
   });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
   const [showJumpscare, setShowJumpscare] = useState<boolean>(false);
-  const clientLoadTimeRef = useRef<number>(Date.now());
-  const handledJumpscareAlertIdsRef = useRef<Set<string>>(new Set());
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
   const [updateRemainingSeconds, setUpdateRemainingSeconds] = useState<number | null>(null);
@@ -866,17 +879,6 @@ export default function App() {
     });
     const unsubAlerts = subscribeToMyPlayerAlerts(firebaseUser.uid, (alerts) => {
       setPlayerAlerts(alerts);
-      const freshScare = alerts.find(
-        (a) =>
-          !a.targetUid &&
-          a.title === '[JUMPSCARE]' &&
-          a.createdAtMs > clientLoadTimeRef.current - 5_000 &&
-          !handledJumpscareAlertIdsRef.current.has(a.id)
-      );
-      if (freshScare) {
-        handledJumpscareAlertIdsRef.current.add(freshScare.id);
-        setShowJumpscare(true);
-      }
     });
     const unsubPms = subscribeToMyAdminPms(
       firebaseUser.uid,
@@ -4716,6 +4718,42 @@ export default function App() {
     setActiveGame('autobahn');
   }, []);
 
+  const handleSelectBatCave = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('batcave');
+  }, []);
+
+  const handleSelectBlockBlast = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('blockblast');
+  }, []);
+
+  const handleSelectBrickBlitz = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('brickblitz');
+  }, []);
+
+  const handleSelectDinoRunner = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('dinorunner');
+  }, []);
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -4725,7 +4763,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn';
+    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -4802,6 +4840,30 @@ export default function App() {
       icon: <CarFront className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectAutobahn,
     },
+    {
+      id: 'batcave',
+      label: 'Bat Cave',
+      icon: <Moon className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectBatCave,
+    },
+    {
+      id: 'blockblast',
+      label: 'Block Blast',
+      icon: <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectBlockBlast,
+    },
+    {
+      id: 'brickblitz',
+      label: 'Brick Blitz',
+      icon: <Blocks className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectBrickBlitz,
+    },
+    {
+      id: 'dinorunner',
+      label: 'Dino Runner',
+      icon: <Rocket className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectDinoRunner,
+    },
   ];
 
   const desktopGameNavItems = gameNavItems.filter((item) => item.id !== 'hub');
@@ -4818,7 +4880,6 @@ export default function App() {
 
   const visiblePlayerAlerts = useMemo(() => {
     return playerAlerts.filter((a) => {
-      if (a.title === '[JUMPSCARE]') return false;
       if (dismissedAlertIds.includes(a.id)) return false;
       if (a.targetUid) {
         return firebaseUser ? a.targetUid === firebaseUser.uid : false;
@@ -5100,7 +5161,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' ? (
+            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -5321,6 +5382,10 @@ export default function App() {
             onSelectSketch={handleSelectSketch}
             onSelectHookshot={handleSelectHookshot}
             onSelectAutobahn={handleSelectAutobahn}
+            onSelectBatCave={handleSelectBatCave}
+            onSelectBlockBlast={handleSelectBlockBlast}
+            onSelectBrickBlitz={handleSelectBrickBlitz}
+            onSelectDinoRunner={handleSelectDinoRunner}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
             soundEnabled={soundEnabled}
@@ -5483,6 +5548,50 @@ export default function App() {
             <AutobahnGameWorkspace
               onBackToHub={handleSelectHub}
               onArcadeProgressChange={refreshArchiveData}
+            />
+          </Suspense>
+        )}
+
+        {activeGame === 'batcave' && (
+          <Suspense fallback={<GameLoadingScreen scene="batcave" />}>
+            <BatCaveGameWorkspace
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onScoreRecorded={refreshArchiveData}
+            />
+          </Suspense>
+        )}
+
+        {activeGame === 'blockblast' && (
+          <Suspense fallback={<GameLoadingScreen scene="blockblast" />}>
+            <BlockBlastGameWorkspace
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onScoreRecorded={refreshArchiveData}
+            />
+          </Suspense>
+        )}
+
+        {activeGame === 'brickblitz' && (
+          <Suspense fallback={<GameLoadingScreen scene="brickblitz" />}>
+            <BrickBlitzGameWorkspace
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onScoreRecorded={refreshArchiveData}
+            />
+          </Suspense>
+        )}
+
+        {activeGame === 'dinorunner' && (
+          <Suspense fallback={<GameLoadingScreen scene="dinorunner" />}>
+            <DinoRunnerGameWorkspace
+              soundEnabled={soundEnabled}
+              onToggleSound={() => setSoundEnabled((s) => !s)}
+              onBackToHub={handleSelectHub}
+              onScoreRecorded={refreshArchiveData}
             />
           </Suspense>
         )}
