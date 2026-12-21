@@ -434,28 +434,17 @@ export function subscribeToGlobalArcadeConfig(
   onData: (config: ArcadeGlobalConfig) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
-  let localOverride: ArcadeGlobalConfig | null = null;
+  // Clean up any stale local-only override from earlier builds so clients always reflect live Firestore state
   try {
-    const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
-    if (rawLocal) {
-      localOverride = parseArcadeConfig(JSON.parse(rawLocal));
-      onData(localOverride);
-    }
-  } catch {}
+    localStorage.removeItem(ARCADE_CONFIG_LOCAL_KEY);
+  } catch {
+    // ignore storage errors
+  }
 
   const ref = doc(db, 'arcadeConfig', 'global');
   return onSnapshot(
     ref,
     (snap) => {
-      try {
-        const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
-        if (rawLocal) {
-          const parsed = parseArcadeConfig(JSON.parse(rawLocal));
-          onData(parsed);
-          return;
-        }
-      } catch {}
-
       if (!snap.exists()) {
         onData(DEFAULT_ARCADE_CONFIG);
         return;
@@ -463,13 +452,6 @@ export function subscribeToGlobalArcadeConfig(
       onData(parseArcadeConfig(snap.data() as Record<string, unknown>));
     },
     (err) => {
-      try {
-        const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
-        if (rawLocal) {
-          onData(parseArcadeConfig(JSON.parse(rawLocal)));
-          return;
-        }
-      } catch {}
       onError?.(err);
     }
   );
@@ -482,65 +464,58 @@ export async function saveGlobalArcadeConfig(
   auditDetail = 'Published updated cross-site settings'
 ): Promise<void> {
   const path = 'arcadeConfig/global';
-  const cleanDisabled = Array.from(
-    new Set(draft.disabledGames.filter((g) => VALID_GAME_IDS.has(g)))
-  ).slice(0, 6);
-
-  const questTarget = Math.min(100000, Math.max(1, Math.round(Number(draft.bonusQuestTarget) || 1)));
-  const questReward = Math.min(2000, Math.max(10, Math.round(Number(draft.bonusQuestRewardXp) || 50)));
-  const promoReward = Math.min(2000, Math.max(0, Math.round(Number(draft.promoRewardXp) || 0)));
-
-  const payload = {
-    id: 'global',
-    bannerEnabled: Boolean(draft.bannerEnabled),
-    bannerTone: normalizeBannerTone(draft.bannerTone),
-    bannerTitle: draft.bannerTitle.trim().slice(0, 80),
-    bannerMessage: draft.bannerMessage.trim().slice(0, 220),
-    maintenanceMode: Boolean(draft.maintenanceMode),
-    maintenanceMessage:
-      (draft.maintenanceMessage.trim() || DEFAULT_ARCADE_CONFIG.maintenanceMessage).slice(0, 220),
-    publicLobbiesEnabled: Boolean(draft.publicLobbiesEnabled),
-    xpMultiplier: clampXpMultiplier(draft.xpMultiplier),
-    disabledGames: cleanDisabled,
-    updateModeActive: Boolean(draft.updateModeActive),
-    updateCountdownSeconds: clampUpdateCountdown(draft.updateCountdownSeconds),
-    updateMessage:
-      (draft.updateMessage.trim() || DEFAULT_UPDATE_MESSAGE).slice(0, 180),
-    guestPlayEnabled: Boolean(draft.guestPlayEnabled),
-    featuredGame: normalizeFeaturedGame(draft.featuredGame),
-    forceTheme: normalizeForceTheme(draft.forceTheme),
-    multiplayerFrozen: Boolean(draft.multiplayerFrozen),
-    blockedWords: sanitizeBlockedWords(draft.blockedWords),
-    featuredChessVariant: draft.featuredChessVariant.trim().slice(0, 32) || 'none',
-    featuredDriftTrackId: draft.featuredDriftTrackId.trim().slice(0, 32),
-    featuredSkiMapId: draft.featuredSkiMapId.trim().slice(0, 32),
-    bonusQuestEnabled: Boolean(draft.bonusQuestEnabled),
-    bonusQuestTitle:
-      (draft.bonusQuestTitle.trim() || DEFAULT_ARCADE_CONFIG.bonusQuestTitle).slice(0, 60),
-    bonusQuestDescription:
-      (draft.bonusQuestDescription.trim() || DEFAULT_ARCADE_CONFIG.bonusQuestDescription).slice(0, 140),
-    bonusQuestGame: normalizeControlledGame(draft.bonusQuestGame),
-    bonusQuestMetric: normalizeQuestMetric(draft.bonusQuestMetric),
-    bonusQuestTarget: questTarget,
-    bonusQuestRewardXp: questReward,
-    promoActive: Boolean(draft.promoActive),
-    promoCode: sanitizePromoCode(draft.promoCode),
-    promoRewardXp: promoReward,
-    xpResetEpoch: Math.max(0, Math.round(Number(draft.xpResetEpoch ?? 0))),
-    xpResetUnlocks: Boolean(draft.xpResetUnlocks),
-    updatedByUid: user.uid,
-    updatedAt: { seconds: Math.floor(Date.now() / 1000) },
-  };
-
   try {
-    localStorage.setItem(ARCADE_CONFIG_LOCAL_KEY, JSON.stringify(payload));
-  } catch {}
+    const cleanDisabled = Array.from(
+      new Set(draft.disabledGames.filter((g) => VALID_GAME_IDS.has(g)))
+    ).slice(0, 12);
 
-  try {
-    await setDoc(doc(db, 'arcadeConfig', 'global'), {
-      ...payload,
+    const questTarget = Math.min(100000, Math.max(1, Math.round(Number(draft.bonusQuestTarget) || 1)));
+    const questReward = Math.min(2000, Math.max(10, Math.round(Number(draft.bonusQuestRewardXp) || 50)));
+    const promoReward = Math.min(2000, Math.max(0, Math.round(Number(draft.promoRewardXp) || 0)));
+
+    const payload = {
+      id: 'global',
+      bannerEnabled: Boolean(draft.bannerEnabled),
+      bannerTone: normalizeBannerTone(draft.bannerTone),
+      bannerTitle: draft.bannerTitle.trim().slice(0, 80),
+      bannerMessage: draft.bannerMessage.trim().slice(0, 220),
+      maintenanceMode: Boolean(draft.maintenanceMode),
+      maintenanceMessage:
+        (draft.maintenanceMessage.trim() || DEFAULT_ARCADE_CONFIG.maintenanceMessage).slice(0, 220),
+      publicLobbiesEnabled: Boolean(draft.publicLobbiesEnabled),
+      xpMultiplier: clampXpMultiplier(draft.xpMultiplier),
+      disabledGames: cleanDisabled,
+      updateModeActive: Boolean(draft.updateModeActive),
+      updateCountdownSeconds: clampUpdateCountdown(draft.updateCountdownSeconds),
+      updateMessage:
+        (draft.updateMessage.trim() || DEFAULT_UPDATE_MESSAGE).slice(0, 180),
+      guestPlayEnabled: Boolean(draft.guestPlayEnabled),
+      featuredGame: normalizeFeaturedGame(draft.featuredGame),
+      forceTheme: normalizeForceTheme(draft.forceTheme),
+      multiplayerFrozen: Boolean(draft.multiplayerFrozen),
+      blockedWords: sanitizeBlockedWords(draft.blockedWords),
+      featuredChessVariant: draft.featuredChessVariant.trim().slice(0, 32) || 'none',
+      featuredDriftTrackId: draft.featuredDriftTrackId.trim().slice(0, 32),
+      featuredSkiMapId: draft.featuredSkiMapId.trim().slice(0, 32),
+      bonusQuestEnabled: Boolean(draft.bonusQuestEnabled),
+      bonusQuestTitle:
+        (draft.bonusQuestTitle.trim() || DEFAULT_ARCADE_CONFIG.bonusQuestTitle).slice(0, 60),
+      bonusQuestDescription:
+        (draft.bonusQuestDescription.trim() || DEFAULT_ARCADE_CONFIG.bonusQuestDescription).slice(0, 140),
+      bonusQuestGame: normalizeControlledGame(draft.bonusQuestGame),
+      bonusQuestMetric: normalizeQuestMetric(draft.bonusQuestMetric),
+      bonusQuestTarget: questTarget,
+      bonusQuestRewardXp: questReward,
+      promoActive: Boolean(draft.promoActive),
+      promoCode: sanitizePromoCode(draft.promoCode),
+      promoRewardXp: promoReward,
+      xpResetEpoch: Math.max(0, Math.round(Number(draft.xpResetEpoch ?? 0))),
+      xpResetUnlocks: Boolean(draft.xpResetUnlocks),
+      updatedByUid: user.uid,
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    await setDoc(doc(db, 'arcadeConfig', 'global'), payload);
     void appendAdminAuditLog({
       actorUser: user,
       action: auditLabel,
@@ -548,7 +523,7 @@ export async function saveGlobalArcadeConfig(
       detail: auditDetail,
     });
   } catch (err) {
-    console.warn('[Admin] Firestore config write restricted by rules — using local override successfully:', err);
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 

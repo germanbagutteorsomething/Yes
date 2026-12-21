@@ -1124,6 +1124,36 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const handleTriggerGlobalJumpscare = async () => {
+    if (!user || !adminStatus.isAdmin || !perms.sendAlerts) return;
+    setAlertBusy(true);
+    setFeedback(null);
+    try {
+      await adminSendPlayerAlert({
+        adminUser: user,
+        targetUid: '',
+        targetGame: 'all',
+        title: '[JUMPSCARE]',
+        message: 'Global scare broadcast triggered by admin.',
+        tone: 'warning',
+      });
+      setFeedback({
+        tone: 'ok',
+        text: 'Global jumpscare sent via Firestore to all connected players.',
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to broadcast jumpscare (missing Firestore permissions).',
+      });
+    } finally {
+      setAlertBusy(false);
+    }
+  };
+
   const handleApplyQuickPreset = async (preset: 'xp2' | 'invite-only' | 'reset') => {
     if (!user || !adminStatus.isAdmin || !perms.manageSiteControls) return;
     setSaveBusy(true);
@@ -2966,6 +2996,31 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       ))}
                     </div>
                   )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-200/60 dark:border-stone-800/60">
+                    <div className="text-[11px] text-stone-500 dark:text-stone-400">
+                      Broadcast a live jumpscare overlay to all connected players via Firestore alerts.
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {onTriggerJumpscare && (
+                        <button
+                          type="button"
+                          onClick={onTriggerJumpscare}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-50 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap"
+                        >
+                          <span>Preview Local</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={alertBusy}
+                        onClick={() => void handleTriggerGlobalJumpscare()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap"
+                      >
+                        <Skull className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{alertBusy ? 'Sending…' : 'Send to All Players'}</span>
+                      </button>
+                    </div>
+                  </div>
                 </section>
                 ) : (
                   <section className="rounded-xl border border-stone-200/70 dark:border-stone-800/70 bg-stone-50/50 dark:bg-stone-900/30 px-4 py-3 flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
@@ -2988,19 +3043,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           Shows a maintenance screen to players across all domains (admins bypass).
                         </p>
                       </div>
-                      {onTriggerJumpscare && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraft((p) => ({ ...p, jumpscareTriggerMs: Date.now() }));
-                            onTriggerJumpscare();
-                          }}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-bold transition-colors shadow-sm ml-3 animate-pulse"
-                        >
-                          <Skull className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Trigger Global Jumpscare (All Players)</span>
-                        </button>
-                      )}
                     </div>
 
                     <button
