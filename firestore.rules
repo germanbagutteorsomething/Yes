@@ -44,11 +44,14 @@ service cloud.firestore {
 
     function isEmailAdmin() {
       return isVerifiedAccount()
-        && request.auth.token.get('email', '') in [
-          'anadas.2013marokko@gmail.com',
-          'ananasdermehr@gmail.com',
-          'felixhalfter@icloud.com'
-        ];
+        && (
+          request.auth.token.get('email', '') in [
+            'anadas.2013marokko@gmail.com',
+            'ananasdermehr@gmail.com',
+            'felixhalfter@icloud.com'
+          ]
+          || request.auth.uid == 'VlSVaF6RGAYhyzdWAte0ukAGYKs1'
+        );
     }
 
     // Full admin check including /admins/{uid} allowlist (for single-doc get/write/delete)
