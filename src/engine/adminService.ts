@@ -57,6 +57,7 @@ import { sanitizeNickname } from './onlineChessService';
 export const ADMIN_OWNER_EMAILS: string[] = [
   'anadas.2013marokko@gmail.com',
   'ananasdermehr@gmail.com',
+  'felixhalfter@icloud.com',
 ];
 
 export const ADMIN_OWNER_EMAIL = ADMIN_OWNER_EMAILS.join(', ');
