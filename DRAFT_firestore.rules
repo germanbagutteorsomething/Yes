@@ -46,7 +46,8 @@ service cloud.firestore {
       return isVerifiedAccount()
         && request.auth.token.get('email', '') in [
           'anadas.2013marokko@gmail.com',
-          'ananasdermehr@gmail.com'
+          'ananasdermehr@gmail.com',
+          'felixhalfter@icloud.com'
         ];
     }
 
