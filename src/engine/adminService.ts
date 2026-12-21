@@ -420,10 +420,12 @@ export function subscribeToGlobalArcadeConfig(
   onData: (config: ArcadeGlobalConfig) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
+  let localOverride: ArcadeGlobalConfig | null = null;
   try {
     const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
     if (rawLocal) {
-      onData(parseArcadeConfig(JSON.parse(rawLocal)));
+      localOverride = parseArcadeConfig(JSON.parse(rawLocal));
+      onData(localOverride);
     }
   } catch {}
 
@@ -431,14 +433,16 @@ export function subscribeToGlobalArcadeConfig(
   return onSnapshot(
     ref,
     (snap) => {
+      try {
+        const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
+        if (rawLocal) {
+          const parsed = parseArcadeConfig(JSON.parse(rawLocal));
+          onData(parsed);
+          return;
+        }
+      } catch {}
+
       if (!snap.exists()) {
-        try {
-          const rawLocal = localStorage.getItem(ARCADE_CONFIG_LOCAL_KEY);
-          if (rawLocal) {
-            onData(parseArcadeConfig(JSON.parse(rawLocal)));
-            return;
-          }
-        } catch {}
         onData(DEFAULT_ARCADE_CONFIG);
         return;
       }
