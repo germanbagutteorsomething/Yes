@@ -9,6 +9,7 @@ import {
   Blocks,
   BookOpen,
   CarFront,
+  Check,
   ChevronLeft,
   ChevronRight,
   CircleDot,
@@ -270,6 +271,7 @@ import {
 } from './utils/liveCoachEngine';
 import { playChessSound, stopBrilliantEditMusic } from './utils/sound';
 import {
+  ACCENT_COLOR_PRESETS,
   clearSavedMatches,
   deleteSavedMatch,
   loadChessElo,
@@ -283,6 +285,7 @@ import {
   saveMatchToHistory,
   savePreferences,
   updateMatchAnalysisInHistory,
+  type AccentColor,
 } from './utils/storage';
 import {
   computeFogVisibleSquares,
@@ -472,6 +475,9 @@ export default function App() {
   );
   const [skiLegacyPhysics, setSkiLegacyPhysics] = useState<boolean>(
     Boolean(initialPrefs.skiLegacyPhysics)
+  );
+  const [accentColor, setAccentColor] = useState<AccentColor>(
+    initialPrefs.accentColor ?? 'emerald'
   );
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [xpToast, setXpToast] = useState<{ id: number; amount: number; reason?: string } | null>(
@@ -1687,11 +1693,14 @@ export default function App() {
         ? false
         : darkMode;
 
-  // Persist UI preferences & sync <html>.dark
+  // Persist UI preferences & sync <html>.dark + data-accent
   useEffect(() => {
     const root = document.documentElement;
     if (effectiveDarkMode) root.classList.add('dark');
     else root.classList.remove('dark');
+
+    if (accentColor === 'emerald') root.removeAttribute('data-accent');
+    else root.setAttribute('data-accent', accentColor);
 
     const prevPrefs = loadPreferences();
     savePreferences({
@@ -1702,8 +1711,9 @@ export default function App() {
       pieceSet,
       skiLegacyPhysics,
       animationSpeed,
+      accentColor,
     });
-  }, [animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
+  }, [accentColor, animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
 
   // Listen for global +XP toast notifications
   useEffect(() => {
@@ -6991,7 +7001,7 @@ export default function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="global-settings-title"
-            className="w-full max-w-md rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] p-6 shadow-xl space-y-5 animate-chess-modal"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-[#161614] p-6 shadow-xl space-y-5 animate-chess-modal"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b border-stone-200/80 dark:border-stone-800 pb-3.5">
@@ -7084,6 +7094,49 @@ export default function App() {
                   >
                     {darkMode ? 'Dark' : 'Light'}
                   </button>
+                </div>
+
+                <div className="space-y-2.5 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-medium text-stone-800 dark:text-stone-200">
+                        Accent Color
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                        Updates highlights, buttons, and active states across SquareEight.
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-semibold text-stone-600 dark:text-stone-300">
+                      {ACCENT_COLOR_PRESETS.find((p) => p.id === accentColor)?.label ?? 'Emerald'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {ACCENT_COLOR_PRESETS.map((preset) => {
+                      const isActive = accentColor === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => setAccentColor(preset.id)}
+                          aria-pressed={isActive}
+                          aria-label={`${preset.label} accent color`}
+                          className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            isActive
+                              ? 'border-stone-900 dark:border-stone-100 bg-stone-100 dark:bg-stone-800 text-stone-900 dark:text-stone-100'
+                              : 'border-stone-200 dark:border-stone-800 bg-transparent text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-900 hover:text-stone-900 dark:hover:text-stone-200'
+                          }`}
+                        >
+                          <span
+                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ring-1 ring-black/10 dark:ring-white/15"
+                            style={{ backgroundColor: preset.swatchHex }}
+                          >
+                            {isActive && <Check className="h-2.5 w-2.5 text-white stroke-[3]" aria-hidden="true" />}
+                          </span>
+                          <span className="truncate">{preset.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

@@ -8,6 +8,104 @@
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
+  :root[data-accent="sky"] {
+    --color-emerald-50: #f0f9ff;
+    --color-emerald-100: #e0f2fe;
+    --color-emerald-200: #bae6fd;
+    --color-emerald-300: #7dd3fc;
+    --color-emerald-400: #38bdf8;
+    --color-emerald-500: #0ea5e9;
+    --color-emerald-600: #0274b3;
+    --color-emerald-700: #0369a1;
+    --color-emerald-800: #075985;
+    --color-emerald-900: #11435f;
+    --color-emerald-950: #0c2d42;
+  }
+
+  :root[data-accent="indigo"] {
+    --color-emerald-50: #eef2ff;
+    --color-emerald-100: #e0e7ff;
+    --color-emerald-200: #c7d2fe;
+    --color-emerald-300: #a5b4fc;
+    --color-emerald-400: #939dff;
+    --color-emerald-500: #6366f1;
+    --color-emerald-600: #4f46e5;
+    --color-emerald-700: #4338ca;
+    --color-emerald-800: #3730a3;
+    --color-emerald-900: #292a66;
+    --color-emerald-950: #1b1b42;
+  }
+
+  :root[data-accent="violet"] {
+    --color-emerald-50: #f5f3ff;
+    --color-emerald-100: #ede9fe;
+    --color-emerald-200: #ddd6fe;
+    --color-emerald-300: #cfc0ff;
+    --color-emerald-400: #b69cff;
+    --color-emerald-500: #8b5cf6;
+    --color-emerald-600: #7c3aed;
+    --color-emerald-700: #6d28d9;
+    --color-emerald-800: #5b21b6;
+    --color-emerald-900: #3d1d75;
+    --color-emerald-950: #26144d;
+  }
+
+  :root[data-accent="rose"] {
+    --color-emerald-50: #fff1f2;
+    --color-emerald-100: #ffe4e6;
+    --color-emerald-200: #fecdd3;
+    --color-emerald-300: #fda4af;
+    --color-emerald-400: #fc7e90;
+    --color-emerald-500: #f43f5e;
+    --color-emerald-600: #d11a44;
+    --color-emerald-700: #be123c;
+    --color-emerald-800: #9f1239;
+    --color-emerald-900: #6b1630;
+    --color-emerald-950: #3d0f1e;
+  }
+
+  :root[data-accent="orange"] {
+    --color-emerald-50: #fff7ed;
+    --color-emerald-100: #ffedd5;
+    --color-emerald-200: #fed7aa;
+    --color-emerald-300: #fdba74;
+    --color-emerald-400: #fb9a4f;
+    --color-emerald-500: #f97316;
+    --color-emerald-600: #c84b0f;
+    --color-emerald-700: #b83c09;
+    --color-emerald-800: #9a3412;
+    --color-emerald-900: #61260d;
+    --color-emerald-950: #38180a;
+  }
+
+  :root[data-accent="amber"] {
+    --color-emerald-50: #fefce8;
+    --color-emerald-100: #fef9c3;
+    --color-emerald-200: #fde68a;
+    --color-emerald-300: #fde047;
+    --color-emerald-400: #f8cd46;
+    --color-emerald-500: #eab308;
+    --color-emerald-600: #a86807;
+    --color-emerald-700: #945b06;
+    --color-emerald-800: #7c4d08;
+    --color-emerald-900: #543809;
+    --color-emerald-950: #2e2006;
+  }
+
+  :root[data-accent="slate"] {
+    --color-emerald-50: #f8fafc;
+    --color-emerald-100: #f1f5f9;
+    --color-emerald-200: #e2e8f0;
+    --color-emerald-300: #e2e8f0;
+    --color-emerald-400: #cbd5e1;
+    --color-emerald-500: #64748b;
+    --color-emerald-600: #475569;
+    --color-emerald-700: #334155;
+    --color-emerald-800: #1e293b;
+    --color-emerald-900: #243040;
+    --color-emerald-950: #18202c;
+  }
+
   html {
     scroll-behavior: smooth;
     touch-action: manipulation;
@@ -83,13 +181,13 @@
 
   button:focus-visible,
   a:focus-visible {
-    outline: 2px solid #047857;
+    outline: 2px solid var(--color-emerald-700, #047857);
     outline-offset: 2px;
   }
 
   .dark button:focus-visible,
   .dark a:focus-visible {
-    outline-color: #34d399;
+    outline-color: var(--color-emerald-400, #34d399);
   }
 }
 
