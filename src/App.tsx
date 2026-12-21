@@ -59,6 +59,7 @@ import { GameLoadingScreen, ModalLoadingScreen } from './components/LoadingScree
 import { MatchAnalysisPanel } from './components/MatchAnalysisPanel';
 import { MoveHistoryPanel } from './components/MoveHistoryPanel';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { JumpscareOverlay } from './components/JumpscareOverlay';
 import { OnlineChessChatPanel } from './components/OnlineChessChatPanel';
 import { OnlineChessPanel } from './components/OnlineChessPanel';
 import { OpeningCoachPanel } from './components/OpeningCoachPanel';
@@ -474,6 +475,7 @@ export default function App() {
     permissions: { ...EMPTY_ADMIN_PERMISSIONS },
   });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
+  const [showJumpscare, setShowJumpscare] = useState<boolean>(false);
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
   const [updateRemainingSeconds, setUpdateRemainingSeconds] = useState<number | null>(null);
@@ -7032,8 +7034,16 @@ export default function App() {
                 );
               }
             }}
+            onTriggerJumpscare={() => {
+              setShowJumpscare(true);
+              setAdminModalOpen(false);
+            }}
           />
         </Suspense>
+      )}
+
+      {showJumpscare && (
+        <JumpscareOverlay onDismiss={() => setShowJumpscare(false)} />
       )}
 
       {reportModalOpen && (

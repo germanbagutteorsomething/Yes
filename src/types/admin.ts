@@ -44,6 +44,19 @@ export interface ArcadeGlobalConfig {
   promoRewardXp: number;
   xpResetEpoch: number;
   xpResetUnlocks: boolean;
+  tournamentActive: boolean;
+  tournamentTitle: string;
+  tournamentGame: AdminControlledGameId;
+  tournamentStatus: 'upcoming' | 'registering' | 'active' | 'completed';
+  tournamentPrizeXp: number;
+  pollActive: boolean;
+  pollQuestion: string;
+  pollOptionA: string;
+  pollOptionB: string;
+  pollOptionC: string;
+  pollVotesA: number;
+  pollVotesB: number;
+  pollVotesC: number;
   updatedByUid: string;
   updatedAtMs: number;
 }
@@ -501,6 +514,19 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   promoRewardXp: 100,
   xpResetEpoch: 0,
   xpResetUnlocks: false,
+  tournamentActive: false,
+  tournamentTitle: 'Daily Blitz Championship',
+  tournamentGame: 'chess',
+  tournamentStatus: 'upcoming',
+  tournamentPrizeXp: 500,
+  pollActive: false,
+  pollQuestion: 'Which game mode should we feature next weekend?',
+  pollOptionA: 'Blitz Chess 3+0',
+  pollOptionB: 'Apex GT Drift Time Attack',
+  pollOptionC: 'Pool 9-Ball Online',
+  pollVotesA: 12,
+  pollVotesB: 24,
+  pollVotesC: 18,
   updatedByUid: '',
   updatedAtMs: 0,
 };

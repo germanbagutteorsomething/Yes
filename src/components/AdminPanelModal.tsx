@@ -3,6 +3,7 @@ import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
   Ban,
+  BarChart3,
   Bell,
   Check,
   CheckCircle2,
@@ -35,6 +36,8 @@ import {
   Snowflake,
   Sparkles,
   Trash2,
+  Trophy,
+  Skull,
   UserCheck,
   UserX,
   Users,
@@ -159,6 +162,7 @@ interface AdminPanelModalProps {
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onResetLocalXp?: (alsoResetUnlocks: boolean) => void;
+  onTriggerJumpscare?: () => void;
 }
 
 type AdminTab =
@@ -318,6 +322,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onSignInGoogle,
   onSignOut,
   onResetLocalXp,
+  onTriggerJumpscare,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('controls');
   const [draft, setDraft] = useState<ArcadeGlobalConfig>(globalConfig);
@@ -2738,6 +2743,126 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 </section>
 
+                {/* Global Tournaments & Community Polls (Feature 1 & 5) */}
+                <section className="space-y-4 pb-5 border-b border-stone-200/70 dark:border-stone-800/70 text-xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Trophy className="w-4 h-4 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                      <div>
+                        <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                          Global Tournament Bracket Manager
+                        </h3>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          Configure live tournament brackets for Chess, Pool, or Drift with custom prize XP pools.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, tournamentActive: !p.tournamentActive }))}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        draft.tournamentActive
+                          ? 'bg-amber-700 text-white'
+                          : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {draft.tournamentActive ? 'Tournament LIVE' : 'Off'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      value={draft.tournamentTitle}
+                      maxLength={60}
+                      onChange={(e) => setDraft((p) => ({ ...p, tournamentTitle: e.target.value }))}
+                      placeholder="Tournament Title"
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    />
+                    <select
+                      value={draft.tournamentGame}
+                      onChange={(e) => setDraft((p) => ({ ...p, tournamentGame: e.target.value as AdminControlledGameId }))}
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    >
+                      {ADMIN_CONTROLLED_GAMES.map((g) => (
+                        <option key={g.id} value={g.id}>{g.label}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={draft.tournamentStatus}
+                      onChange={(e) => setDraft((p) => ({ ...p, tournamentStatus: e.target.value as any }))}
+                      className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    >
+                      <option value="upcoming">Status: Upcoming</option>
+                      <option value="registering">Status: Registering</option>
+                      <option value="active">Status: Active</option>
+                      <option value="completed">Status: Completed</option>
+                    </select>
+                  </div>
+
+                  <div className="pt-3 border-t border-stone-200/50 dark:border-stone-800/50 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <BarChart3 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                      <div>
+                        <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                          In-Hub Community Poll & Feature Voting
+                        </h3>
+                        <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                          Publish an interactive voting card inside the Arcade Hub for upcoming features.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDraft((p) => ({ ...p, pollActive: !p.pollActive }))}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                        draft.pollActive
+                          ? 'bg-emerald-700 text-white'
+                          : 'bg-stone-200 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {draft.pollActive ? 'Poll LIVE' : 'Off'}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={draft.pollQuestion}
+                      maxLength={100}
+                      onChange={(e) => setDraft((p) => ({ ...p, pollQuestion: e.target.value }))}
+                      placeholder="Poll Question"
+                      className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                    />
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={draft.pollOptionA}
+                        maxLength={50}
+                        onChange={(e) => setDraft((p) => ({ ...p, pollOptionA: e.target.value }))}
+                        placeholder="Option A"
+                        className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                      />
+                      <input
+                        type="text"
+                        value={draft.pollOptionB}
+                        maxLength={50}
+                        onChange={(e) => setDraft((p) => ({ ...p, pollOptionB: e.target.value }))}
+                        placeholder="Option B"
+                        className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                      />
+                      <input
+                        type="text"
+                        value={draft.pollOptionC}
+                        maxLength={50}
+                        onChange={(e) => setDraft((p) => ({ ...p, pollOptionC: e.target.value }))}
+                        placeholder="Option C"
+                        className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs text-stone-900 dark:text-stone-100"
+                      />
+                    </div>
+                  </div>
+                </section>
+
                 {/* Send Instant Broadcast Popup Alert */}
                 </fieldset>
                 {perms.sendAlerts ? (
@@ -2863,6 +2988,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           Shows a maintenance screen to players across all domains (admins bypass).
                         </p>
                       </div>
+                      {onTriggerJumpscare && (
+                        <button
+                          type="button"
+                          onClick={onTriggerJumpscare}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-bold transition-colors shadow-sm ml-3"
+                        >
+                          <Skull className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Test Jumpscare Prank</span>
+                        </button>
+                      )}
                     </div>
 
                     <button
