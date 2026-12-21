@@ -397,6 +397,7 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
     pollVotesA: Math.max(0, Math.round(Number(data.pollVotesA ?? 12))),
     pollVotesB: Math.max(0, Math.round(Number(data.pollVotesB ?? 24))),
     pollVotesC: Math.max(0, Math.round(Number(data.pollVotesC ?? 18))),
+    jumpscareTriggerMs: Math.max(0, Number(data.jumpscareTriggerMs ?? 0)),
     updatedByUid: String(data.updatedByUid ?? ''),
     updatedAtMs: toTimestampMs(data.updatedAt),
   };

@@ -2991,11 +2991,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       {onTriggerJumpscare && (
                         <button
                           type="button"
-                          onClick={onTriggerJumpscare}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-bold transition-colors shadow-sm ml-3"
+                          onClick={() => {
+                            setDraft((p) => ({ ...p, jumpscareTriggerMs: Date.now() }));
+                            onTriggerJumpscare();
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-bold transition-colors shadow-sm ml-3 animate-pulse"
                         >
                           <Skull className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Test Jumpscare Prank</span>
+                          <span>Trigger Global Jumpscare (All Players)</span>
                         </button>
                       )}
                     </div>

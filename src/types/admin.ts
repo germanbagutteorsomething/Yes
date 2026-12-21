@@ -57,6 +57,7 @@ export interface ArcadeGlobalConfig {
   pollVotesA: number;
   pollVotesB: number;
   pollVotesC: number;
+  jumpscareTriggerMs: number;
   updatedByUid: string;
   updatedAtMs: number;
 }
@@ -527,6 +528,7 @@ export const DEFAULT_ARCADE_CONFIG: ArcadeGlobalConfig = {
   pollVotesA: 12,
   pollVotesB: 24,
   pollVotesC: 18,
+  jumpscareTriggerMs: 0,
   updatedByUid: '',
   updatedAtMs: 0,
 };

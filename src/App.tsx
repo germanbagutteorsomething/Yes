@@ -476,6 +476,19 @@ export default function App() {
   });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
   const [showJumpscare, setShowJumpscare] = useState<boolean>(false);
+  const clientLoadTimeRef = useRef<number>(Date.now());
+  const lastHandledJumpscareRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (
+      globalArcadeConfig.jumpscareTriggerMs &&
+      globalArcadeConfig.jumpscareTriggerMs > clientLoadTimeRef.current &&
+      globalArcadeConfig.jumpscareTriggerMs > lastHandledJumpscareRef.current
+    ) {
+      lastHandledJumpscareRef.current = globalArcadeConfig.jumpscareTriggerMs;
+      setShowJumpscare(true);
+    }
+  }, [globalArcadeConfig.jumpscareTriggerMs]);
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
   const [updateRemainingSeconds, setUpdateRemainingSeconds] = useState<number | null>(null);
