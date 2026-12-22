@@ -68,7 +68,9 @@
         try {
           var raw = window.localStorage.getItem('squareeight_prefs_v1');
           var prefs = raw ? JSON.parse(raw) : null;
-          if (prefs && prefs.darkMode === true) {
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var useDark = prefs && typeof prefs.darkMode === 'boolean' ? prefs.darkMode : Boolean(prefersDark);
+          if (useDark) {
             document.documentElement.classList.add('dark');
           } else {
             document.documentElement.classList.remove('dark');

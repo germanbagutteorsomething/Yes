@@ -304,8 +304,12 @@ export function loadPreferences(): StoredPreferences {
   const accentColor: AccentColor = VALID_ACCENT_COLORS.has(rawAccent)
     ? (rawAccent as AccentColor)
     : (LEGACY_ACCENT_MAP[rawAccent] ?? 'emerald');
+  const systemDark =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
   return {
-    darkMode: raw.darkMode ?? false,
+    darkMode: typeof raw.darkMode === 'boolean' ? raw.darkMode : systemDark,
     soundEnabled: raw.soundEnabled ?? true,
     boardTheme: raw.boardTheme ?? 'tournament',
     pieceSet: raw.pieceSet ?? 'classic',

@@ -2123,9 +2123,11 @@ service cloud.firestore {
     }
 
     match /leaderboards/{userId} {
-      allow get: if isAuthorizedPlayer()
-        && isValidUid(userId)
-        && (resource == null || resource.data.visibility == 'public' || resource.data.uid == request.auth.uid);
+      allow get: if (
+          isAuthorizedPlayer()
+          && isValidUid(userId)
+          && (resource == null || resource.data.visibility == 'public' || resource.data.uid == request.auth.uid)
+        ) || (isAdmin() && isValidUid(userId));
       allow list: if isAuthorizedPlayer() && resource.data.visibility == 'public';
       allow create: if (
           isAuthorizedPlayer()
@@ -2138,7 +2140,7 @@ service cloud.firestore {
             || (incoming().accountType == 'google' && isNonAnonymousToken())
           )
         ) || (
-          hasAdminPerm('moderateUsers')
+          (hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets'))
           && isValidUid(userId)
           && isValidLeaderboardEntry(incoming())
           && incoming().uid == userId
@@ -2175,13 +2177,13 @@ service cloud.firestore {
             'updatedAt'
           ])
         ) || (
-          hasAdminPerm('moderateUsers')
+          (hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets'))
           && isValidUid(userId)
           && isValidLeaderboardEntry(incoming())
           && incoming().uid == existing().uid
           && incoming().accountType == existing().accountType
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'nickname', 'title',
+            'nickname', 'title', 'visibility',
             'xp', 'streakDays',
             'chessRating', 'chessWins',
             'skiBestScore',
@@ -2291,15 +2293,15 @@ service cloud.firestore {
     }
 
     match /statOverrides/{userId} {
-      allow get: if (hasAdminPerm('moderateUsers') && isValidUid(userId))
+      allow get: if ((hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets')) && isValidUid(userId))
         || (isAuthorizedPlayer() && isValidUid(userId) && request.auth.uid == userId);
-      allow list: if hasAdminPerm('moderateUsers');
-      allow create, update: if hasAdminPerm('moderateUsers')
+      allow list: if hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets');
+      allow create, update: if (hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets'))
         && isValidUid(userId)
         && isValidStatOverrideCommand(incoming())
         && incoming().uid == userId
         && incoming().updatedByUid == request.auth.uid;
-      allow delete: if hasAdminPerm('moderateUsers') && isValidUid(userId);
+      allow delete: if (hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets')) && isValidUid(userId);
     }
 
     function isValidStaffBadge(data) {

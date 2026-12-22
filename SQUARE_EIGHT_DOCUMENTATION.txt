@@ -951,6 +951,36 @@ generated Gradle/keystore files (android/, *.keystore, *.jks, *.apk gitignored).
     the APK or Chrome on `squareeight.runs-on.dev`, since Google blocks OAuth
     popups in embedded Android WebViews.
 
+RECENT FIXES (GITHUB ISSUES #1, #2, #3)
+----------------------------------------
+1. XP & Stat Override Permissions (Issue #3):
+   - Updated `firestore.rules` and `DRAFT_firestore.rules` so admins with either
+     `moderateUsers` or `manageXpResets` can edit player XP and stats via
+     `leaderboards/{userId}` and `statOverrides/{userId}`, admins can `get`
+     non-public leaderboard docs, and legacy docs can be repaired with
+     `visibility: 'public'`.
+   - Updated `adminSetPlayerStats()` in `src/engine/adminService.ts` to write
+     `visibility: 'public'` during updates.
+   - Updated `App.tsx`, `LeaderboardWorkspace.tsx`, and `AdminPanelModal.tsx`
+     so `Edit` / `Edit Stats` (and loading entries in Admin) work for admins
+     with `manageXpResets` while `Remove` stays limited to `moderateUsers`.
+2. Dark Mode System Default (Issue #2):
+   - The Dark Mode toggle was already available in GamesHub, the top header,
+     and Preferences. Updated both the pre-paint `<script>` in `index.html` and
+     `loadPreferences()` in `src/utils/storage.ts` to automatically follow the
+     device's `prefers-color-scheme: dark` setting on first visit when no
+     explicit boolean preference has been saved yet.
+3. Hookshot Courier Mobile Controls (Issue #1):
+   - Replaced the `md:hidden` combined Jump/Hook button in
+     `src/components/HookshotGameWorkspace.tsx` with responsive multi-touch
+     controls (`Left`, `Right`, `Jump`, and a dedicated `Hook` button that
+     highlights when a grapple target is in range or attached) that work on
+     portrait/landscape phones, tablets, foldables, and the Android APK.
+   - Added a `Touch On/Off` header toggle, multi-pointer capture
+     (`setPointerCapture` / `releasePointerCapture` / `onLostPointerCapture`),
+     audio unlock + subtle haptic tap feedback, and automatic stuck-input
+     cleanup on pause, menu/summary transitions, window blur, and tab hide.
+
 ================================================================================
 END OF DOCUMENTATION
 ================================================================================

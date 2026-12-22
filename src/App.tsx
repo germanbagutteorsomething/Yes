@@ -5865,6 +5865,10 @@ export default function App() {
               canModerateLeaderboard={
                 adminStatus.isAdmin && Boolean(adminStatus.permissions?.moderateUsers)
               }
+              canEditLeaderboardStats={
+                adminStatus.isAdmin &&
+                Boolean(adminStatus.permissions?.moderateUsers || adminStatus.permissions?.manageXpResets)
+              }
               onBackToHub={handleSelectHub}
               onLaunchGame={handleLaunchArcadeGame}
               onRequestGoogleSignIn={async () => {
