@@ -83,6 +83,7 @@ import {
   loadBrickBlitzProgress,
   loadCasinoProgress,
   loadDinoRunnerProgress,
+  loadPixelpfadProgress,
   loadBrawlProgress,
   loadChessElo,
   loadCompletedEndgames,
@@ -136,6 +137,7 @@ interface GamesHubProps {
   onSelectBlockBlast: () => void;
   onSelectBrickBlitz: () => void;
   onSelectDinoRunner: () => void;
+  onSelectPixelpfad: () => void;
   onSelectCasino: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -163,7 +165,7 @@ interface GamesHubProps {
   onPrefetchGame?: (key: PrefetchableGameKey) => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'casino';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -181,6 +183,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectBlockBlast,
   onSelectBrickBlitz,
   onSelectDinoRunner,
+  onSelectPixelpfad,
   onSelectCasino,
   darkMode,
   onToggleDarkMode,
@@ -222,7 +225,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     return null;
   }, [adminStatus, isAdminUser]);
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
-    featuredSpotlight !== 'default' ? featuredSpotlight : 'sketch'
+    featuredSpotlight !== 'default' ? featuredSpotlight : 'pixelpfad'
   );
   const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
     drift: false,
@@ -240,6 +243,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     blockblast: true,
     brickblitz: true,
     dinorunner: true,
+    pixelpfad: true,
     casino: true,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
@@ -306,6 +310,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const blockblast = loadBlockBlastProgress();
     const brickblitz = loadBrickBlitzProgress();
     const dinorunner = loadDinoRunnerProgress();
+    const pixelpfad = loadPixelpfadProgress();
     const casino = loadCasinoProgress();
     const chessElo = loadChessElo();
 
@@ -355,6 +360,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       blockblast,
       brickblitz,
       dinorunner,
+      pixelpfad,
       casino,
       chessElo,
     };
@@ -649,6 +655,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <Rocket className="w-12 h-12 text-emerald-300 opacity-85" aria-hidden="true" />,
       onLaunch: onSelectDinoRunner,
     },
+    pixelpfad: {
+      id: 'pixelpfad',
+      shortLabel: 'Pixelpfad',
+      title: 'Pixelpfad',
+      kicker: '2D Pixelart Jump’n’Run · 4 Welten · Touch-Steuerung',
+      hook: 'Laufe und springe mit Lumo durch Grasland, Höhle, Wüste und Eiswelt, sammle Münzen & Power-ups und finde geheime Bonusräume!',
+      ctaLabel: 'Pixelpfad spielen',
+      cover: '',
+      alt: 'Pixelpfad 2D pixel art platformer with sunlit meadow, hero Lumo, coins, and goal flag',
+      fallbackGradient: 'from-[#1D6FA8] via-[#2C9C5F] to-[#134E3A]',
+      icon: <Mountain className="w-12 h-12 text-amber-300 opacity-90" aria-hidden="true" />,
+      onLaunch: onSelectPixelpfad,
+    },
     casino: {
       id: 'casino',
       shortLabel: 'Grand Salon',
@@ -665,7 +684,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   };
 
   const activeSpotlight = spotlightGames[spotlightId];
-  const isGameOffline = (id: SpotlightId) => disabledGames.includes(id);
+  const isGameOffline = (id: SpotlightId) =>
+    id !== 'pixelpfad' && disabledGames.includes(id);
   const spotlightOffline = isGameOffline(activeSpotlight.id);
 
   const handleUnlock = (unlockId: string) => {
@@ -1041,7 +1061,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['pixelpfad', 'casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -2744,6 +2764,127 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                         : 'Temporarily Offline'
                       : 'Play Grand Salon'}
                   </span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 17: Pixelpfad 2D Jump'n'Run */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('pixelpfad')}
+            onFocus={() => onPrefetchGame?.('pixelpfad')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
+          >
+            <div className="relative aspect-video w-full bg-[#38A2E8] overflow-hidden">
+              <svg
+                viewBox="0 0 320 180"
+                className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
+                aria-hidden="true"
+                style={{ shapeRendering: 'crispEdges' }}
+              >
+                {/* Sky & Sun */}
+                <rect x="0" y="0" width="320" height="180" fill="#38A2E8" />
+                <rect x="0" y="90" width="320" height="90" fill="#9BDDF7" />
+                <rect x="252" y="18" width="32" height="32" fill="#FEF08A" />
+                <rect x="258" y="24" width="20" height="20" fill="#FFFFFF" />
+                {/* Clouds */}
+                <rect x="34" y="28" width="44" height="12" fill="#FFFFFF" />
+                <rect x="42" y="20" width="28" height="10" fill="#FFFFFF" />
+                <rect x="150" y="42" width="38" height="10" fill="#FFFFFF" />
+                <rect x="158" y="34" width="22" height="8" fill="#FFFFFF" />
+                {/* Far Hills */}
+                <rect x="0" y="106" width="120" height="40" fill="#46A46C" />
+                <rect x="16" y="92" width="84" height="16" fill="#46A46C" />
+                <rect x="176" y="98" width="144" height="48" fill="#5CB58A" />
+                {/* Ground */}
+                <rect x="0" y="140" width="320" height="40" fill="#9A5B2C" />
+                <rect x="0" y="138" width="320" height="10" fill="#49C24B" />
+                <rect x="0" y="138" width="320" height="3" fill="#85E86A" />
+                {/* Question Blocks & Brick */}
+                <rect x="118" y="76" width="24" height="24" fill="#B85A34" />
+                <rect x="142" y="76" width="24" height="24" fill="#F59E0B" />
+                <rect x="149" y="82" width="10" height="4" fill="#FFFFFF" />
+                <rect x="153" y="86" width="4" height="6" fill="#FFFFFF" />
+                <rect x="153" y="94" width="4" height="3" fill="#FFFFFF" />
+                <rect x="166" y="76" width="24" height="24" fill="#B85A34" />
+                {/* Floating Coins */}
+                <rect x="148" y="52" width="10" height="14" fill="#FACC15" />
+                <rect x="151" y="55" width="4" height="8" fill="#FEF9C3" />
+                <rect x="196" y="96" width="10" height="14" fill="#FACC15" />
+                <rect x="199" y="99" width="4" height="8" fill="#FEF9C3" />
+                {/* Warp Pipe */}
+                <rect x="232" y="106" width="32" height="32" fill="#16A34A" />
+                <rect x="228" y="98" width="40" height="12" fill="#22C55E" />
+                <rect x="234" y="98" width="8" height="40" fill="#86EFAC" />
+                {/* Goal Flag */}
+                <rect x="288" y="42" width="5" height="96" fill="#E2E8F0" />
+                <rect x="284" y="34" width="13" height="10" fill="#FACC15" />
+                <rect x="293" y="48" width="22" height="16" fill="#10B981" />
+                {/* Hero Lumo */}
+                <g transform="translate(56 102)">
+                  <rect x="6" y="0" width="16" height="8" fill="#0EA5A4" />
+                  <rect x="18" y="2" width="6" height="4" fill="#FACC15" />
+                  <rect x="6" y="8" width="14" height="10" fill="#FCD5B5" />
+                  <rect x="14" y="10" width="3" height="3" fill="#0F172A" />
+                  <rect x="0" y="18" width="24" height="6" fill="#EF4444" />
+                  <rect x="4" y="22" width="16" height="10" fill="#2E231D" />
+                  <rect x="4" y="32" width="6" height="4" fill="#5C3317" />
+                  <rect x="14" y="32" width="6" height="4" fill="#5C3317" />
+                </g>
+                {/* Slime Enemy */}
+                <g transform="translate(184 118)">
+                  <rect x="2" y="2" width="20" height="16" fill="#A855F7" />
+                  <rect x="6" y="6" width="4" height="4" fill="#FFFFFF" />
+                  <rect x="14" y="6" width="4" height="4" fill="#FFFFFF" />
+                  <rect x="7" y="7" width="2" height="2" fill="#0F172A" />
+                  <rect x="15" y="7" width="2" height="2" fill="#0F172A" />
+                  <rect x="2" y="16" width="6" height="4" fill="#5C3317" />
+                  <rect x="16" y="16" width="6" height="4" fill="#5C3317" />
+                </g>
+              </svg>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-stone-950/50 to-transparent"
+              />
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>4 Welten</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Power-ups &amp; Bonus</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Touch-Steuerung</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Pixelpfad
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Klassisches 2D-Pixelart-Jump’n’Run mit eigenem Helden Lumo: Grasland, Höhle, Wüste &amp; Eiswelt, 5 Gegnertypen, Musik &amp; Multi-Touch-Buttons.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Rekord{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.pixelpfad.highScore.toLocaleString('de-DE')}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.pixelpfad.totalClears}/4 Welten · {summary.pixelpfad.totalCoins} Münzen
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onSelectPixelpfad}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-600 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <span>Pixelpfad spielen</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>

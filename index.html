@@ -69,11 +69,18 @@
           var raw = window.localStorage.getItem('squareeight_prefs_v1');
           var prefs = raw ? JSON.parse(raw) : null;
           var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-          var useDark = prefs && typeof prefs.darkMode === 'boolean' ? prefs.darkMode : Boolean(prefersDark);
-          if (useDark) {
+          var themeMode = prefs && (prefs.themeMode === 'dark' || prefs.themeMode === 'light' || prefs.themeMode === 'system')
+            ? prefs.themeMode
+            : 'system';
+          var isDark = themeMode === 'system' ? Boolean(prefersDark) : themeMode === 'dark';
+          if (isDark) {
             document.documentElement.classList.add('dark');
           } else {
             document.documentElement.classList.remove('dark');
+          }
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) {
+            themeMeta.setAttribute('content', isDark ? '#0E0E0D' : '#F7F6F2');
           }
           var allowed = { emerald: 1, sky: 1, indigo: 1, violet: 1, rose: 1, orange: 1, amber: 1, slate: 1 };
           var accent = prefs && typeof prefs.accentColor === 'string' && allowed[prefs.accentColor]

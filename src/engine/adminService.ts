@@ -2792,10 +2792,7 @@ export async function adminSetPlayerStats(params: {
 
   try {
     if (existsOnLb) {
-      await updateDoc(lbRef, {
-        ...statFields,
-        visibility: 'public',
-      });
+      await updateDoc(lbRef, statFields);
     } else {
       await setDoc(lbRef, {
         uid: cleanUid,

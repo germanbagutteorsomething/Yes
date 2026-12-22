@@ -32,6 +32,7 @@ import {
   Megaphone,
   MessageSquare,
   Minimize2,
+  Monitor,
   Moon,
   Mountain,
   Move,
@@ -127,6 +128,9 @@ const BrickBlitzGameWorkspace = lazy(() =>
 );
 const DinoRunnerGameWorkspace = lazy(() =>
   chunkLoaders.dinorunner().then((m) => ({ default: m.DinoRunnerGameWorkspace }))
+);
+const PixelpfadGameWorkspace = lazy(() =>
+  chunkLoaders.pixelpfad().then((m) => ({ default: m.PixelpfadGameWorkspace }))
 );
 const CasinoGameWorkspace = lazy(() =>
   chunkLoaders.casino().then((m) => ({ default: m.CasinoGameWorkspace }))
@@ -299,11 +303,13 @@ import {
   ACCENT_COLOR_PRESETS,
   clearSavedMatches,
   deleteSavedMatch,
+  getSystemPrefersDark,
   loadChessElo,
   loadDefeatedBots,
   loadDefeatedLevels,
   loadPreferences,
   loadSavedMatches,
+  type ThemeMode,
   markBotDefeated,
   markLevelDefeated,
   recordChessEloResult,
@@ -478,7 +484,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'casino'>('hub');
   const [allGamesMenuOpen, setAllGamesMenuOpen] = useState(false);
   const allGamesMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
@@ -493,7 +499,8 @@ export default function App() {
   const [boardUnlockNotice, setBoardUnlockNotice] = useState<string | null>(null);
 
   // Preferences (persisted)
-  const [darkMode, setDarkMode] = useState<boolean>(initialPrefs.darkMode);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(initialPrefs.themeMode ?? 'system');
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => getSystemPrefersDark());
   const [accentColor, setAccentColor] = useState<AccentColor>(
     initialPrefs.accentColor ?? 'emerald'
   );
@@ -1071,7 +1078,7 @@ export default function App() {
       void publishOnlinePresence({
         user: firebaseUser,
         nickname: onlineNickname,
-        activeGame: activeGame === 'casino' || activeGame === 'leaderboards' ? 'hub' : activeGame,
+        activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'leaderboards' ? 'hub' : activeGame,
       });
     };
     sendBeat();
@@ -1804,24 +1811,49 @@ export default function App() {
     setArcadeState(loadArcadeState());
   }, [activeGame]);
 
-  const effectiveDarkMode =
-    globalArcadeConfig.forceTheme === 'dark'
-      ? true
-      : globalArcadeConfig.forceTheme === 'light'
-        ? false
-        : darkMode;
+  // Follow device / iPad dark mode changes live when themeMode is 'system'
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      setSystemPrefersDark(e.matches);
+    };
+    setSystemPrefersDark(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleChange);
+      return () => mq.removeEventListener('change', handleChange);
+    }
+    mq.addListener(handleChange);
+    return () => mq.removeListener(handleChange);
+  }, []);
 
-  // Persist UI preferences & sync <html>.dark + data-accent
+  const effectiveDarkMode = themeMode === 'system' ? systemPrefersDark : themeMode === 'dark';
+
+  const handleToggleDarkMode = useCallback(() => {
+    setThemeMode(effectiveDarkMode ? 'light' : 'dark');
+  }, [effectiveDarkMode]);
+
+  const handleSetThemeMode = useCallback((nextMode: ThemeMode) => {
+    setThemeMode(nextMode);
+  }, []);
+
+  // Persist UI preferences & sync <html>.dark + color-scheme + meta theme-color + data-accent
   useEffect(() => {
     const root = document.documentElement;
     if (effectiveDarkMode) root.classList.add('dark');
     else root.classList.remove('dark');
+    root.style.colorScheme = effectiveDarkMode ? 'dark' : 'light';
     root.setAttribute('data-accent', accentColor);
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute('content', effectiveDarkMode ? '#0E0E0D' : '#F7F6F2');
+    }
 
     const prevPrefs = loadPreferences();
     savePreferences({
       ...prevPrefs,
-      darkMode,
+      darkMode: effectiveDarkMode,
+      themeMode,
       accentColor,
       soundEnabled,
       boardTheme,
@@ -1829,7 +1861,16 @@ export default function App() {
       skiLegacyPhysics,
       animationSpeed,
     });
-  }, [accentColor, animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
+  }, [
+    accentColor,
+    animationSpeed,
+    boardTheme,
+    effectiveDarkMode,
+    pieceSet,
+    skiLegacyPhysics,
+    soundEnabled,
+    themeMode,
+  ]);
 
   // Listen for global +XP toast notifications
   useEffect(() => {
@@ -4941,6 +4982,15 @@ export default function App() {
     setActiveGame('dinorunner');
   }, []);
 
+  const handleSelectPixelpfad = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('pixelpfad');
+  }, []);
+
   const handleSelectCasino = useCallback(() => {
     engineAbortRef.current?.abort();
     hintAbortRef.current?.abort();
@@ -4973,7 +5023,7 @@ export default function App() {
         void publishOnlinePresence({
           user: firebaseUser,
           nickname: saved,
-          activeGame: activeGame === 'casino' || activeGame === 'leaderboards' ? 'hub' : activeGame,
+          activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'leaderboards' ? 'hub' : activeGame,
         });
       }
       return saved;
@@ -5071,7 +5121,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
+    id: 'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'casino';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -5179,6 +5229,12 @@ export default function App() {
       onClick: handleSelectDinoRunner,
     },
     {
+      id: 'pixelpfad',
+      label: 'Pixelpfad',
+      icon: <Mountain className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectPixelpfad,
+    },
+    {
       id: 'casino',
       label: 'Grand Salon',
       icon: <Spade className="w-3.5 h-3.5" aria-hidden="true" />,
@@ -5202,6 +5258,7 @@ export default function App() {
   const activeGameBlockedForPlayer =
     activeGame !== 'hub' &&
     activeGame !== 'leaderboards' &&
+    activeGame !== 'pixelpfad' &&
     globalArcadeConfig.disabledGames.includes(activeGame) &&
     !adminStatus.isAdmin;
 
@@ -5562,8 +5619,21 @@ export default function App() {
             </div>
           </nav>
 
-          {/* Zone 3: 1 Primary Contextual Action */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Global Theme Toggle + 1 Primary Contextual Action */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleDarkMode}
+              aria-label={effectiveDarkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={effectiveDarkMode ? 'Light Mode' : 'Dark Mode'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800/90 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors shrink-0"
+            >
+              {effectiveDarkMode ? (
+                <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
+              ) : (
+                <Moon className="w-4 h-4 text-stone-600" aria-hidden="true" />
+              )}
+            </button>
             {activeGame === 'chess' ? (
               activeView === 'play' && chessPlayPhase === 'setup' ? (
                 <button
@@ -5591,7 +5661,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'leaderboards' || activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'casino' ? (
+            ) : activeGame === 'leaderboards' || activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'pixelpfad' || activeGame === 'casino' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -5698,12 +5768,12 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setDarkMode((d) => !d)}
-                aria-label={darkMode ? 'Switch to light theme' : 'Switch to dark theme'}
-                title={darkMode ? 'Light theme' : 'Dark theme'}
+                onClick={handleToggleDarkMode}
+                aria-label={effectiveDarkMode ? 'Switch to light theme' : 'Switch to dark theme'}
+                title={effectiveDarkMode ? 'Light theme' : 'Dark theme'}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
               >
-                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                {effectiveDarkMode ? <Sun className="w-3.5 h-3.5 text-amber-400" /> : <Moon className="w-3.5 h-3.5" />}
               </button>
 
               <button
@@ -5816,9 +5886,10 @@ export default function App() {
             onSelectBlockBlast={handleSelectBlockBlast}
             onSelectBrickBlitz={handleSelectBrickBlitz}
             onSelectDinoRunner={handleSelectDinoRunner}
+            onSelectPixelpfad={handleSelectPixelpfad}
             onSelectCasino={handleSelectCasino}
             darkMode={effectiveDarkMode}
-            onToggleDarkMode={() => setDarkMode((d) => !d)}
+            onToggleDarkMode={handleToggleDarkMode}
             accentColor={accentColor}
             onChangeAccentColor={setAccentColor}
             soundEnabled={soundEnabled}
@@ -5864,10 +5935,6 @@ export default function App() {
               adminStatus={adminStatus}
               canModerateLeaderboard={
                 adminStatus.isAdmin && Boolean(adminStatus.permissions?.moderateUsers)
-              }
-              canEditLeaderboardStats={
-                adminStatus.isAdmin &&
-                Boolean(adminStatus.permissions?.moderateUsers || adminStatus.permissions?.manageXpResets)
               }
               onBackToHub={handleSelectHub}
               onLaunchGame={handleLaunchArcadeGame}
@@ -6058,6 +6125,12 @@ export default function App() {
               onBackToHub={handleSelectHub}
               onScoreRecorded={refreshArchiveData}
             />
+          </Suspense>
+        )}
+
+        {activeGame === 'pixelpfad' && (
+          <Suspense fallback={<GameLoadingScreen scene="pixelpfad" />}>
+            <PixelpfadGameWorkspace onBackToHub={handleSelectHub} />
           </Suspense>
         )}
 
@@ -7410,10 +7483,10 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setDarkMode((d) => !d)}
+              onClick={handleToggleDarkMode}
               className="hover:text-stone-900 dark:hover:text-stone-200 transition-colors"
             >
-              Theme: {darkMode ? 'Dark' : 'Light'}
+              Theme: {effectiveDarkMode ? 'Dark' : 'Light'}
             </button>
             <button
               type="button"
@@ -7617,17 +7690,58 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="flex items-center justify-between py-3">
-                  <span className="font-medium text-stone-800 dark:text-stone-200">
-                    Appearance Theme
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setDarkMode((d) => !d)}
-                    className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-100 dark:bg-stone-800 px-3 py-1.5 font-semibold text-stone-800 dark:text-stone-200 hover:bg-stone-200 dark:hover:bg-stone-700 transition-colors"
-                  >
-                    {darkMode ? 'Dark' : 'Light'}
-                  </button>
+                <div className="flex items-center justify-between py-3 gap-2">
+                  <div className="min-w-0">
+                    <span className="font-medium text-stone-800 dark:text-stone-200 block">
+                      Appearance Theme
+                    </span>
+                    {themeMode === 'system' && (
+                      <span className="text-[10px] text-stone-500 dark:text-stone-400">
+                        Follows device setting ({systemPrefersDark ? 'Dark' : 'Light'})
+                      </span>
+                    )}
+                  </div>
+                  <div className="inline-flex rounded-lg bg-stone-100 dark:bg-stone-900 p-0.5 shrink-0" role="group" aria-label="Appearance Theme">
+                    <button
+                      type="button"
+                      onClick={() => handleSetThemeMode('system')}
+                      aria-pressed={themeMode === 'system'}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        themeMode === 'system'
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      <Monitor className="w-3 h-3" aria-hidden="true" />
+                      <span>Auto</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetThemeMode('light')}
+                      aria-pressed={themeMode === 'light'}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        themeMode === 'light'
+                          ? 'bg-white text-stone-900 shadow-xs'
+                          : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      <Sun className="w-3 h-3" aria-hidden="true" />
+                      <span>Light</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetThemeMode('dark')}
+                      aria-pressed={themeMode === 'dark'}
+                      className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                        themeMode === 'dark'
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-stone-500 dark:text-stone-400 hover:text-stone-800 dark:hover:text-stone-200'
+                      }`}
+                    >
+                      <Moon className="w-3 h-3" aria-hidden="true" />
+                      <span>Dark</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-2.5 py-3">
@@ -7759,7 +7873,7 @@ export default function App() {
             onClose={() => setReportModalOpen(false)}
             user={firebaseUser}
             playerName={onlineNickname}
-            currentArea={activeGame === 'leaderboards' ? 'hub' : activeGame}
+            currentArea={activeGame === 'leaderboards' || activeGame === 'pixelpfad' ? 'hub' : activeGame}
             onEnsureAuth={async () => {
               if (auth.currentUser) return auth.currentUser;
               try {

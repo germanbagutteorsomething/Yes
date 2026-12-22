@@ -237,17 +237,6 @@ Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for s
   - `getAppHostLabel()` reports `'android-app'` in `adminService.ts` presence & feedback writes (passes `firestore.rules` `host` length check).
   - Anonymous Guest Auth, Firestore multiplayer, chat, leaderboards, and WebRTC work natively in the APK; `signInWithGoogle()` in `src/firebase.ts` throws a clear user-facing message inside native WebViews because Google blocks OAuth popups there.
 
-### 7.6 Recent Bug Fixes (Issues #1, #2, #3)
-- **XP & Stat Edit Permissions (`firestore.rules`, `DRAFT_firestore.rules`, `adminService.ts`, `LeaderboardWorkspace.tsx`, `AdminPanelModal.tsx`, `App.tsx`)**:
-  - Updated `leaderboards/{userId}` (`allow get` adds `|| isAdmin()`; admin `create`/`update` allow `hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets')`; admin `update` `affectedKeys()` includes `'visibility'`) and `statOverrides/{userId}` (`get`/`list`/`create`/`update`/`delete` allow `hasAdminPerm('moderateUsers') || hasAdminPerm('manageXpResets')`).
-  - `adminSetPlayerStats()` now includes `visibility: 'public'` on `updateDoc` so legacy docs missing `visibility` pass validation.
-  - Added `canEditLeaderboardStats` on `LeaderboardWorkspace` and updated `AdminPanelModal` so admins with `manageXpResets` can load leaderboard entries and use `Edit Stats` while `Remove` stays restricted to `moderateUsers`.
-- **Dark Mode OS Default (`index.html`, `src/utils/storage.ts`)**:
-  - Pre-paint `<script>` and `loadPreferences()` now fall back to `window.matchMedia('(prefers-color-scheme: dark)')` when `darkMode` has not been explicitly saved as a boolean, while preserving manual toggles in `GamesHub`, header, and Preferences.
-- **Hookshot Courier Mobile Controls (`src/components/HookshotGameWorkspace.tsx`)**:
-  - Replaced the `md:hidden` combined `Jump / Hook` button with always-responsive multi-touch controls (`Left`, `Right`, `Jump`, and dedicated `Hook` button highlighted when `hud.hasTarget` / `hud.hooked`) sized cleanly for narrow portrait phones, landscape, tablets, and APK.
-  - Added `Touch On/Off` header toggle (`showTouchControls`, auto-enabled on mobile/coarse pointers), pointer capture (`setPointerCapture` / `releasePointerCapture` / `onLostPointerCapture`), `hookshotAudio.unlock()`, `hapticTap()`, and `clearAllInputs()` on pause/menu/summary, `blur`, and `visibilitychange`.
-
 ---
 
 ## 8. Editing Checklist & Mandatory Doc Sync

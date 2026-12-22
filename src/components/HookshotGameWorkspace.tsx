@@ -3,11 +3,9 @@ import {
   Anchor,
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
   CheckCircle2,
   Eye,
   EyeOff,
-  Gamepad2,
   Lock,
   Mail,
   Pause,
@@ -33,8 +31,6 @@ import {
   type HookshotRunResult,
 } from '../types/hookshot';
 import { isItemUnlocked, loadArcadeState, recordDailyProgress } from '../utils/arcadeProgress';
-import { hapticTap } from '../utils/haptics';
-import { isMobileOrNativeDevice } from '../utils/mobilePerf';
 import {
   incrementHookshotAttempts,
   loadHookshotProgress,
@@ -91,22 +87,6 @@ export const HookshotGameWorkspace: React.FC<HookshotGameWorkspaceProps> = ({
 
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [showGhost, setShowGhost] = useState(true);
-  const [showTouchControls, setShowTouchControls] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return isMobileOrNativeDevice() || (window.matchMedia?.('(pointer: coarse)').matches ?? false);
-  });
-  const [touchActive, setTouchActive] = useState<{
-    left: boolean;
-    right: boolean;
-    jump: boolean;
-    hook: boolean;
-  }>({ left: false, right: false, jump: false, hook: false });
-  const touchPointersRef = useRef<{
-    left: number | null;
-    right: number | null;
-    jump: number | null;
-    hook: number | null;
-  }>({ left: null, right: null, jump: null, hook: null });
   const [outfitsOpen, setOutfitsOpen] = useState(false);
   const [lastResult, setLastResult] = useState<HookshotRunResult | null>(null);
   const [hud, setHud] = useState<HookshotHudSnapshot>({
@@ -223,75 +203,6 @@ export const HookshotGameWorkspace: React.FC<HookshotGameWorkspaceProps> = ({
     engineRef.current?.setShowGhost(showGhost);
   }, [showGhost]);
 
-  const clearAllInputs = useCallback(() => {
-    touchPointersRef.current = { left: null, right: null, jump: null, hook: null };
-    setTouchActive({ left: false, right: false, jump: false, hook: false });
-    const engine = engineRef.current;
-    if (!engine) return;
-    engine.setMoveLeft(false);
-    engine.setMoveRight(false);
-    engine.setJumpInput(false);
-    engine.setHookInput(false);
-    engine.handlePointerUp();
-  }, []);
-
-  const setTouchControl = useCallback(
-    (control: 'left' | 'right' | 'jump' | 'hook', down: boolean) => {
-      const engine = engineRef.current;
-      if (down) {
-        hookshotAudio.unlock();
-        hapticTap();
-      }
-      setTouchActive((prev) => (prev[control] === down ? prev : { ...prev, [control]: down }));
-      if (!engine) return;
-      if (control === 'left') engine.setMoveLeft(down);
-      else if (control === 'right') engine.setMoveRight(down);
-      else if (control === 'jump') engine.setJumpInput(down);
-      else engine.setHookInput(down);
-    },
-    []
-  );
-
-  const makeTouchHandlers = useCallback(
-    (control: 'left' | 'right' | 'jump' | 'hook') => ({
-      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-        if (gameState !== 'PLAYING') return;
-        e.preventDefault();
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore browsers that disallow capture on synthetic events
-        }
-        touchPointersRef.current[control] = e.pointerId;
-        setTouchControl(control, true);
-      },
-      onPointerUp: (e: React.PointerEvent<HTMLButtonElement>) => {
-        if (touchPointersRef.current[control] !== e.pointerId) return;
-        e.preventDefault();
-        try {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            e.currentTarget.releasePointerCapture(e.pointerId);
-          }
-        } catch {
-          // Ignore release errors
-        }
-        touchPointersRef.current[control] = null;
-        setTouchControl(control, false);
-      },
-      onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
-        if (touchPointersRef.current[control] !== e.pointerId) return;
-        touchPointersRef.current[control] = null;
-        setTouchControl(control, false);
-      },
-      onLostPointerCapture: (e: React.PointerEvent<HTMLButtonElement>) => {
-        if (touchPointersRef.current[control] !== e.pointerId) return;
-        touchPointersRef.current[control] = null;
-        setTouchControl(control, false);
-      },
-    }),
-    [gameState, setTouchControl]
-  );
-
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -299,27 +210,11 @@ export const HookshotGameWorkspace: React.FC<HookshotGameWorkspaceProps> = ({
       engine.setActive(true);
       engine.setPaused(false);
     } else if (gameState === 'PAUSED') {
-      clearAllInputs();
       engine.setPaused(true);
     } else {
-      clearAllInputs();
       engine.setActive(false);
     }
-  }, [clearAllInputs, gameState]);
-
-  useEffect(() => {
-    const onBlur = () => clearAllInputs();
-    const onVisibility = () => {
-      if (document.hidden) clearAllInputs();
-    };
-    window.addEventListener('blur', onBlur);
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      window.removeEventListener('blur', onBlur);
-      document.removeEventListener('visibilitychange', onVisibility);
-      clearAllInputs();
-    };
-  }, [clearAllInputs]);
+  }, [gameState]);
 
   const startDistrictRun = useCallback(
     (targetDistrict?: HookshotDistrictId) => {
@@ -466,23 +361,6 @@ export const HookshotGameWorkspace: React.FC<HookshotGameWorkspaceProps> = ({
           >
             {showGhost ? <Eye className="w-3.5 h-3.5 text-amber-500" aria-hidden="true" /> : <EyeOff className="w-3.5 h-3.5 text-stone-400" aria-hidden="true" />}
             <span>{showGhost ? 'Ghost On' : 'Ghost Off'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              clearAllInputs();
-              setShowTouchControls((prev) => !prev);
-            }}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              showTouchControls
-                ? 'border-emerald-600/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300'
-                : 'border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800'
-            }`}
-            title="Show or hide on-screen touch controls"
-          >
-            <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{showTouchControls ? 'Touch On' : 'Touch Off'}</span>
           </button>
 
           <button
@@ -847,72 +725,44 @@ export const HookshotGameWorkspace: React.FC<HookshotGameWorkspaceProps> = ({
         )}
       </div>
 
-      {/* Responsive Multi-Touch Controls (phones portrait/landscape, tablets, APK, or toggled on) */}
-      {gameState === 'PLAYING' && showTouchControls && (
-        <div
-          data-touch-control="true"
-          className="flex items-center justify-between gap-2 sm:gap-3 pt-1 select-none touch-none"
-        >
-          <div className="flex items-center gap-2 sm:gap-3">
+      {/* Responsive Touch Controls (mobile / coarse pointer friendly) */}
+      {gameState === 'PLAYING' && (
+        <div className="flex md:hidden items-center justify-between gap-3 pt-1">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
-              data-touch-control="true"
-              {...makeTouchHandlers('left')}
+              onPointerDown={() => engineRef.current?.setMoveLeft(true)}
+              onPointerUp={() => engineRef.current?.setMoveLeft(false)}
+              onPointerCancel={() => engineRef.current?.setMoveLeft(false)}
+              onPointerLeave={() => engineRef.current?.setMoveLeft(false)}
               aria-label="Move left"
-              className={`h-14 w-14 sm:h-16 sm:w-20 rounded-xl border flex items-center justify-center touch-none select-none transition-colors shrink-0 ${
-                touchActive.left
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100'
-              }`}
+              className="h-14 w-16 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 flex items-center justify-center active:bg-stone-200 dark:active:bg-stone-800 touch-none"
             >
-              <ArrowLeft className="w-6 h-6 pointer-events-none" aria-hidden="true" />
+              <ArrowLeft className="w-6 h-6" aria-hidden="true" />
             </button>
             <button
               type="button"
-              data-touch-control="true"
-              {...makeTouchHandlers('right')}
+              onPointerDown={() => engineRef.current?.setMoveRight(true)}
+              onPointerUp={() => engineRef.current?.setMoveRight(false)}
+              onPointerCancel={() => engineRef.current?.setMoveRight(false)}
+              onPointerLeave={() => engineRef.current?.setMoveRight(false)}
               aria-label="Move right"
-              className={`h-14 w-14 sm:h-16 sm:w-20 rounded-xl border flex items-center justify-center touch-none select-none transition-colors shrink-0 ${
-                touchActive.right
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100'
-              }`}
+              className="h-14 w-16 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-800 dark:text-stone-100 flex items-center justify-center active:bg-stone-200 dark:active:bg-stone-800 touch-none"
             >
-              <ArrowRight className="w-6 h-6 pointer-events-none" aria-hidden="true" />
+              <ArrowRight className="w-6 h-6" aria-hidden="true" />
             </button>
           </div>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              data-touch-control="true"
-              {...makeTouchHandlers('jump')}
-              aria-label="Jump"
-              className={`h-14 px-3 sm:h-16 sm:px-5 rounded-xl border font-semibold text-xs sm:text-sm inline-flex items-center gap-1 sm:gap-1.5 touch-none select-none transition-colors whitespace-nowrap shrink-0 ${
-                touchActive.jump
-                  ? 'border-sky-600 bg-sky-600 text-white'
-                  : 'border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100'
-              }`}
-            >
-              <ArrowUp className="w-4 h-4 sm:w-5 sm:h-5 pointer-events-none" aria-hidden="true" />
-              <span>Jump</span>
-            </button>
-            <button
-              type="button"
-              data-touch-control="true"
-              {...makeTouchHandlers('hook')}
-              aria-label="Grapple hook"
-              className={`h-14 px-3.5 sm:h-16 sm:px-6 rounded-xl font-semibold text-xs sm:text-sm inline-flex items-center gap-1 sm:gap-1.5 touch-none select-none transition-colors whitespace-nowrap shrink-0 ${
-                touchActive.hook || hud.hooked
-                  ? 'bg-emerald-600 text-white ring-2 ring-emerald-400/70'
-                  : hud.hasTarget
-                    ? 'bg-amber-400 text-stone-950 ring-2 ring-amber-300/80'
-                    : 'bg-amber-500 text-stone-950'
-              }`}
-            >
-              <Anchor className="w-4 h-4 sm:w-5 sm:h-5 pointer-events-none" aria-hidden="true" />
-              <span>Hook</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onPointerDown={() => engineRef.current?.setJumpInput(true)}
+            onPointerUp={() => engineRef.current?.setJumpInput(false)}
+            onPointerCancel={() => engineRef.current?.setJumpInput(false)}
+            onPointerLeave={() => engineRef.current?.setJumpInput(false)}
+            className="h-14 px-6 rounded-xl bg-amber-500 text-stone-950 font-semibold text-sm inline-flex items-center gap-2 active:bg-amber-400 touch-none"
+          >
+            <Anchor className="w-5 h-5" aria-hidden="true" />
+            <span>Jump / Hook</span>
+          </button>
         </div>
       )}
 

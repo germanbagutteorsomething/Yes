@@ -43,6 +43,7 @@ export type LoadingSceneKey =
   | 'blockblast'
   | 'brickblitz'
   | 'dinorunner'
+  | 'pixelpfad'
   | 'casino'
   | 'default';
 
@@ -188,6 +189,13 @@ const SCENE_META: Record<
     accentBg: 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
     barClass: 'bg-emerald-600 dark:bg-emerald-400',
     Icon: Rocket,
+  },
+  pixelpfad: {
+    title: 'Pixelpfad',
+    subtitle: '2D-Pixelart-Welten, Münzen & Touch-Steuerung werden geladen…',
+    accentBg: 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    barClass: 'bg-emerald-600 dark:bg-emerald-400',
+    Icon: Mountain,
   },
   casino: {
     title: 'Grand Salon Casino',

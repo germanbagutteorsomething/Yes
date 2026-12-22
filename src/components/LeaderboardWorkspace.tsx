@@ -64,7 +64,6 @@ interface LeaderboardWorkspaceProps {
   playerNickname: string;
   initialCategory?: LeaderboardCategoryId;
   canModerateLeaderboard?: boolean;
-  canEditLeaderboardStats?: boolean;
   adminStatus?: AdminUserStatus | null;
   onBackToHub: () => void;
   onLaunchGame: (game: ArcadeGameId) => void;
@@ -131,14 +130,11 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   playerNickname,
   initialCategory = 'xp',
   canModerateLeaderboard = false,
-  canEditLeaderboardStats,
   adminStatus = null,
   onBackToHub,
   onLaunchGame,
   onRequestGoogleSignIn,
 }) => {
-  const canEditStats = canEditLeaderboardStats ?? canModerateLeaderboard;
-  const canShowActions = canEditStats || canModerateLeaderboard;
   const staffBadges = useStaffBadges(firebaseUser, adminStatus);
   const [selectedCategory, setSelectedCategory] = useState<LeaderboardCategoryId>(initialCategory);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
@@ -757,9 +753,9 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                     </>
                   )}
                 </div>
-                {canShowActions && (
+                {canModerateLeaderboard && (
                   <div className="mt-3 pt-2.5 border-t border-stone-200/60 dark:border-stone-800/60 w-full flex items-center justify-center gap-1.5">
-                    {canModerateLeaderboard && confirmRemoveUid === entry.uid ? (
+                    {confirmRemoveUid === entry.uid ? (
                       <>
                         <button
                           type="button"
@@ -785,26 +781,22 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                       </>
                     ) : (
                       <>
-                        {canEditStats && (
-                          <button
-                            type="button"
-                            onClick={() => setEditStatsTarget(entry)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
-                          >
-                            <Pencil className="w-3 h-3" aria-hidden="true" />
-                            <span>Edit</span>
-                          </button>
-                        )}
-                        {canModerateLeaderboard && (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmRemoveUid(entry.uid)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 dark:border-rose-900/70 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-                          >
-                            <UserMinus className="w-3 h-3" aria-hidden="true" />
-                            <span>Remove</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditStatsTarget(entry)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveUid(entry.uid)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 dark:border-rose-900/70 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                        >
+                          <UserMinus className="w-3 h-3" aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
                       </>
                     )}
                   </div>
@@ -921,12 +913,12 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                   <th className="py-2.5 px-2 hidden sm:table-cell">Details</th>
                   <th
                     className={`py-2.5 text-right ${
-                      canShowActions ? 'px-2' : 'pl-2 pr-4 sm:pr-6'
+                      canModerateLeaderboard ? 'px-2' : 'pl-2 pr-4 sm:pr-6'
                     }`}
                   >
                     {meta.metricLabel}
                   </th>
-                  {canShowActions && (
+                  {canModerateLeaderboard && (
                     <th className="py-2.5 pl-2 pr-4 sm:pr-6 text-right w-44">Actions</th>
                   )}
                 </tr>
@@ -997,14 +989,14 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                       </td>
                       <td
                         className={`py-3 text-right font-mono text-sm font-semibold text-stone-900 dark:text-stone-100 tabular-nums whitespace-nowrap ${
-                          canShowActions ? 'px-2' : 'pl-2 pr-4 sm:pr-6'
+                          canModerateLeaderboard ? 'px-2' : 'pl-2 pr-4 sm:pr-6'
                         }`}
                       >
                         {meta.formatPrimary(entry[meta.metricField])}
                       </td>
-                      {canShowActions && (
+                      {canModerateLeaderboard && (
                         <td className="py-3 pl-2 pr-4 sm:pr-6 text-right whitespace-nowrap">
-                          {canModerateLeaderboard && confirmRemoveUid === entry.uid ? (
+                          {confirmRemoveUid === entry.uid ? (
                             <div className="inline-flex items-center justify-end gap-1">
                               <button
                                 type="button"
@@ -1030,26 +1022,22 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                             </div>
                           ) : (
                             <div className="inline-flex items-center justify-end gap-1.5">
-                              {canEditStats && (
-                                <button
-                                  type="button"
-                                  onClick={() => setEditStatsTarget(entry)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
-                                >
-                                  <Pencil className="w-3 h-3" aria-hidden="true" />
-                                  <span>Edit</span>
-                                </button>
-                              )}
-                              {canModerateLeaderboard && (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmRemoveUid(entry.uid)}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 dark:border-rose-900/70 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-                                >
-                                  <UserMinus className="w-3 h-3" aria-hidden="true" />
-                                  <span>Remove</span>
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() => setEditStatsTarget(entry)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
+                              >
+                                <Pencil className="w-3 h-3" aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveUid(entry.uid)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 dark:border-rose-900/70 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                              >
+                                <UserMinus className="w-3 h-3" aria-hidden="true" />
+                                <span>Remove</span>
+                              </button>
                             </div>
                           )}
                         </td>

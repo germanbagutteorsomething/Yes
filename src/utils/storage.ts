@@ -74,6 +74,7 @@ import type { BatCaveProgressStats } from '../types/batcave';
 import type { BlockBlastProgressStats } from '../types/blockblast';
 import type { BrickBlitzProgressStats } from '../types/brickblitz';
 import type { DinoRunnerProgressStats, DinoRunnerSkinId } from '../types/dinorunner';
+import type { PixelpfadProgressStats } from '../types/pixelpfad';
 import type { CasinoProgressStats } from '../types/casino';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
@@ -143,8 +144,11 @@ const LEGACY_ACCENT_MAP: Record<string, AccentColor> = {
   graphite: 'slate',
 };
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export interface StoredPreferences {
   darkMode: boolean;
+  themeMode?: ThemeMode;
   soundEnabled: boolean;
   boardTheme: BoardTheme;
   pieceSet: PieceSet;
@@ -154,6 +158,13 @@ export interface StoredPreferences {
   equippedMontageStyle?: MontageStyleTheme;
   equippedTitleId?: string;
   accentColor?: AccentColor;
+}
+
+export function getSystemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 function safeReadJson<T>(key: string, fallback: T): T {
@@ -304,12 +315,14 @@ export function loadPreferences(): StoredPreferences {
   const accentColor: AccentColor = VALID_ACCENT_COLORS.has(rawAccent)
     ? (rawAccent as AccentColor)
     : (LEGACY_ACCENT_MAP[rawAccent] ?? 'emerald');
-  const systemDark =
-    typeof window !== 'undefined' &&
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const themeMode: ThemeMode =
+    raw.themeMode === 'system' || raw.themeMode === 'light' || raw.themeMode === 'dark'
+      ? raw.themeMode
+      : 'system';
+  const defaultDarkMode = getSystemPrefersDark();
   return {
-    darkMode: typeof raw.darkMode === 'boolean' ? raw.darkMode : systemDark,
+    darkMode: themeMode === 'system' ? defaultDarkMode : themeMode === 'dark',
+    themeMode,
     soundEnabled: raw.soundEnabled ?? true,
     boardTheme: raw.boardTheme ?? 'tournament',
     pieceSet: raw.pieceSet ?? 'classic',
@@ -1628,5 +1641,110 @@ export function loadCasinoProgress(): CasinoProgressStats {
 export function saveCasinoProgress(next: CasinoProgressStats): void {
   safeWriteJson(CASINO_PROGRESS_KEY, next);
 }
+
+const PIXELPFAD_PROGRESS_KEY = 'squareeight_pixelpfad_v1';
+
+export function loadPixelpfadProgress(): PixelpfadProgressStats {
+  const raw = safeReadJson<Partial<PixelpfadProgressStats>>(PIXELPFAD_PROGRESS_KEY, {});
+  return {
+    highScore:
+      typeof raw.highScore === 'number' && Number.isFinite(raw.highScore) ? raw.highScore : 0,
+    totalCoins:
+      typeof raw.totalCoins === 'number' && Number.isFinite(raw.totalCoins) ? raw.totalCoins : 0,
+    totalRuns:
+      typeof raw.totalRuns === 'number' && Number.isFinite(raw.totalRuns) ? raw.totalRuns : 0,
+    totalClears:
+      typeof raw.totalClears === 'number' && Number.isFinite(raw.totalClears) ? raw.totalClears : 0,
+    totalEnemiesDefeated:
+      typeof raw.totalEnemiesDefeated === 'number' && Number.isFinite(raw.totalEnemiesDefeated)
+        ? raw.totalEnemiesDefeated
+        : 0,
+    unlockedLevel:
+      typeof raw.unlockedLevel === 'number' && Number.isFinite(raw.unlockedLevel)
+        ? Math.max(0, Math.min(11, raw.unlockedLevel))
+        : 0,
+    levels: raw.levels && typeof raw.levels === 'object' ? raw.levels : {},
+    musicEnabled: raw.musicEnabled !== false,
+    sfxEnabled: raw.sfxEnabled !== false,
+  };
+}
+
+export function savePixelpfadAudioPrefs(
+  musicEnabled: boolean,
+  sfxEnabled: boolean
+): PixelpfadProgressStats {
+  const cur = loadPixelpfadProgress();
+  const next: PixelpfadProgressStats = { ...cur, musicEnabled, sfxEnabled };
+  safeWriteJson(PIXELPFAD_PROGRESS_KEY, next);
+  return next;
+}
+
+export function recordPixelpfadLevelComplete(payload: {
+  levelId: string;
+  levelIndex: number;
+  score: number;
+  coins: number;
+  stars: number;
+  enemiesDefeated: number;
+  bonusFound: boolean;
+}): { progress: PixelpfadProgressStats; isNewBest: boolean } {
+  const cur = loadPixelpfadProgress();
+  const prevLvl = cur.levels[payload.levelId];
+  const wasCompleted = Boolean(prevLvl?.completed);
+  const isNewBest = payload.score > cur.highScore;
+  const next: PixelpfadProgressStats = {
+    ...cur,
+    highScore: Math.max(cur.highScore, payload.score),
+    totalCoins: cur.totalCoins + Math.max(0, payload.coins),
+    totalRuns: cur.totalRuns + 1,
+    totalClears: cur.totalClears + (wasCompleted ? 0 : 1),
+    totalEnemiesDefeated: cur.totalEnemiesDefeated + Math.max(0, payload.enemiesDefeated),
+    unlockedLevel: Math.min(11, Math.max(cur.unlockedLevel, payload.levelIndex + 1)),
+    levels: {
+      ...cur.levels,
+      [payload.levelId]: {
+        bestScore: Math.max(prevLvl?.bestScore ?? 0, payload.score),
+        bestCoins: Math.max(prevLvl?.bestCoins ?? 0, payload.coins),
+        bestStars: Math.max(prevLvl?.bestStars ?? 0, payload.stars),
+        completed: true,
+        bonusFound: Boolean(prevLvl?.bonusFound || payload.bonusFound),
+      },
+    },
+  };
+  safeWriteJson(PIXELPFAD_PROGRESS_KEY, next);
+  return { progress: next, isNewBest };
+}
+
+export function recordPixelpfadGameOver(payload: {
+  levelId: string;
+  levelIndex: number;
+  score: number;
+  coins: number;
+  enemiesDefeated: number;
+}): { progress: PixelpfadProgressStats; isNewBest: boolean } {
+  const cur = loadPixelpfadProgress();
+  const prevLvl = cur.levels[payload.levelId];
+  const isNewBest = payload.score > cur.highScore;
+  const next: PixelpfadProgressStats = {
+    ...cur,
+    highScore: Math.max(cur.highScore, payload.score),
+    totalCoins: cur.totalCoins + Math.max(0, payload.coins),
+    totalRuns: cur.totalRuns + 1,
+    totalEnemiesDefeated: cur.totalEnemiesDefeated + Math.max(0, payload.enemiesDefeated),
+    levels: {
+      ...cur.levels,
+      [payload.levelId]: {
+        bestScore: Math.max(prevLvl?.bestScore ?? 0, payload.score),
+        bestCoins: Math.max(prevLvl?.bestCoins ?? 0, payload.coins),
+        bestStars: prevLvl?.bestStars ?? 0,
+        completed: Boolean(prevLvl?.completed),
+        bonusFound: Boolean(prevLvl?.bonusFound),
+      },
+    },
+  };
+  safeWriteJson(PIXELPFAD_PROGRESS_KEY, next);
+  return { progress: next, isNewBest };
+}
+
 
 

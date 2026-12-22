@@ -1446,7 +1446,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleLoadLeaderboardEntries = async () => {
-    if (!perms.moderateUsers && !perms.manageXpResets) return;
+    if (!perms.moderateUsers) return;
     setLeaderboardLoading(true);
     try {
       const list = await fetchAllLeaderboardEntriesForModeration(200);
@@ -1466,7 +1466,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     if (
       !open ||
       !adminStatus.isAdmin ||
-      (!perms.moderateUsers && !perms.manageXpResets) ||
+      !perms.moderateUsers ||
       activeTab !== 'presence' ||
       leaderboardLoaded ||
       leaderboardLoading
@@ -1475,7 +1475,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
     void handleLoadLeaderboardEntries();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab, adminStatus.isAdmin, leaderboardLoaded, open, perms.manageXpResets, perms.moderateUsers]);
+  }, [activeTab, adminStatus.isAdmin, leaderboardLoaded, open, perms.moderateUsers]);
 
   const handleAdminRemoveFromLeaderboard = async (targetUid: string, nickname?: string) => {
     if (!user || !perms.moderateUsers) return;
@@ -3254,7 +3254,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         type="checkbox"
                         checked={alsoResetUnlocks}
                         onChange={(e) => setAlsoResetUnlocks(e.target.checked)}
-                        className="rounded border-stone-300 text-emerald-600 focus:ring-emerald-500"
+                        className="rounded border-stone-300 dark:border-stone-600 dark:bg-stone-900 text-emerald-600 focus:ring-emerald-500"
                       />
                       <span className="font-medium text-stone-800 dark:text-stone-200 text-[11px]">
                         Also wipe unlocked Locker cosmetics (themes, felts, cues, liveries)
@@ -3678,7 +3678,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <span>Reset XP</span>
                                   </button>
                                 )}
-                                {(perms.moderateUsers || perms.manageXpResets) && (
+                                {perms.moderateUsers && (
                                   <button
                                     type="button"
                                     disabled={busy}
@@ -3821,7 +3821,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </section>
 
                     {/* Public Leaderboard Entries Moderation */}
-                    {(perms.moderateUsers || perms.manageXpResets) && (
+                    {perms.moderateUsers && (
                       <section className="space-y-3 pt-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
@@ -3868,21 +3868,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             <Pencil className="w-3.5 h-3.5" />
                             <span>Edit Stats</span>
                           </button>
-                          {perms.moderateUsers && (
-                            <button
-                              type="button"
-                              disabled={!directRemoveLbUid.trim() || removingLbUid === directRemoveLbUid.trim()}
-                              onClick={() => void handleAdminRemoveFromLeaderboard(directRemoveLbUid)}
-                              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-1.5 font-semibold text-white text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
-                            >
-                              {removingLbUid === directRemoveLbUid.trim() ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="w-3.5 h-3.5" />
-                              )}
-                              <span>Remove Entry</span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            disabled={!directRemoveLbUid.trim() || removingLbUid === directRemoveLbUid.trim()}
+                            onClick={() => void handleAdminRemoveFromLeaderboard(directRemoveLbUid)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-1.5 font-semibold text-white text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
+                          >
+                            {removingLbUid === directRemoveLbUid.trim() ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>Remove Entry</span>
+                          </button>
                         </div>
 
                         <div className="relative w-full">
@@ -3949,7 +3947,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   </div>
                                 </div>
                                 <div className="shrink-0 flex items-center gap-1.5">
-                                  {perms.moderateUsers && confirmRemoveLbUid === entry.uid ? (
+                                  {confirmRemoveLbUid === entry.uid ? (
                                     <div className="inline-flex items-center gap-1">
                                       <button
                                         type="button"
@@ -3992,17 +3990,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                         <Pencil className="w-3 h-3" />
                                         <span>Edit Stats</span>
                                       </button>
-                                      {perms.moderateUsers && (
-                                        <button
-                                          type="button"
-                                          disabled={removingLbUid === entry.uid}
-                                          onClick={() => setConfirmRemoveLbUid(entry.uid)}
-                                          className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
-                                        >
-                                          <UserMinus className="w-3 h-3" />
-                                          <span>Remove</span>
-                                        </button>
-                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={removingLbUid === entry.uid}
+                                        onClick={() => setConfirmRemoveLbUid(entry.uid)}
+                                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
+                                      >
+                                        <UserMinus className="w-3 h-3" />
+                                        <span>Remove</span>
+                                      </button>
                                     </>
                                   )}
                                 </div>
