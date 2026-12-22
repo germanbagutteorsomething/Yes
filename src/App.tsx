@@ -755,6 +755,7 @@ export default function App() {
         if (mounted) {
           setOnlineNickname(nick);
           setHasSavedNickname(hasSavedDeviceNickname());
+          void syncMyLeaderboardEntry({ user: u, nickname: nick });
         }
       } else {
         singleplayerSessionIdRef.current = null;
@@ -768,6 +769,7 @@ export default function App() {
             if (mounted) {
               setOnlineNickname(nick);
               setHasSavedNickname(hasSavedDeviceNickname());
+              void syncMyLeaderboardEntry({ user: guest, nickname: nick });
             }
           }
         } catch {
@@ -1005,7 +1007,7 @@ export default function App() {
   // Publish lightweight live player heartbeat across all deployments for admin visibility
   useEffect(() => {
     if (!firebaseUser) return;
-    if (activeGame === 'hub' || activeGame === 'leaderboards') {
+    if (activeGame === 'hub') {
       void syncMyLeaderboardEntry({
         user: firebaseUser,
         nickname: onlineNickname,
@@ -1736,7 +1738,13 @@ export default function App() {
     setDefeatedLevels(loadDefeatedLevels());
     setChessElo(loadChessElo());
     setArcadeState(loadArcadeState());
-  }, []);
+    if (firebaseUser) {
+      void syncMyLeaderboardEntry({
+        user: firebaseUser,
+        nickname: onlineNicknameRef.current,
+      });
+    }
+  }, [firebaseUser]);
 
   useEffect(() => {
     setArcadeState(loadArcadeState());
@@ -1978,6 +1986,12 @@ export default function App() {
     };
 
     setSavedMatches(saveMatchToHistory(record));
+    if (firebaseUser) {
+      void syncMyLeaderboardEntry({
+        user: firebaseUser,
+        nickname: onlineNickname,
+      });
+    }
     if (firebaseUser && gameMode !== 'online') {
       void publishSingleplayerMatch(firebaseUser, {
         ...record,
@@ -5735,8 +5749,13 @@ export default function App() {
               playerNickname={onlineNickname}
               onBackToHub={handleSelectHub}
               onLaunchGame={handleLaunchArcadeGame}
-              onRequestGoogleSignIn={() => {
-                void signInWithGoogle().catch(() => {});
+              onRequestGoogleSignIn={async () => {
+                try {
+                  const u = await signInWithGoogle();
+                  setFirebaseUser(u);
+                } catch {
+                  // Ignore cancelled popup
+                }
               }}
             />
           </Suspense>

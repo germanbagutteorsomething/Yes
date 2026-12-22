@@ -1625,6 +1625,7 @@
         "brickblitzBricks": { "type": "integer", "minimum": 0 },
         "dinorunnerBestScore": { "type": "integer", "minimum": 0 },
         "dinorunnerDistance": { "type": "integer", "minimum": 0 },
+        "casinoBestProfit": { "type": "integer", "minimum": 0 },
         "casinoBestWin": { "type": "integer", "minimum": 0 },
         "casinoBestDay": { "type": "integer", "minimum": 0 },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -1647,7 +1648,7 @@
         "blockblastBestScore", "blockblastLines",
         "brickblitzBestScore", "brickblitzBricks",
         "dinorunnerBestScore", "dinorunnerDistance",
-        "casinoBestWin", "casinoBestDay",
+        "casinoBestProfit", "casinoBestWin", "casinoBestDay",
         "updatedAt"
       ]
     }

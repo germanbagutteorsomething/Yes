@@ -2057,7 +2057,7 @@ service cloud.firestore {
           'blockblastBestScore', 'blockblastLines',
           'brickblitzBestScore', 'brickblitzBricks',
           'dinorunnerBestScore', 'dinorunnerDistance',
-          'casinoBestWin', 'casinoBestDay',
+          'casinoBestProfit', 'casinoBestWin', 'casinoBestDay',
           'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -2078,7 +2078,7 @@ service cloud.firestore {
           'blockblastBestScore', 'blockblastLines',
           'brickblitzBestScore', 'brickblitzBricks',
           'dinorunnerBestScore', 'dinorunnerDistance',
-          'casinoBestWin', 'casinoBestDay',
+          'casinoBestProfit', 'casinoBestWin', 'casinoBestDay',
           'updatedAt'
         ])
         && isValidUid(data.uid)
@@ -2116,6 +2116,7 @@ service cloud.firestore {
         && isValidStatInt(data.brickblitzBricks, 100000000)
         && isValidStatInt(data.dinorunnerBestScore, 100000000)
         && isValidStatInt(data.dinorunnerDistance, 100000000)
+        && isValidStatInt(data.casinoBestProfit, 1000000000)
         && isValidStatInt(data.casinoBestWin, 1000000000)
         && isValidStatInt(data.casinoBestDay, 100000)
         && data.updatedAt is timestamp && data.updatedAt == request.time;
@@ -2141,13 +2142,12 @@ service cloud.firestore {
           && request.auth.uid == userId
           && isValidLeaderboardEntry(incoming())
           && incoming().uid == existing().uid
-          && incoming().accountType == existing().accountType
           && (
             (incoming().accountType == 'guest' && 'firebase' in request.auth.token && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous')
             || (incoming().accountType == 'google' && isNonAnonymousToken())
           )
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'nickname', 'title', 'visibility',
+            'nickname', 'title', 'accountType', 'visibility',
             'xp', 'streakDays',
             'chessRating', 'chessWins',
             'skiBestScore',
@@ -2164,7 +2164,7 @@ service cloud.firestore {
             'blockblastBestScore', 'blockblastLines',
             'brickblitzBestScore', 'brickblitzBricks',
             'dinorunnerBestScore', 'dinorunnerDistance',
-            'casinoBestWin', 'casinoBestDay',
+            'casinoBestProfit', 'casinoBestWin', 'casinoBestDay',
             'updatedAt'
           ])
         ) || (

@@ -40,6 +40,7 @@ import {
   type LeaderboardCategoryId,
   type LeaderboardChampionRecord,
   type LeaderboardEntry,
+  type LeaderboardSyncErrorKind,
 } from '../engine/leaderboardService';
 import type { ArcadeGameId } from '../types/arcade';
 
@@ -49,7 +50,7 @@ interface LeaderboardWorkspaceProps {
   initialCategory?: LeaderboardCategoryId;
   onBackToHub: () => void;
   onLaunchGame: (game: ArcadeGameId) => void;
-  onRequestGoogleSignIn?: () => void;
+  onRequestGoogleSignIn?: () => void | Promise<void>;
 }
 
 const CATEGORY_ICONS: Record<LeaderboardCategoryId, React.ReactNode> = {
@@ -106,43 +107,49 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
     loadSavedChampion(initialCategory)
   );
   const [dataSource, setDataSource] = useState<'live' | 'saved'>('saved');
+  const [cloudErrorKind, setCloudErrorKind] = useState<LeaderboardSyncErrorKind>('none');
   const [loading, setLoading] = useState<boolean>(true);
   const [syncing, setSyncing] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('');
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncedEntry, setSyncedEntry] = useState<LeaderboardEntry | null>(null);
 
   const meta = useMemo(
     () => LEADERBOARD_CATEGORY_MAP.get(selectedCategory) ?? LEADERBOARD_CATEGORIES[0],
     [selectedCategory]
   );
 
-  const localEntry = useMemo(
-    () =>
-      buildLocalLeaderboardEntry(
-        firebaseUser?.uid ?? 'local',
-        playerNickname,
-        firebaseUser && !firebaseUser.isAnonymous ? 'google' : 'guest'
-      ),
-    [firebaseUser, playerNickname]
-  );
+  const localEntry = useMemo(() => {
+    const base = buildLocalLeaderboardEntry(
+      firebaseUser?.uid ?? 'local',
+      playerNickname,
+      firebaseUser && !firebaseUser.isAnonymous ? 'google' : 'guest'
+    );
+    if (syncedEntry && syncedEntry.uid === base.uid) {
+      return syncedEntry;
+    }
+    return base;
+  }, [firebaseUser, playerNickname, syncedEntry]);
 
   const loadCategory = useCallback(
     async (
       categoryId: LeaderboardCategoryId,
       forceRefresh = false,
-      myOverride?: LeaderboardEntry | null
+      myOverride?: LeaderboardEntry | null,
+      priorErrorKind: LeaderboardSyncErrorKind = 'none'
     ) => {
       setLoading(true);
       try {
         const res = await fetchLeaderboard(categoryId, {
           forceRefresh,
-          maxEntries: 50,
+          maxEntries: 200,
           myEntry: myOverride ?? localEntry,
         });
         setEntries(res.entries);
         setChampion(res.champion);
         setDataSource(res.source);
+        setCloudErrorKind(res.syncedToCloud ? 'none' : res.errorKind !== 'none' ? res.errorKind : priorErrorKind);
         setLastUpdatedLabel(
           new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
         );
@@ -153,48 +160,65 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
     [localEntry]
   );
 
-  // Sync own latest scores (preserving high-water marks) when opening or switching identity
+  // Sync own scores & backfill old history first, then fetch rankings for the active category cleanly (no race)
+  const lastSyncedIdentityRef = React.useRef<string>('');
   useEffect(() => {
     let cancelled = false;
-    if (!firebaseUser) {
-      void loadCategory(selectedCategory, false, localEntry);
-      return;
-    }
-    void syncMyLeaderboardEntry({ user: firebaseUser, nickname: playerNickname }).then(
-      ({ entry }) => {
+    setChampion(loadSavedChampion(selectedCategory));
+    const identityKey = `${firebaseUser?.uid ?? 'local'}|${playerNickname}`;
+
+    const run = async () => {
+      if (!firebaseUser) {
         if (!cancelled) {
-          void loadCategory(selectedCategory, false, entry ?? localEntry);
+          await loadCategory(selectedCategory, false, localEntry);
         }
+        return;
       }
-    );
+
+      if (lastSyncedIdentityRef.current !== identityKey) {
+        setLoading(true);
+        const { entry, syncedToCloud, errorKind } = await syncMyLeaderboardEntry({
+          user: firebaseUser,
+          nickname: playerNickname,
+        });
+        if (cancelled) return;
+        lastSyncedIdentityRef.current = identityKey;
+        if (entry) {
+          setSyncedEntry(entry);
+        }
+        await loadCategory(selectedCategory, syncedToCloud, entry ?? localEntry, errorKind);
+      } else {
+        await loadCategory(selectedCategory, false, localEntry);
+      }
+    };
+
+    void run();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firebaseUser?.uid, playerNickname]);
-
-  // Load selected category rankings whenever the user switches tabs
-  useEffect(() => {
-    setChampion(loadSavedChampion(selectedCategory));
-    void loadCategory(selectedCategory, false, localEntry);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCategory]);
+  }, [firebaseUser?.uid, playerNickname, selectedCategory]);
 
   const handleSyncAndRefresh = async () => {
     setSyncing(true);
     setSyncMessage(null);
     try {
       if (firebaseUser) {
-        const { entry, syncedToCloud } = await syncMyLeaderboardEntry({
+        const { entry, syncedToCloud, errorKind } = await syncMyLeaderboardEntry({
           user: firebaseUser,
           nickname: playerNickname,
           force: true,
         });
-        await loadCategory(selectedCategory, true, entry ?? localEntry);
+        if (entry) {
+          setSyncedEntry(entry);
+        }
+        await loadCategory(selectedCategory, true, entry ?? localEntry, errorKind);
         setSyncMessage(
           syncedToCloud
-            ? 'Scores & #1 records synced and saved.'
-            : 'Saved locally — rankings & #1 spot are preserved.'
+            ? 'Scores, old history & #1 records synced globally.'
+            : errorKind === 'permission-denied'
+              ? 'Saved on this device — deploy firestore.rules to enable global cloud sync.'
+              : 'Saved locally — rankings & #1 spot are preserved.'
         );
       } else {
         await loadCategory(selectedCategory, true, localEntry);
@@ -207,7 +231,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
 
   useEffect(() => {
     if (!syncMessage) return;
-    const t = window.setTimeout(() => setSyncMessage(null), 3500);
+    const t = window.setTimeout(() => setSyncMessage(null), 4000);
     return () => window.clearTimeout(t);
   }, [syncMessage]);
 
@@ -321,6 +345,24 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         )}
 
+        {!loading && dataSource === 'saved' && cloudErrorKind !== 'none' && (
+          <div className="mt-3 rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+            {cloudErrorKind === 'permission-denied' ? (
+              <span>
+                Global cross-player sync is waiting on Firestore rules deployment for this Firebase project. Your local &amp; recovered scores are saved on this device — deploy <span className="font-mono font-semibold">firestore.rules</span> to share rankings with all logged-in players.
+              </span>
+            ) : cloudErrorKind === 'quota' ? (
+              <span>
+                Daily Firestore quota reached — showing saved rankings until quota resets.
+              </span>
+            ) : (
+              <span>
+                Unable to reach Firestore right now — showing saved rankings from this device.
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Category Tabs: Most XP + All 16 Games */}
         <div
           role="tablist"
@@ -408,7 +450,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                 )}
               </div>
               <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
-                {myScoreValue > 0
+                {myRanked !== null || myScoreValue > 0
                   ? `${meta.formatPrimary(myScoreValue)} · ${mySecondaryText}`
                   : `No ${meta.shortLabel} score posted yet — play to claim a spot!`}
               </p>

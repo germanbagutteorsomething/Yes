@@ -1489,7 +1489,7 @@ export function loadCasinoProgress(): CasinoProgressStats {
     bestDay?: number;
     allTimeBestWin?: number;
     allTimeBestWinGame?: string;
-    stats?: { rounds?: number; best?: number };
+    stats?: { rounds?: number; net?: number; best?: number };
   }>(CASINO_EMBED_KEY, {});
 
   const embedBestWin = Math.max(
@@ -1500,6 +1500,19 @@ export function loadCasinoProgress(): CasinoProgressStats {
       ? embedRaw.stats.best
       : 0
   );
+  const embedBalance =
+    typeof embedRaw.balance === 'number' && Number.isFinite(embedRaw.balance) && embedRaw.balance >= 0
+      ? Math.round(embedRaw.balance * 100) / 100
+      : 500;
+  const embedNetProfit =
+    typeof embedRaw.stats?.net === 'number' && Number.isFinite(embedRaw.stats.net)
+      ? Math.round(embedRaw.stats.net)
+      : 0;
+  const embedProfit = Math.max(0, embedNetProfit, Math.round(embedBalance - 500));
+  const storedProfit =
+    typeof raw.bestProfit === 'number' && Number.isFinite(raw.bestProfit)
+      ? Math.max(0, Math.round(raw.bestProfit))
+      : 0;
   const embedBestDay = Math.max(
     typeof embedRaw.day === 'number' && Number.isFinite(embedRaw.day) && embedRaw.day >= 1
       ? Math.floor(embedRaw.day)
@@ -1510,6 +1523,7 @@ export function loadCasinoProgress(): CasinoProgressStats {
   );
 
   return {
+    bestProfit: Math.max(storedProfit, embedProfit),
     bestWin: Math.max(
       typeof raw.bestWin === 'number' && Number.isFinite(raw.bestWin) ? raw.bestWin : 0,
       embedBestWin

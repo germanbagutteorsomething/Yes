@@ -9,8 +9,8 @@ For full feature-by-feature prose documentation, see [`SQUARE_EIGHT_DOCUMENTATIO
 
 **SquareEight** is an offline-capable React 19 + Vite 8 + TypeScript 7 PWA housing:
 - Full-featured **Chess** (local 2-player, Stockfish 19 WASM, 24 bots, 17 variants, Live Coach, Opening Coach, Learn, Puzzles/Rush, Endgames, Match Analysis, Archive, Online multiplayer).
-- **10 additional Arcade & 3D Simulation Games** inside `GamesHub.tsx`.
-- **Firebase Auth + Firestore** real-time multiplayer, presence, PMs, moderation, live spectating, and RBAC Live-Ops Admin panel.
+- **15 additional Arcade & 3D Simulation Games** inside `GamesHub.tsx`, plus a unified **Leaderboards** tab (`LeaderboardWorkspace.tsx`, `leaderboardService.ts`).
+- **Firebase Auth + Firestore** real-time multiplayer, presence, PMs, moderation, live spectating, RBAC Live-Ops Admin panel, and cross-player Leaderboards (`leaderboards/{userId}`).
 
 | Layer | Technology & Key Files |
 | --- | --- |
@@ -66,27 +66,27 @@ Important config details:
     ├── firebase.ts                  # Firebase Auth + Firestore init (experimentalForceLongPolling: true)
     ├── index.css                    # Tailwind v4 entry, touch-action rules, keyframes
     ├── hooks/                       # useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall
-    ├── components/ (39 files)       # Game workspaces, Chess panels, GamesHub, Admin & PM modals
+    ├── components/ (45 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin & PM modals
     ├── drift/                       # DriftViewport.tsx, driftModels.ts
     ├── heist/                       # HeistViewport.tsx, cityLayout.ts, heistModels.ts
     ├── referee/                     # RefereePitchCanvas.tsx, VarReplayModal.tsx, referee{Models,Poses,Simulation}.ts
     ├── ski/                         # SkiViewport.tsx, skierModel.ts
     ├── striker/                     # StrikerViewport.tsx, strikerModels.ts
-    ├── engine/ (14 files)           # autobahn*, hookshot*, stockfishService, botService, variantAi,
-    │                                # online{Chess,Drift,Pool,Sketch}Service, adminService
+    ├── engine/ (15 files)           # autobahn*, hookshot*, leaderboardService, stockfishService, botService,
+    │                                # variantAi, online{Chess,Drift,Pool,Sketch}Service, adminService
     ├── data/ (11 files)             # brawlData, driftTracks, endgames, hookshotLevels, learnLessons,
     │                                # openingCoach, openings, poolTrickShots, puzzles, sketchWords, skiMaps
-    ├── types/ (12 files)            # admin, arcade, autobahn, brawl, chess, drift, heist,
-    │                                # hookshot, referee, sketch, ski, striker
-    └── utils/ (18 files)            # storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
+    ├── types/ (17 files)            # admin, arcade, autobahn, batcave, blockblast, brawl, brickblitz, casino,
+    │                                # chess, dinorunner, drift, heist, hookshot, referee, sketch, ski, striker
+    └── utils/ (22 files)            # storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
                                      # bombChess, chessMoveExplainer, liveCoachEngine, *Audio.ts
 ```
 
 ---
 
-## 4. All 11 Games & Wiring Checklist
+## 4. All 16 Games, Leaderboards & Wiring Checklist
 
-`ArcadeGameId` (`src/types/arcade.ts`) / `AdminControlledGameId` (`src/types/admin.ts`):
+`ArcadeGameId` (`src/types/arcade.ts`) / `AdminControlledGameId` (`src/types/admin.ts`, excluding `leaderboards` navigation tab):
 
 | ID | Title | Entry / Engine Files | Storage Key | Audio |
 | --- | --- | --- | --- | --- |
@@ -101,8 +101,19 @@ Important config details:
 | `sketch` | SketchRush Online | `SketchGameWorkspace.tsx`, `SketchCanvasBoard.tsx`, `onlineSketchService.ts`, `src/data/sketchWords.ts` | `squareeight_sketch_v1` | `src/utils/sketchAudio.ts` |
 | `hookshot` | Hookshot Courier | `HookshotGameWorkspace.tsx`, `hookshotEngine.ts`, `src/data/hookshotLevels.ts` | `squareeight_hookshot_v1` | `src/engine/hookshotAudio.ts` |
 | `autobahn` | Autobahn Sim | `AutobahnGameWorkspace.tsx`, `autobahn{Engine,World,Models,Audio}.ts` | `squareeight_autobahn_v1` | `src/engine/autobahnAudio.ts` |
+| `batcave` | Bat Cave | `BatCaveGameWorkspace.tsx`, `src/types/batcave.ts` | `squareeight_batcave_v1` | `src/utils/batCaveAudio.ts` |
+| `blockblast` | Block Blast | `BlockBlastGameWorkspace.tsx`, `src/types/blockblast.ts` | `squareeight_blockblast_v1` | `src/utils/blockBlastAudio.ts` |
+| `brickblitz` | Brick Blitz | `BrickBlitzGameWorkspace.tsx`, `src/types/brickblitz.ts` | `squareeight_brickblitz_v1` | `src/utils/brickBlitzAudio.ts` |
+| `dinorunner` | Dino Runner | `DinoRunnerGameWorkspace.tsx`, `src/types/dinorunner.ts` | `squareeight_dinorunner_v1` | `src/utils/dinoRunnerAudio.ts` |
+| `casino` | Grand Salon Casino | `CasinoGameWorkspace.tsx`, `public/assets/aistudio/grand-salon-casino_2_2765cee7.html` | `squareeight_casino_v1`, `grand_salon_casino_v3` | Embedded HTML audio |
 
 Also in `arcadeProgress.ts`: `squareeight_arcade_v1`, `sq8_applied_global_xp_epoch_v1`, `sq8_applied_user_xp_nonce_v1`, `sq8_claimed_bonus_quests_v1`, `sq8_redeemed_promos_v1`.
+Nicknames: `squareeight_online_nickname` and `squareeight_nickname_saved_v1` (`src/engine/onlineChessService.ts`, inline save prompt on home/hub, editable later in Preferences).
+Leaderboards (`LeaderboardWorkspace.tsx`, `src/engine/leaderboardService.ts`): `squareeight_my_leaderboard_v1`, `squareeight_leaderboards_cache_v1`, `squareeight_leaderboard_champions_v1`, `squareeight_leaderboard_cloud_backfill_v1`.
+- 17 categories (`xp` + all 16 `ArcadeGameId`s), top 200 ranked per category (`500` composite-index fallback limit).
+- **Per-game primary metrics**: `xp` (`xp`), `chess` (`chessRating` Elo), `drift` (`driftBestScore`), `ski` (`skiBestScore`), `pool` (`poolWins`), `heist` (`heistBestScore`), `brawl` (`brawlWins`), `striker` (`strikerGoals`), `referee` (`refereeXp`), `sketch` (`sketchBestScore`), `hookshot` (`hookshotParcels`), `autobahn` (`autobahnKm`), `batcave` (`batcaveBestScore`), `blockblast` (`blockblastBestScore`), `brickblitz` (`brickblitzBestScore`), `dinorunner` (`dinorunnerBestScore`), `casino` (**`casinoBestProfit`** peak net profit above €500 starting bankroll).
+- Players with secondary metrics (e.g. `poolBallsPotted`, `brawlTotalKos`, `sketchWins`, `driftChampWins`, `casinoBestWin`, `casinoBestDay > 1`, partial Autobahn km) are also synced and eligible.
+- Cloud backfill (`backfillCloudHistoryForUser`) recovers historical stats once per UID from `singleplayerChessGames`, `chessGames`, `poolGames`, `driftRooms`, and `sketchRooms`.
 
 **When adding/modifying a game**, keep in sync:
 1. `src/types/arcade.ts` (`ArcadeGameId`, `DailyChallengeMetric`, `ArcadeUnlockCategory`)
@@ -111,17 +122,24 @@ Also in `arcadeProgress.ts`: `squareeight_arcade_v1`, `sq8_applied_global_xp_epo
 4. `src/utils/arcadeProgress.ts` (daily counters & XP rewards)
 5. `src/utils/storage.ts` (typed load/save helpers)
 6. `src/utils/lazyChunks.ts` (lazy-load heavy workspaces)
-7. `src/App.tsx` (routing switch & fullscreen/back handler)
+7. `src/engine/leaderboardService.ts` + `firestore.rules` + `firebase-blueprint.json` (leaderboard fields & category)
+8. `src/App.tsx` (routing switch & fullscreen/back handler)
 
 ---
 
 ## 5. Firebase, Firestore & Security Rules
 
+Project ID: `buoyant-totality-b5v9p`
 Database ID: `ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`
 Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for sandboxed iframe stability.
 
+### Pending Firebase Rules Deployment (Agent Handoff)
+- **`firestore.rules`**, **`DRAFT_firestore.rules`**, **`firebase-blueprint.json`**, **`security_spec.md`**, and **`firestore.rules.test.ts`** are already updated, synchronized, and pass `npx eslint firestore.rules`, `npm run lint`, and `npm run build` for the `leaderboards/{userId}` collection (including `casinoBestProfit` and `guest -> google` `accountType` transitions).
+- **Action needed by a Firebase-connected agent**: Deploy **`firestore.rules`** to Firebase project **`buoyant-totality-b5v9p`** (database **`ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`**) via `DeployRules` / `firebase deploy --only firestore:rules` (ensure `firebase.json` targets that database ID if deploying via CLI). Earlier AI Studio `DeployRules` attempts failed only due to missing caller IAM on `buoyant-totality-b5v9p`.
+- Status note: Until `firestore.rules` is deployed on `buoyant-totality-b5v9p`, `/leaderboards/{userId}` reads/writes return `permission-denied` and `LeaderboardWorkspace.tsx` falls back to device-saved rankings.
+
 ### Complete Collection Map (`firestore.rules` & `firebase-blueprint.json`)
-- **Users & Safety**: `users/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
+- **Users, Leaderboards & Safety**: `users/{userId}`, `leaderboards/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
 - **Admin & Live-Ops**: `arcadeConfig/{configId}`, `adminRoles/{roleId}`, `admins/{userId}`, `adminAuditLogs/{logId}`, `playerAlerts/{alertId}`, `feedbackReports/{reportId}`, `adminChats/{chatId}/messages/{messageId}`, `liveArcadeSessions/{sessionId}`
 - **Multiplayer Games**:
   - `chessGames/{gameId}` + `/messages/{messageId}`
@@ -134,7 +152,7 @@ Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for s
 - Never loosen `firestore.rules` to silence permission errors.
 - Always check `firebase-blueprint.json` + run `npx eslint firestore.rules` after changing rules.
 - Online Chess (`moves[]`), Pool (`balls[]`), and Drift (`encodeDriftPeerPacket`) intentionally pack state into compact delimited string tokens to satisfy strict Firestore rule validation. Keep encodings backward-compatible.
-- Single-player game saves belong in `localStorage` (`src/utils/storage.ts`), NOT Firestore.
+- Single-player game saves belong in `localStorage` (`src/utils/storage.ts`), NOT Firestore (except aggregated public high-score snapshots in `leaderboards/{userId}`).
 
 ---
 

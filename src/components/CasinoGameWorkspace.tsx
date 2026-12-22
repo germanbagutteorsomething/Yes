@@ -81,6 +81,11 @@ export const CasinoGameWorkspace: React.FC<CasinoGameWorkspaceProps> = ({
         typeof parsed.balance === 'number' && Number.isFinite(parsed.balance) && parsed.balance >= 0
           ? Math.round(parsed.balance * 100) / 100
           : 500;
+      const curNetProfit =
+        typeof parsed.stats?.net === 'number' && Number.isFinite(parsed.stats.net)
+          ? Math.round(parsed.stats.net)
+          : 0;
+      const curProfit = Math.max(0, curNetProfit, Math.round(curBalance - 500));
 
       const prevSnap = lastSnapshotRef.current;
       const stored = loadCasinoProgress();
@@ -90,12 +95,14 @@ export const CasinoGameWorkspace: React.FC<CasinoGameWorkspaceProps> = ({
           ? curRounds - prevSnap.rounds
           : 0;
 
+      const nextBestProfit = Math.max(stored.bestProfit ?? 0, curProfit);
       const nextBestWin = Math.max(stored.bestWin, curBestWin);
       const nextBestDay = Math.max(stored.bestDay, curBestDay);
       const nextTotalRounds = stored.totalRounds + roundsDelta;
 
       const hasChanged =
         roundsDelta > 0 ||
+        nextBestProfit !== (stored.bestProfit ?? 0) ||
         nextBestWin !== stored.bestWin ||
         nextBestDay !== stored.bestDay ||
         curBalance !== stored.currentBalance ||
@@ -104,6 +111,7 @@ export const CasinoGameWorkspace: React.FC<CasinoGameWorkspaceProps> = ({
       if (!hasChanged) return;
 
       const nextStored = {
+        bestProfit: nextBestProfit,
         bestWin: nextBestWin,
         bestWinGame:
           curBestWin >= stored.bestWin && curBestWinGame ? curBestWinGame : stored.bestWinGame,
@@ -249,11 +257,11 @@ export const CasinoGameWorkspace: React.FC<CasinoGameWorkspaceProps> = ({
             <span>
               Tag <strong className="text-amber-300">{stats.bestDay}</strong>
             </span>
-            {stats.bestWin > 0 && (
+            {(stats.bestProfit ?? 0) > 0 && (
               <span>
-                Rekord{' '}
+                Profit{' '}
                 <strong className="text-emerald-400">
-                  +{Math.round(stats.bestWin).toLocaleString('de-DE')} €
+                  +{Math.round(stats.bestProfit ?? 0).toLocaleString('de-DE')} €
                 </strong>
               </span>
             )}

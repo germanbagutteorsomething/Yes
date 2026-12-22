@@ -23,15 +23,19 @@ import {
   loadBrickBlitzProgress,
   loadCasinoProgress,
   loadChessElo,
+  loadDefeatedBots,
+  loadDefeatedLevels,
   loadDinoRunnerProgress,
   loadDriftProgress,
   loadHeistProgress,
   loadHookshotProgress,
   loadRefereeProgress,
+  loadSavedMatches,
   loadSketchProgress,
   loadSkiProgress,
   loadStrikerProgress,
 } from '../utils/storage';
+import { decodeDriftPeerPacket } from './onlineDriftService';
 
 export type LeaderboardCategoryId = 'xp' | ArcadeGameId;
 
@@ -52,7 +56,7 @@ export type LeaderboardScoreField =
   | 'blockblastBestScore'
   | 'brickblitzBestScore'
   | 'dinorunnerBestScore'
-  | 'casinoBestWin';
+  | 'casinoBestProfit';
 
 export interface LeaderboardEntry {
   uid: string;
@@ -90,6 +94,7 @@ export interface LeaderboardEntry {
   brickblitzBricks: number;
   dinorunnerBestScore: number;
   dinorunnerDistance: number;
+  casinoBestProfit: number;
   casinoBestWin: number;
   casinoBestDay: number;
   updatedAtMs: number;
@@ -105,11 +110,14 @@ export interface LeaderboardChampionRecord {
   updatedAtMs: number;
 }
 
+export type LeaderboardSyncErrorKind = 'none' | 'permission-denied' | 'quota' | 'network';
+
 export interface LeaderboardFetchResult {
   entries: LeaderboardEntry[];
   source: 'live' | 'saved';
   champion: LeaderboardChampionRecord | null;
   syncedToCloud: boolean;
+  errorKind: LeaderboardSyncErrorKind;
 }
 
 export interface LeaderboardCategoryMeta {
@@ -126,7 +134,20 @@ export interface LeaderboardCategoryMeta {
 const MY_ENTRY_STORAGE_KEY = 'squareeight_my_leaderboard_v1';
 const CACHE_STORAGE_KEY = 'squareeight_leaderboards_cache_v1';
 const CHAMPIONS_STORAGE_KEY = 'squareeight_leaderboard_champions_v1';
+const CLOUD_BACKFILL_STORAGE_KEY = 'squareeight_leaderboard_cloud_backfill_v1';
 const CACHE_TTL_MS = 30_000;
+
+interface CloudBackfillRecord {
+  uid: string;
+  completedAtMs: number;
+  chessGames: number;
+  chessWins: number;
+  poolWins: number;
+  driftWins: number;
+  driftBestScore: number;
+  sketchWins: number;
+  sketchBestScore: number;
+}
 
 const fmtInt = (v: number): string => Math.max(0, Math.round(v)).toLocaleString('en-US');
 
@@ -295,11 +316,14 @@ export const LEADERBOARD_CATEGORIES: LeaderboardCategoryMeta[] = [
     id: 'casino',
     label: 'Grand Salon',
     shortLabel: 'Salon',
-    metricField: 'casinoBestWin',
-    metricLabel: 'Best Win',
-    formatPrimary: (v) => `$${fmtInt(v)}`,
-    formatSecondary: (e) => `Day ${Math.max(1, Math.round(e.casinoBestDay))}`,
-    description: 'Biggest single-hand payout in Grand Salon.',
+    metricField: 'casinoBestProfit',
+    metricLabel: 'Peak Profit',
+    formatPrimary: (v) => (v > 0 ? `+${fmtInt(v)} €` : '0 €'),
+    formatSecondary: (e) => {
+      const day = Math.max(1, Math.round(e.casinoBestDay));
+      return e.casinoBestWin > 0 ? `Day ${day} · +${fmtInt(e.casinoBestWin)} € best hand` : `Day ${day}`;
+    },
+    description: 'Highest net profit above the €500 starting bankroll in a Grand Salon run.',
   },
 ];
 
@@ -382,6 +406,7 @@ function mergeHighScores(primary: LeaderboardEntry, saved: LeaderboardEntry): Le
     brickblitzBricks: Math.max(primary.brickblitzBricks, saved.brickblitzBricks),
     dinorunnerBestScore: Math.max(primary.dinorunnerBestScore, saved.dinorunnerBestScore),
     dinorunnerDistance: Math.max(primary.dinorunnerDistance, saved.dinorunnerDistance),
+    casinoBestProfit: Math.max(primary.casinoBestProfit, saved.casinoBestProfit),
     casinoBestWin: Math.max(primary.casinoBestWin, saved.casinoBestWin),
     casinoBestDay: Math.max(primary.casinoBestDay, saved.casinoBestDay),
     updatedAtMs: Math.max(primary.updatedAtMs, saved.updatedAtMs),
@@ -391,12 +416,225 @@ function mergeHighScores(primary: LeaderboardEntry, saved: LeaderboardEntry): Le
 function loadSavedMyEntry(uid: string): LeaderboardEntry | null {
   const saved = safeReadStorage<LeaderboardEntry | null>(MY_ENTRY_STORAGE_KEY, null);
   if (!saved || typeof saved !== 'object') return null;
-  if (saved.uid && uid && saved.uid !== uid) return null;
+  // Migrate pre-auth local records, or match current uid; never leak one Google user's saved entry to another
+  if (saved.uid && uid && saved.uid !== uid && saved.uid !== 'local') {
+    return null;
+  }
   return parseEntryDoc(saved as unknown as Record<string, unknown>, uid);
 }
 
 function saveMyEntryLocally(entry: LeaderboardEntry): void {
   safeWriteStorage(MY_ENTRY_STORAGE_KEY, entry);
+}
+
+const EMPTY_BACKFILL: CloudBackfillRecord = {
+  uid: '',
+  completedAtMs: 0,
+  chessGames: 0,
+  chessWins: 0,
+  poolWins: 0,
+  driftWins: 0,
+  driftBestScore: 0,
+  sketchWins: 0,
+  sketchBestScore: 0,
+};
+
+function loadCloudBackfillRecord(uid: string): CloudBackfillRecord {
+  if (!uid || uid === 'local') return EMPTY_BACKFILL;
+  const all = safeReadStorage<Record<string, CloudBackfillRecord>>(CLOUD_BACKFILL_STORAGE_KEY, {});
+  const rec = all[uid];
+  if (!rec || typeof rec !== 'object') return EMPTY_BACKFILL;
+  return {
+    uid,
+    completedAtMs: Number(rec.completedAtMs) || 0,
+    chessGames: clampInt(rec.chessGames, 1_000_000),
+    chessWins: clampInt(rec.chessWins, 1_000_000),
+    poolWins: clampInt(rec.poolWins, 1_000_000),
+    driftWins: clampInt(rec.driftWins, 100_000),
+    driftBestScore: clampInt(rec.driftBestScore, 50_000_000),
+    sketchWins: clampInt(rec.sketchWins, 1_000_000),
+    sketchBestScore: clampInt(rec.sketchBestScore, 1_000_000),
+  };
+}
+
+function saveCloudBackfillRecord(record: CloudBackfillRecord): void {
+  if (!record.uid || record.uid === 'local') return;
+  const all = safeReadStorage<Record<string, CloudBackfillRecord>>(CLOUD_BACKFILL_STORAGE_KEY, {});
+  all[record.uid] = record;
+  safeWriteStorage(CLOUD_BACKFILL_STORAGE_KEY, all);
+}
+
+function classifyFirestoreError(err: unknown): LeaderboardSyncErrorKind {
+  const code = (err as { code?: string })?.code ?? '';
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  if (code === 'permission-denied' || msg.includes('permission')) {
+    return 'permission-denied';
+  }
+  if (code === 'resource-exhausted' || msg.includes('quota')) {
+    return 'quota';
+  }
+  return 'network';
+}
+
+const backfilledThisSession = new Set<string>();
+
+/**
+ * Recovers historical match/game stats for any logged-in user (guest or Google)
+ * from existing Firestore collections so old scores earned before Leaderboards
+ * or on other devices are automatically included.
+ */
+async function backfillCloudHistoryForUser(uid: string, force = false): Promise<CloudBackfillRecord> {
+  const existing = loadCloudBackfillRecord(uid);
+  if (!uid || uid === 'local') return existing;
+  if (!force && (backfilledThisSession.has(uid) || existing.completedAtMs > 0)) {
+    backfilledThisSession.add(uid);
+    return existing;
+  }
+
+  let chessGamesCount = existing.chessGames;
+  let chessWinsCount = existing.chessWins;
+  let poolWinsCount = existing.poolWins;
+  let driftWinsCount = existing.driftWins;
+  let driftBestScoreVal = existing.driftBestScore;
+  let sketchWinsCount = existing.sketchWins;
+  let sketchBestScoreVal = existing.sketchBestScore;
+
+  const queries = await Promise.allSettled([
+    getDocs(query(collection(db, 'singleplayerChessGames'), where('uid', '==', uid), limit(100))),
+    getDocs(query(collection(db, 'chessGames'), where('hostUid', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'chessGames'), where('guestUid', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'poolGames'), where('hostUid', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'poolGames'), where('guestUid', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'driftRooms'), where('hostUid', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'driftRooms'), where('guestUid', '==', uid), limit(50))),
+    getDocs(query(collection(db, 'sketchRooms'), where('playerUids', 'array-contains', uid), limit(30))),
+  ]);
+
+  let soloChessGames = 0;
+  let soloChessWins = 0;
+  if (queries[0].status === 'fulfilled') {
+    for (const d of queries[0].value.docs) {
+      const data = d.data() as Record<string, unknown>;
+      if (data.status === 'completed') {
+        soloChessGames += 1;
+        if (data.winner && data.winner !== 'draw' && data.winner === data.humanColor) {
+          soloChessWins += 1;
+        }
+      }
+    }
+  }
+
+  const onlineChessSeen = new Set<string>();
+  let onlineChessGames = 0;
+  let onlineChessWins = 0;
+  for (const res of [queries[1], queries[2]]) {
+    if (res.status !== 'fulfilled') continue;
+    for (const d of res.value.docs) {
+      if (onlineChessSeen.has(d.id)) continue;
+      onlineChessSeen.add(d.id);
+      const data = d.data() as Record<string, unknown>;
+      if (data.status === 'finished') {
+        onlineChessGames += 1;
+        if (
+          (data.winner === 'w' && data.whiteUid === uid) ||
+          (data.winner === 'b' && data.blackUid === uid)
+        ) {
+          onlineChessWins += 1;
+        }
+      }
+    }
+  }
+  chessGamesCount = Math.max(chessGamesCount, soloChessGames + onlineChessGames);
+  chessWinsCount = Math.max(chessWinsCount, soloChessWins + onlineChessWins);
+
+  const poolSeen = new Set<string>();
+  let recoveredPoolWins = 0;
+  for (const res of [queries[3], queries[4]]) {
+    if (res.status !== 'fulfilled') continue;
+    for (const d of res.value.docs) {
+      if (poolSeen.has(d.id)) continue;
+      poolSeen.add(d.id);
+      const data = d.data() as Record<string, unknown>;
+      if (data.status === 'finished') {
+        if (
+          (data.winner === '1' && data.p1Uid === uid) ||
+          (data.winner === '2' && data.p2Uid === uid)
+        ) {
+          recoveredPoolWins += 1;
+        }
+      }
+    }
+  }
+  poolWinsCount = Math.max(poolWinsCount, recoveredPoolWins);
+
+  const driftSeen = new Set<string>();
+  let recoveredDriftWins = 0;
+  let recoveredDriftBest = 0;
+  for (const res of [queries[5], queries[6]]) {
+    if (res.status !== 'fulfilled') continue;
+    for (const d of res.value.docs) {
+      if (driftSeen.has(d.id)) continue;
+      driftSeen.add(d.id);
+      const data = d.data() as Record<string, unknown>;
+      if (data.winnerUid === uid) {
+        recoveredDriftWins += 1;
+      }
+      const telStr =
+        data.hostUid === uid
+          ? String(data.hostTelemetry ?? '')
+          : data.guestUid === uid
+            ? String(data.guestTelemetry ?? '')
+            : '';
+      const pkt = decodeDriftPeerPacket(telStr);
+      if (pkt && pkt.driftScore > recoveredDriftBest) {
+        recoveredDriftBest = pkt.driftScore;
+      }
+    }
+  }
+  driftWinsCount = Math.max(driftWinsCount, recoveredDriftWins);
+  driftBestScoreVal = Math.max(driftBestScoreVal, clampInt(recoveredDriftBest, 50_000_000));
+
+  if (queries[7].status === 'fulfilled') {
+    let recoveredSketchWins = 0;
+    const sketchRoomIds: string[] = [];
+    for (const d of queries[7].value.docs) {
+      const data = d.data() as Record<string, unknown>;
+      if (data.winnerUid === uid) {
+        recoveredSketchWins += 1;
+      }
+      if (data.status === 'finished' || data.status === 'active') {
+        sketchRoomIds.push(d.id);
+      }
+    }
+    sketchWinsCount = Math.max(sketchWinsCount, recoveredSketchWins);
+
+    if (sketchRoomIds.length > 0) {
+      const playerSnaps = await Promise.allSettled(
+        sketchRoomIds.slice(0, 5).map((rid) => getDoc(doc(db, 'sketchRooms', rid, 'players', uid)))
+      );
+      for (const ps of playerSnaps) {
+        if (ps.status === 'fulfilled' && ps.value.exists()) {
+          const score = clampInt((ps.value.data() as Record<string, unknown>)?.score, 1_000_000);
+          sketchBestScoreVal = Math.max(sketchBestScoreVal, score);
+        }
+      }
+    }
+  }
+
+  const next: CloudBackfillRecord = {
+    uid,
+    completedAtMs: Date.now(),
+    chessGames: clampInt(chessGamesCount, 1_000_000),
+    chessWins: clampInt(chessWinsCount, 1_000_000),
+    poolWins: clampInt(poolWinsCount, 1_000_000),
+    driftWins: clampInt(driftWinsCount, 100_000),
+    driftBestScore: clampInt(driftBestScoreVal, 50_000_000),
+    sketchWins: clampInt(sketchWinsCount, 1_000_000),
+    sketchBestScore: clampInt(sketchBestScoreVal, 1_000_000),
+  };
+  backfilledThisSession.add(uid);
+  saveCloudBackfillRecord(next);
+  return next;
 }
 
 export function loadSavedChampion(
@@ -479,7 +717,7 @@ function savePersistedCacheBucket(categoryId: LeaderboardCategoryId, bucket: Cac
   safeWriteStorage(CACHE_STORAGE_KEY, all);
 }
 
-/** Collects a strictly bounded local leaderboard snapshot merged with the player's saved highs. */
+/** Collects a strictly bounded local leaderboard snapshot merged with the player's saved highs & recovered old scores. */
 export function buildLocalLeaderboardEntry(
   uid: string,
   nickname: string,
@@ -488,6 +726,9 @@ export function buildLocalLeaderboardEntry(
 ): LeaderboardEntry {
   const arcade = loadArcadeState();
   const chess = loadChessElo();
+  const savedMatches = loadSavedMatches();
+  const defeatedBots = loadDefeatedBots();
+  const defeatedLevels = loadDefeatedLevels();
   const ski = loadSkiProgress();
   const heist = loadHeistProgress();
   const drift = loadDriftProgress();
@@ -502,17 +743,85 @@ export function buildLocalLeaderboardEntry(
   const brickblitz = loadBrickBlitzProgress();
   const dinorunner = loadDinoRunnerProgress();
   const casino = loadCasinoProgress();
+  const cloudBackfill = loadCloudBackfillRecord(uid);
 
-  const skiBestScore = Object.values(ski.records).reduce(
-    (max, rec) => Math.max(max, clampInt(rec?.bestScore, 50_000_000)),
-    0
+  const skiBestScore = Math.max(
+    Object.values(ski.records).reduce(
+      (max, rec) =>
+        Math.max(max, clampInt(rec?.bestScore, 50_000_000), clampInt(rec?.bestTrickPoints, 50_000_000)),
+      0
+    ),
+    clampInt(arcade.dailyCounters?.skiBestScore ?? 0, 50_000_000)
   );
-  const driftBestScore = Object.values(drift.records).reduce(
+  const driftRecordBestScore = Object.values(drift.records).reduce(
     (max, rec) => Math.max(max, clampInt(rec?.bestDriftScore, 50_000_000)),
     0
   );
+  const driftBestScore = Math.max(
+    driftRecordBestScore,
+    clampInt(arcade.lifetimeCounters?.driftBestScore ?? 0, 50_000_000),
+    clampInt(arcade.dailyCounters?.driftBestScore ?? 0, 50_000_000),
+    cloudBackfill.driftBestScore
+  );
+
+  const savedMatchWins = savedMatches.filter(
+    (m) => m.winner !== 'draw' && m.winner === m.humanColor
+  ).length;
+  const defeatedCount = defeatedBots.length + defeatedLevels.length;
+  const latestMatchElo =
+    savedMatches.find((m) => typeof m.eloAfter === 'number' && Number.isFinite(m.eloAfter) && m.eloAfter > 0)
+      ?.eloAfter ?? 0;
+
+  const chessWins = clampInt(
+    Math.max(
+      chess.wins,
+      arcade.lifetimeCounters?.chessWins ?? 0,
+      arcade.dailyCounters?.chessWins ?? 0,
+      savedMatchWins,
+      defeatedCount,
+      cloudBackfill.chessWins
+    ),
+    1_000_000
+  );
   const hasPlayedChess =
-    chess.gamesRated > 0 || chess.wins > 0 || chess.losses > 0 || chess.draws > 0;
+    chess.gamesRated > 0 ||
+    chess.wins > 0 ||
+    chess.losses > 0 ||
+    chess.draws > 0 ||
+    savedMatches.length > 0 ||
+    defeatedCount > 0 ||
+    (arcade.lifetimeCounters?.chessWins ?? 0) > 0 ||
+    (arcade.dailyCounters?.chessWins ?? 0) > 0 ||
+    cloudBackfill.chessGames > 0 ||
+    cloudBackfill.chessWins > 0;
+
+  const derivedChessRating =
+    chess.gamesRated > 0
+      ? chess.rating
+      : latestMatchElo > 0
+        ? latestMatchElo
+        : cloudBackfill.chessWins > 0
+          ? 1200 + cloudBackfill.chessWins * 12
+          : chess.rating || 1200;
+
+  const brawlMasteryWins = Object.values(brawl.fighterMastery ?? {}).reduce(
+    (sum, m) => sum + clampInt(m?.wins ?? 0, 1_000_000),
+    0
+  );
+  const hookshotRecordParcels = Object.values(hookshot.records ?? {}).reduce(
+    (sum, r) => sum + clampInt(r?.bestParcels ?? 0, 1_000_000),
+    0
+  );
+  const heistBestCash = clampInt(
+    Math.max(heist.bestCash, arcade.lifetimeCounters?.heistBestCash ?? 0),
+    100_000_000
+  );
+  const rawAutobahnKm = Math.max(
+    Number(autobahn.totalDistanceKm) || 0,
+    Number(arcade.dailyCounters?.autobahnKm) || 0
+  );
+  const autobahnKm =
+    rawAutobahnKm > 0 ? Math.max(1, clampInt(rawAutobahnKm, 10_000_000)) : 0;
 
   const current: LeaderboardEntry = {
     uid,
@@ -522,35 +831,124 @@ export function buildLocalLeaderboardEntry(
     visibility: 'public',
     xp: clampInt(Math.max(arcade.xp, arcade.lifetimeXp), 10_000_000),
     streakDays: clampInt(arcade.streakDays, 36_500, 1),
-    chessRating: hasPlayedChess ? clampInt(chess.rating, 4_000) : 0,
-    chessWins: clampInt(chess.wins, 1_000_000),
+    chessRating: hasPlayedChess ? clampInt(derivedChessRating, 4_000) : 0,
+    chessWins,
     skiBestScore,
-    poolWins: clampInt(arcade.poolStats?.wins ?? 0, 1_000_000),
-    poolBallsPotted: clampInt(arcade.poolStats?.ballsPotted ?? 0, 10_000_000),
-    heistBestScore: clampInt(heist.bestScore, 100_000_000),
-    heistBestCash: clampInt(heist.bestCash, 100_000_000),
+    poolWins: clampInt(
+      Math.max(
+        arcade.poolStats?.wins ?? 0,
+        arcade.lifetimeCounters?.poolWins ?? 0,
+        arcade.dailyCounters?.poolWins ?? 0,
+        cloudBackfill.poolWins
+      ),
+      1_000_000
+    ),
+    poolBallsPotted: clampInt(
+      Math.max(arcade.poolStats?.ballsPotted ?? 0, arcade.dailyCounters?.poolBallsPotted ?? 0),
+      10_000_000
+    ),
+    heistBestScore: clampInt(
+      Math.max(
+        heist.bestScore,
+        heist.bestScore === 0 ? heistBestCash : 0,
+        arcade.dailyCounters?.heistBestScore ?? 0
+      ),
+      100_000_000
+    ),
+    heistBestCash,
     driftBestScore,
-    driftChampWins: clampInt(drift.championshipWins ?? 0, 100_000),
-    brawlWins: clampInt(brawl.wins, 1_000_000),
-    brawlTotalKos: clampInt(brawl.totalKos, 10_000_000),
-    strikerGoals: clampInt(striker.goalsScored, 1_000_000),
+    driftChampWins: clampInt(
+      Math.max(drift.championshipWins ?? 0, cloudBackfill.driftWins),
+      100_000
+    ),
+    brawlWins: clampInt(
+      Math.max(brawl.wins, brawlMasteryWins, arcade.dailyCounters?.brawlWins ?? 0),
+      1_000_000
+    ),
+    brawlTotalKos: clampInt(
+      Math.max(
+        brawl.totalKos,
+        arcade.lifetimeCounters?.brawlKos ?? 0,
+        arcade.dailyCounters?.brawlKos ?? 0
+      ),
+      10_000_000
+    ),
+    strikerGoals: clampInt(
+      Math.max(
+        striker.goalsScored,
+        arcade.lifetimeCounters?.strikerGoals ?? 0,
+        arcade.dailyCounters?.strikerGoals ?? 0
+      ),
+      1_000_000
+    ),
     strikerBestSpeed: clampInt(striker.bestShotSpeedKmh, 400),
     refereeXp: clampInt(referee.xpPoints, 10_000_000),
     refereeBestAcc: clampInt(referee.bestAccuracyPct, 100),
-    sketchBestScore: clampInt(sketch.bestScore, 1_000_000),
-    sketchWins: clampInt(sketch.wins, 1_000_000),
-    hookshotParcels: clampInt(hookshot.totalParcels, 1_000_000),
+    sketchBestScore: clampInt(Math.max(sketch.bestScore, cloudBackfill.sketchBestScore), 1_000_000),
+    sketchWins: clampInt(Math.max(sketch.wins, cloudBackfill.sketchWins), 1_000_000),
+    hookshotParcels: clampInt(
+      Math.max(
+        hookshot.totalParcels,
+        hookshotRecordParcels,
+        hookshot.deliveriesCompleted,
+        arcade.lifetimeCounters?.hookshotDeliveries ?? 0,
+        arcade.dailyCounters?.hookshotDeliveries ?? 0
+      ),
+      1_000_000
+    ),
     hookshotBestSpeed: clampInt(hookshot.bestSpeedKmh, 500),
-    autobahnKm: clampInt(autobahn.totalDistanceKm, 10_000_000),
+    autobahnKm,
     autobahnBestSpeed: clampInt(autobahn.bestSpeedKmh, 600),
-    batcaveBestScore: clampInt(batcave.bestScore, 100_000_000),
-    blockblastBestScore: clampInt(blockblast.bestScore, 100_000_000),
-    blockblastLines: clampInt(blockblast.totalLinesCleared, 10_000_000),
-    brickblitzBestScore: clampInt(brickblitz.bestScore, 100_000_000),
-    brickblitzBricks: clampInt(brickblitz.totalBricksBroken, 100_000_000),
-    dinorunnerBestScore: clampInt(dinorunner.bestScore, 100_000_000),
+    batcaveBestScore: clampInt(
+      Math.max(
+        batcave.bestScore,
+        arcade.lifetimeCounters?.batcaveBestScore ?? 0,
+        arcade.dailyCounters?.batcaveBestScore ?? 0
+      ),
+      100_000_000
+    ),
+    blockblastBestScore: clampInt(
+      Math.max(blockblast.bestScore, arcade.dailyCounters?.blockblastBestScore ?? 0),
+      100_000_000
+    ),
+    blockblastLines: clampInt(
+      Math.max(
+        blockblast.totalLinesCleared,
+        arcade.lifetimeCounters?.blockblastLines ?? 0,
+        arcade.dailyCounters?.blockblastLines ?? 0
+      ),
+      10_000_000
+    ),
+    brickblitzBestScore: clampInt(
+      Math.max(brickblitz.bestScore, arcade.dailyCounters?.brickblitzBestScore ?? 0),
+      100_000_000
+    ),
+    brickblitzBricks: clampInt(
+      Math.max(
+        brickblitz.totalBricksBroken,
+        arcade.lifetimeCounters?.brickblitzBricks ?? 0,
+        arcade.dailyCounters?.brickblitzBricks ?? 0
+      ),
+      100_000_000
+    ),
+    dinorunnerBestScore: clampInt(
+      Math.max(
+        dinorunner.bestScore,
+        arcade.lifetimeCounters?.dinorunnerBestScore ?? 0,
+        arcade.dailyCounters?.dinorunnerBestScore ?? 0
+      ),
+      100_000_000
+    ),
     dinorunnerDistance: clampInt(dinorunner.totalDistance, 100_000_000),
-    casinoBestWin: clampInt(casino.bestWin, 1_000_000_000),
+    casinoBestProfit: clampInt(casino.bestProfit ?? 0, 1_000_000_000),
+    casinoBestWin: clampInt(
+      Math.max(
+        casino.bestWin,
+        arcade.lifetimeCounters?.casinoBestWin ?? 0,
+        arcade.dailyCounters?.casinoBestWin ?? 0
+      ),
+      1_000_000_000
+    ),
     casinoBestDay: clampInt(casino.bestDay, 100_000),
     updatedAtMs: Date.now(),
   };
@@ -597,6 +995,7 @@ function getEntrySignature(entry: LeaderboardEntry): string {
     entry.brickblitzBricks,
     entry.dinorunnerBestScore,
     entry.dinorunnerDistance,
+    entry.casinoBestProfit,
     entry.casinoBestWin,
     entry.casinoBestDay,
   ].join('|');
@@ -606,30 +1005,95 @@ function hasAnyLeaderboardScore(entry: LeaderboardEntry): boolean {
   return (
     entry.xp > 0 ||
     entry.chessRating > 0 ||
+    entry.chessWins > 0 ||
     entry.skiBestScore > 0 ||
     entry.poolWins > 0 ||
+    entry.poolBallsPotted > 0 ||
     entry.heistBestScore > 0 ||
+    entry.heistBestCash > 0 ||
     entry.driftBestScore > 0 ||
+    entry.driftChampWins > 0 ||
     entry.brawlWins > 0 ||
+    entry.brawlTotalKos > 0 ||
     entry.strikerGoals > 0 ||
+    entry.strikerBestSpeed > 0 ||
     entry.refereeXp > 0 ||
+    entry.refereeBestAcc > 0 ||
     entry.sketchBestScore > 0 ||
+    entry.sketchWins > 0 ||
     entry.hookshotParcels > 0 ||
+    entry.hookshotBestSpeed > 0 ||
     entry.autobahnKm > 0 ||
+    entry.autobahnBestSpeed > 0 ||
     entry.batcaveBestScore > 0 ||
     entry.blockblastBestScore > 0 ||
+    entry.blockblastLines > 0 ||
     entry.brickblitzBestScore > 0 ||
+    entry.brickblitzBricks > 0 ||
     entry.dinorunnerBestScore > 0 ||
-    entry.casinoBestWin > 0
+    entry.dinorunnerDistance > 0 ||
+    entry.casinoBestProfit > 0 ||
+    entry.casinoBestWin > 0 ||
+    entry.casinoBestDay > 1
   );
+}
+
+function getSecondaryMetricValue(entry: LeaderboardEntry, categoryId: LeaderboardCategoryId): number {
+  switch (categoryId) {
+    case 'xp':
+      return entry.streakDays;
+    case 'chess':
+      return entry.chessWins;
+    case 'drift':
+      return entry.driftChampWins;
+    case 'ski':
+      return entry.xp;
+    case 'pool':
+      return entry.poolBallsPotted;
+    case 'heist':
+      return entry.heistBestCash;
+    case 'brawl':
+      return entry.brawlTotalKos;
+    case 'striker':
+      return entry.strikerBestSpeed;
+    case 'referee':
+      return entry.refereeBestAcc;
+    case 'sketch':
+      return entry.sketchWins;
+    case 'hookshot':
+      return entry.hookshotBestSpeed;
+    case 'autobahn':
+      return entry.autobahnBestSpeed;
+    case 'batcave':
+      return entry.xp;
+    case 'blockblast':
+      return entry.blockblastLines;
+    case 'brickblitz':
+      return entry.brickblitzBricks;
+    case 'dinorunner':
+      return entry.dinorunnerDistance;
+    case 'casino':
+      return (entry.casinoBestDay > 1 ? entry.casinoBestDay : 0) * 1_000_000 + entry.casinoBestWin;
+  }
+}
+
+function isEligibleForCategory(entry: LeaderboardEntry, categoryId: LeaderboardCategoryId): boolean {
+  const meta = LEADERBOARD_CATEGORY_MAP.get(categoryId) ?? LEADERBOARD_CATEGORIES[0];
+  if (entry[meta.metricField] > 0) return true;
+  if (categoryId === 'xp' || categoryId === 'ski' || categoryId === 'batcave') {
+    return false;
+  }
+  return getSecondaryMetricValue(entry, categoryId) > 0;
 }
 
 function rankEntries(
   rows: LeaderboardEntry[],
-  field: LeaderboardScoreField,
+  categoryId: LeaderboardCategoryId,
   maxEntries: number,
   options?: { stripLocal?: boolean }
 ): LeaderboardEntry[] {
+  const meta = LEADERBOARD_CATEGORY_MAP.get(categoryId) ?? LEADERBOARD_CATEGORIES[0];
+  const field = meta.metricField;
   // Deduplicate by uid, keeping the highest score and newest nickname for each player
   const byUid = new Map<string, LeaderboardEntry>();
   for (const row of rows) {
@@ -643,14 +1107,18 @@ function rankEntries(
       (row[field] === prev[field] && row.updatedAtMs >= prev.updatedAtMs)
     ) {
       byUid.set(row.uid, mergeHighScores(row, prev));
+    } else {
+      byUid.set(row.uid, mergeHighScores(prev, row));
     }
   }
 
   return Array.from(byUid.values())
-    .filter((entry) => entry[field] > 0)
+    .filter((entry) => isEligibleForCategory(entry, categoryId))
     .sort((a, b) => {
       const diff = b[field] - a[field];
       if (diff !== 0) return diff;
+      const secDiff = getSecondaryMetricValue(b, categoryId) - getSecondaryMetricValue(a, categoryId);
+      if (secDiff !== 0) return secDiff;
       if (b.xp !== a.xp) return b.xp - a.xp;
       return a.updatedAtMs - b.updatedAtMs;
     })
@@ -662,71 +1130,102 @@ let lastSyncedUid = '';
 let lastSyncAttemptMs = 0;
 let remoteMergedUid = '';
 let lastCloudSyncOk = false;
+let lastCloudSyncError: LeaderboardSyncErrorKind = 'none';
 
 export function getLastCloudSyncOk(): boolean {
   return lastCloudSyncOk;
 }
 
-/** Uploads the player's merged high-score snapshot, saving locally and preserving #1 scores. */
+export function getLastCloudSyncError(): LeaderboardSyncErrorKind {
+  return lastCloudSyncError;
+}
+
+/** Uploads the player's merged high-score snapshot, recovering old cloud/local records & preserving #1 scores. */
 export async function syncMyLeaderboardEntry(params: {
   user: User;
   nickname: string;
   force?: boolean;
   allowDecrease?: boolean;
-}): Promise<{ entry: LeaderboardEntry | null; syncedToCloud: boolean }> {
+}): Promise<{ entry: LeaderboardEntry | null; syncedToCloud: boolean; errorKind: LeaderboardSyncErrorKind }> {
   const { user, nickname, force = false, allowDecrease = false } = params;
-  if (!user?.uid) return { entry: null, syncedToCloud: false };
+  if (!user?.uid) return { entry: null, syncedToCloud: false, errorKind: 'none' };
 
   const accountType: 'guest' | 'google' = user.isAnonymous ? 'guest' : 'google';
-  let entry = buildLocalLeaderboardEntry(user.uid, nickname, accountType, { allowDecrease });
-
-  if (!force && !allowDecrease && !hasAnyLeaderboardScore(entry)) {
-    return { entry, syncedToCloud: lastCloudSyncOk };
+  if (lastSyncedUid && lastSyncedUid !== user.uid) {
+    categoryCache.clear();
   }
 
-  // Always save the player's merged high scores locally so #1 records survive reloads/offline
-  saveMyEntryLocally(entry);
-  for (const cat of LEADERBOARD_CATEGORIES) {
-    const score = entry[cat.metricField];
-    if (score <= 0) continue;
-    const savedChamp = loadSavedChampion(cat.id);
-    if (!savedChamp || score >= savedChamp.score || savedChamp.uid === entry.uid) {
-      const cached = categoryCache.get(cat.id) ?? loadPersistedCache()[cat.id];
-      const mergedList = rankEntries([...(cached?.entries ?? []), entry], cat.metricField, 50, {
-        stripLocal: entry.uid !== 'local',
-      });
-      if (mergedList.length > 0) {
-        persistChampionIfTop(cat.id, mergedList[0]);
-      }
+  const now = Date.now();
+  if (
+    !force &&
+    !allowDecrease &&
+    lastSyncedUid === user.uid &&
+    remoteMergedUid === user.uid &&
+    now - lastSyncAttemptMs < 4000
+  ) {
+    const quick = buildLocalLeaderboardEntry(user.uid, nickname, accountType, { allowDecrease });
+    if (lastSyncedSig === getEntrySignature(quick)) {
+      return { entry: quick, syncedToCloud: lastCloudSyncOk, errorKind: lastCloudSyncError };
     }
   }
 
-  const sig = getEntrySignature(entry);
-  const now = Date.now();
-  if (!force && !allowDecrease && lastSyncedUid === user.uid && lastSyncedSig === sig) {
-    return { entry, syncedToCloud: lastCloudSyncOk };
-  }
-  if (!force && !allowDecrease && lastSyncedUid === user.uid && now - lastSyncAttemptMs < 4000) {
-    return { entry, syncedToCloud: lastCloudSyncOk };
+  // Recover old cloud game history once per UID (or on manual refresh) BEFORE checking empty scores
+  if (!allowDecrease && (force || !backfilledThisSession.has(user.uid))) {
+    await backfillCloudHistoryForUser(user.uid, force);
   }
 
-  lastSyncAttemptMs = now;
+  let entry = buildLocalLeaderboardEntry(user.uid, nickname, accountType, { allowDecrease });
   const docRef = doc(db, 'leaderboards', user.uid);
 
-  // One-time remote merge per session so logging in on a fresh device never wipes a saved #1 score
-  if (!allowDecrease && remoteMergedUid !== user.uid) {
+  // One-time remote merge per session (or on force) so logging in on a fresh device recovers cloud scores & never wipes a saved #1
+  let remoteSyncError: LeaderboardSyncErrorKind = 'none';
+  if (!allowDecrease && (force || remoteMergedUid !== user.uid)) {
     try {
       const existingSnap = await getDoc(docRef);
       if (existingSnap.exists()) {
         const remote = parseEntryDoc(existingSnap.data() as Record<string, unknown>, user.uid);
         entry = mergeHighScores(entry, remote);
-        saveMyEntryLocally(entry);
       }
       remoteMergedUid = user.uid;
-    } catch {
-      // Proceed to write attempt (or fall back silently if rules/network block reads)
+    } catch (err) {
+      remoteSyncError = classifyFirestoreError(err);
     }
   }
+
+  // Save recovered/merged high scores locally so #1 records & recovered old scores survive reloads/offline
+  if (hasAnyLeaderboardScore(entry)) {
+    saveMyEntryLocally(entry);
+    for (const cat of LEADERBOARD_CATEGORIES) {
+      const score = entry[cat.metricField];
+      if (score <= 0) continue;
+      const savedChamp = loadSavedChampion(cat.id);
+      if (!savedChamp || score >= savedChamp.score || savedChamp.uid === entry.uid) {
+        const cached = categoryCache.get(cat.id) ?? loadPersistedCache()[cat.id];
+        const mergedList = rankEntries([...(cached?.entries ?? []), entry], cat.id, 200, {
+          stripLocal: entry.uid !== 'local',
+        });
+        if (mergedList.length > 0) {
+          persistChampionIfTop(cat.id, mergedList[0]);
+        }
+      }
+    }
+  }
+
+  if (!force && !allowDecrease && !hasAnyLeaderboardScore(entry)) {
+    lastSyncedUid = user.uid;
+    return {
+      entry,
+      syncedToCloud: lastCloudSyncOk,
+      errorKind: remoteSyncError !== 'none' ? remoteSyncError : lastCloudSyncError,
+    };
+  }
+
+  const sig = getEntrySignature(entry);
+  if (!force && !allowDecrease && lastSyncedUid === user.uid && lastSyncedSig === sig && lastCloudSyncOk) {
+    return { entry, syncedToCloud: true, errorKind: 'none' };
+  }
+
+  lastSyncAttemptMs = now;
 
   const payload = {
     uid: entry.uid,
@@ -764,6 +1263,7 @@ export async function syncMyLeaderboardEntry(params: {
     brickblitzBricks: entry.brickblitzBricks,
     dinorunnerBestScore: entry.dinorunnerBestScore,
     dinorunnerDistance: entry.dinorunnerDistance,
+    casinoBestProfit: entry.casinoBestProfit,
     casinoBestWin: entry.casinoBestWin,
     casinoBestDay: entry.casinoBestDay,
     updatedAt: serverTimestamp(),
@@ -774,15 +1274,15 @@ export async function syncMyLeaderboardEntry(params: {
     lastSyncedUid = user.uid;
     lastSyncedSig = getEntrySignature(entry);
     lastCloudSyncOk = true;
+    lastCloudSyncError = 'none';
     remoteMergedUid = user.uid;
-    if (force || allowDecrease) {
-      categoryCache.clear();
-    }
-    return { entry, syncedToCloud: true };
+    categoryCache.clear();
+    return { entry, syncedToCloud: true, errorKind: 'none' };
   } catch (err) {
     lastCloudSyncOk = false;
+    lastCloudSyncError = classifyFirestoreError(err);
     console.warn('Leaderboard cloud sync unavailable; keeping saved local record:', err);
-    return { entry, syncedToCloud: false };
+    return { entry, syncedToCloud: false, errorKind: lastCloudSyncError };
   }
 }
 
@@ -830,6 +1330,7 @@ function parseEntryDoc(raw: Record<string, unknown>, id: string): LeaderboardEnt
     brickblitzBricks: clampInt(raw.brickblitzBricks, 100_000_000),
     dinorunnerBestScore: clampInt(raw.dinorunnerBestScore, 100_000_000),
     dinorunnerDistance: clampInt(raw.dinorunnerDistance, 100_000_000),
+    casinoBestProfit: clampInt(raw.casinoBestProfit, 1_000_000_000),
     casinoBestWin: clampInt(raw.casinoBestWin, 1_000_000_000),
     casinoBestDay: clampInt(raw.casinoBestDay, 100_000),
     updatedAtMs,
@@ -853,7 +1354,7 @@ export async function fetchLeaderboard(
     myEntry?: LeaderboardEntry | null;
   }
 ): Promise<LeaderboardFetchResult> {
-  const maxEntries = options?.maxEntries ?? 50;
+  const maxEntries = options?.maxEntries ?? 200;
   const meta = LEADERBOARD_CATEGORY_MAP.get(categoryId) ?? LEADERBOARD_CATEGORIES[0];
   const field = meta.metricField;
   const myEntry = options?.myEntry ?? null;
@@ -868,7 +1369,7 @@ export async function fetchLeaderboard(
   ) {
     const merged = rankEntries(
       myEntry ? [...memCached.entries, myEntry] : memCached.entries,
-      field,
+      categoryId,
       maxEntries,
       { stripLocal }
     );
@@ -878,11 +1379,13 @@ export async function fetchLeaderboard(
       source: memCached.source,
       champion,
       syncedToCloud: memCached.source === 'live',
+      errorKind: memCached.source === 'live' ? 'none' : lastCloudSyncError,
     };
   }
 
   const colRef = collection(db, 'leaderboards');
   let liveRows: LeaderboardEntry[] | null = null;
+  let fetchErrorKind: LeaderboardSyncErrorKind = 'none';
 
   try {
     const q = query(
@@ -896,18 +1399,24 @@ export async function fetchLeaderboard(
   } catch (err) {
     const code = (err as { code?: string })?.code ?? '';
     const msg = err instanceof Error ? err.message : String(err);
-    // Fallback when Firestore Standard Edition lacks a composite index
-    if (code === 'failed-precondition' || msg.toLowerCase().includes('index')) {
+    // Fallback when Firestore lacks a composite index for (visibility, metricField)
+    if (
+      code === 'failed-precondition' ||
+      code === 'invalid-argument' ||
+      msg.toLowerCase().includes('index')
+    ) {
       try {
-        const fallbackQ = query(colRef, where('visibility', '==', 'public'), limit(200));
+        const fallbackQ = query(colRef, where('visibility', '==', 'public'), limit(500));
         const fallbackSnap = await getDocs(fallbackQ);
         liveRows = fallbackSnap.docs.map((d) =>
           parseEntryDoc(d.data() as Record<string, unknown>, d.id)
         );
-      } catch {
+      } catch (fallbackErr) {
+        fetchErrorKind = classifyFirestoreError(fallbackErr);
         liveRows = null;
       }
     } else {
+      fetchErrorKind = classifyFirestoreError(err);
       liveRows = null;
     }
   }
@@ -915,7 +1424,7 @@ export async function fetchLeaderboard(
   if (liveRows !== null) {
     const combined = rankEntries(
       myEntry ? [...liveRows, myEntry] : liveRows,
-      field,
+      categoryId,
       maxEntries,
       { stripLocal }
     );
@@ -930,6 +1439,7 @@ export async function fetchLeaderboard(
       source: 'live',
       champion,
       syncedToCloud: true,
+      errorKind: 'none',
     };
   }
 
@@ -938,7 +1448,7 @@ export async function fetchLeaderboard(
   const savedRows = persistedBucket?.entries ?? [];
   const mergedSaved = rankEntries(
     myEntry ? [...savedRows, myEntry] : savedRows,
-    field,
+    categoryId,
     maxEntries,
     { stripLocal }
   );
@@ -953,5 +1463,6 @@ export async function fetchLeaderboard(
     source: 'saved',
     champion,
     syncedToCloud: false,
+    errorKind: fetchErrorKind !== 'none' ? fetchErrorKind : lastCloudSyncError,
   };
 }

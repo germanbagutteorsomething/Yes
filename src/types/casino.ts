@@ -1,4 +1,5 @@
 export interface CasinoProgressStats {
+  bestProfit?: number;
   bestWin: number;
   bestWinGame: string;
   bestDay: number;
