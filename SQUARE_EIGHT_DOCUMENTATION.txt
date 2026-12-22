@@ -114,16 +114,19 @@ and `index.html`:
   * `manifest.webmanifest` (`name: "SquareEight Chess"`, `short_name: "SquareEight"`,
     `display: "standalone"`, `theme_color: "#1C1917"`, `background_color: "#F5F5F4"`,
     icons `pwa-192x192.png`, `pwa-512x512.png`, `pwa-maskable-512x512.png`).
-  * Precaches `**/*.{js,css,html,ico,png,svg,wasm,woff,woff2}` with
+  * Precaches `**/*.{js,css,ico,png,svg,wasm,woff,woff2}` (no `html`) with
     `maximumFileSizeToCacheInBytes: 8 * 1024 * 1024` (8 MB), explicitly bundling
     `public/stockfish/stockfish-19-lite-single.js` and `.wasm` for offline AI/analysis.
-  * `navigateFallbackDenylist` excludes `/sitemap.xml` and `/robots.txt`.
+  * `navigateFallback: null` paired with `NetworkFirst` runtime caching
+    (`html-navigation-cache`, 3s timeout) ensures navigations always fetch the
+    latest `index.html` when online.
   * Runtime `CacheFirst` caches Google Fonts for 365 days.
   * `devOptions.enabled: false` (disabled in dev so sandboxed previews are never
     blocked by `dev-dist/sw.js` or `vite-plugin-pwa:register-dev-sw` HMR hooks
-    when `DISABLE_HMR=true`). `src/main.tsx` registers the SW and reload
-    listener only in `import.meta.env.PROD`, and in dev unregisters any stale
-    service workers and deletes `workbox`/`precache` caches.
+    when `DISABLE_HMR=true`). `src/main.tsx` registers the SW and loop-safe
+    reload guard (`sq8_sw_controller_reloaded_at`) only in `import.meta.env.PROD`,
+    and in dev unregisters any stale service workers and deletes `workbox`,
+    `precache`, and `html-navigation` caches.
 - Manual Vendor Chunks (`vite.config.ts`):
   * `three` -> `vendor-three`
   * `firebase` -> `vendor-firebase`
