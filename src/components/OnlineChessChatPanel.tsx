@@ -6,6 +6,8 @@ import {
   type OnlineChessChatMessage,
   type OnlineChessGame,
 } from '../engine/onlineChessService';
+import { useStaffBadges } from '../hooks/useStaffBadges';
+import { StaffBadge, getStaffTileClasses } from './StaffBadge';
 
 interface OnlineChessChatPanelProps {
   game: OnlineChessGame;
@@ -35,6 +37,7 @@ export const OnlineChessChatPanel: React.FC<OnlineChessChatPanelProps> = ({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const staffBadges = useStaffBadges(user);
 
   const isParticipant = Boolean(
     user && (game.whiteUid === user.uid || game.blackUid === user.uid)
@@ -104,15 +107,17 @@ export const OnlineChessChatPanel: React.FC<OnlineChessChatPanelProps> = ({
         ) : (
           messages.map((msg) => {
             const isMine = user?.uid === msg.senderUid;
+            const senderBadge = msg.senderUid ? staffBadges.get(msg.senderUid) ?? null : null;
             return (
               <div
                 key={msg.id}
                 className={`flex flex-col ${isMine ? 'items-end' : 'items-start'}`}
               >
-                <div className="flex items-center gap-1.5 mb-0.5 px-0.5 text-[10px] text-stone-500 dark:text-stone-400">
+                <div className="flex flex-wrap items-center gap-1.5 mb-0.5 px-0.5 text-[10px] text-stone-500 dark:text-stone-400">
                   <span className="font-semibold text-stone-700 dark:text-stone-300">
                     {isMine ? 'You' : msg.senderName}
                   </span>
+                  <StaffBadge badge={senderBadge} size="xs" />
                   <span aria-hidden="true">·</span>
                   <span className="font-mono">
                     {msg.senderColor === 'w' ? 'White' : 'Black'}
@@ -129,8 +134,10 @@ export const OnlineChessChatPanel: React.FC<OnlineChessChatPanelProps> = ({
                 <div
                   className={`max-w-[88%] rounded-xl px-3 py-1.5 text-xs leading-relaxed break-words ${
                     isMine
-                      ? 'bg-emerald-700 text-white'
-                      : 'border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100'
+                      ? `bg-emerald-700 text-white ${senderBadge ? 'ring-1 ring-amber-400/60' : ''}`
+                      : senderBadge
+                        ? `border ${getStaffTileClasses(senderBadge)} text-stone-900 dark:text-stone-100`
+                        : 'border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100'
                   }`}
                 >
                   {msg.text}

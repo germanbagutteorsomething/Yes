@@ -153,6 +153,7 @@ import type { ArcadeGameId } from './types/arcade';
 import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
 import { detectOpening } from './data/openings';
 import { useFullscreen } from './hooks/useFullscreen';
+import { useStaffBadges } from './hooks/useStaffBadges';
 import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from './firebase';
 import {
   checkIsUserAdmin,
@@ -170,6 +171,7 @@ import {
   subscribeToMyStatOverride,
   subscribeToMyXpReset,
   syncLiveSingleplayerMatch,
+  syncMyStaffBadge,
   type AdminUserStatus,
 } from './engine/adminService';
 import { getBotMove } from './engine/botService';
@@ -716,6 +718,7 @@ export default function App() {
   // Online Multiplayer State
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const staffBadges = useStaffBadges(firebaseUser, adminStatus);
   const [onlineNickname, setOnlineNickname] = useState<string>(
     () => loadLocalSavedNickname() ?? 'Player'
   );
@@ -905,7 +908,11 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     void checkIsUserAdmin(firebaseUser).then((res) => {
-      if (!cancelled) setAdminStatus(res);
+      if (cancelled) return;
+      setAdminStatus(res);
+      if (res.isAdmin && firebaseUser) {
+        void syncMyStaffBadge(firebaseUser, res);
+      }
     });
     return () => {
       cancelled = true;
@@ -4696,6 +4703,29 @@ export default function App() {
     return color === 'w' ? 'Player 1' : 'Player 2';
   };
 
+  const getPlayerStaffBadge = (color: PlayerColor) => {
+    if (gameMode === 'stockfish') {
+      if (color === humanColor && firebaseUser) {
+        return staffBadges.get(firebaseUser.uid) ?? null;
+      }
+      return null;
+    }
+    if (gameMode === 'online' && activeOnlineGame) {
+      const seatUid =
+        color === 'w'
+          ? activeOnlineGame.whiteUid ||
+            (activeOnlineGame.hostColor === 'w'
+              ? activeOnlineGame.hostUid
+              : activeOnlineGame.guestUid)
+          : activeOnlineGame.blackUid ||
+            (activeOnlineGame.hostColor === 'b'
+              ? activeOnlineGame.hostUid
+              : activeOnlineGame.guestUid);
+      return seatUid ? staffBadges.get(seatUid) ?? null : null;
+    }
+    return null;
+  };
+
   const getPlayerSubtitle = (color: PlayerColor) => {
     if (gameMode === 'stockfish') {
       if (color === humanColor) return getChessRankTitle(chessElo.rating);
@@ -5782,6 +5812,7 @@ export default function App() {
               rewardXp: globalArcadeConfig.promoRewardXp,
             }}
             isAdminUser={adminStatus.isAdmin}
+            adminStatus={adminStatus}
             onOpenAdmin={() => setAdminModalOpen(true)}
             onOpenReport={() => setReportModalOpen(true)}
             onOpenLeaderboards={handleSelectLeaderboards}
@@ -5797,6 +5828,7 @@ export default function App() {
             <LeaderboardWorkspace
               firebaseUser={firebaseUser}
               playerNickname={onlineNickname}
+              adminStatus={adminStatus}
               canModerateLeaderboard={
                 adminStatus.isAdmin && Boolean(adminStatus.permissions?.moderateUsers)
               }
@@ -6230,6 +6262,7 @@ export default function App() {
                   }
                   pieceSet={pieceSet}
                   variantBadge={getVariantPlayerBadge(topColor)}
+                  staffBadge={getPlayerStaffBadge(topColor)}
                 />
 
                 {variant === 'crazyhouse' && crazyhouseState && (
@@ -6342,6 +6375,7 @@ export default function App() {
                   }
                   pieceSet={pieceSet}
                   variantBadge={getVariantPlayerBadge(bottomColor)}
+                  staffBadge={getPlayerStaffBadge(bottomColor)}
                 />
 
                 {/* Live Opening & Annotation Status Bar */}

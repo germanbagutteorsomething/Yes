@@ -16,7 +16,9 @@ import {
   X,
 } from 'lucide-react';
 import { isBanActive } from '../engine/adminService';
+import { useStaffBadges } from '../hooks/useStaffBadges';
 import type { BannedUserRecord } from '../types/admin';
+import { StaffBadge, getStaffTileClasses } from './StaffBadge';
 import {
   GAME_VARIANTS,
   TIME_CONTROLS,
@@ -110,6 +112,7 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
   const [nickInput, setNickInput] = useState<string>(nickname);
   const [nickSaved, setNickSaved] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const staffBadges = useStaffBadges(user);
 
   useEffect(() => {
     setNickInput(nickname);
@@ -244,6 +247,9 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
       TIME_CONTROLS.find((t) => t.id === pendingInviteGame.timeControlId)?.label ??
       pendingInviteGame.timeControlId;
     const isOwnRoom = pendingInviteGame.hostUid === user.uid;
+    const inviteHostBadge = pendingInviteGame.hostUid
+      ? staffBadges.get(pendingInviteGame.hostUid) ?? null
+      : null;
 
     return (
       <section className="rounded-xl border border-emerald-700/40 dark:border-emerald-500/40 bg-white dark:bg-stone-900 p-4 space-y-3">
@@ -253,9 +259,16 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
             <span>Challenge Invite · {pendingInviteGame.id}</span>
           </div>
         </div>
-        <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-800/50 p-3 text-xs space-y-1">
-          <div className="font-semibold text-stone-900 dark:text-stone-100">
-            {pendingInviteGame.hostName} challenges you!
+        <div
+          className={`rounded-lg border p-3 text-xs space-y-1 ${
+            inviteHostBadge
+              ? getStaffTileClasses(inviteHostBadge)
+              : 'border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-800/50'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-1.5 font-semibold text-stone-900 dark:text-stone-100">
+            <span>{pendingInviteGame.hostName} challenges you!</span>
+            <StaffBadge badge={inviteHostBadge} size="xs" />
           </div>
           <div className="text-[11px] text-stone-600 dark:text-stone-300 font-mono">
             {inviteVariant} · {inviteTc} · You play{' '}
@@ -652,16 +665,24 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
               <div className="max-h-36 overflow-y-auto space-y-1">
                 {openLobbyGames.map((g) => {
                   const isMine = g.hostUid === user.uid;
+                  const hostBadge = g.hostUid ? staffBadges.get(g.hostUid) ?? null : null;
                   const gVar = GAME_VARIANTS.find((v) => v.id === g.variant)?.shortLabel ?? g.variant;
                   const gTc = TIME_CONTROLS.find((t) => t.id === g.timeControlId)?.shortLabel ?? g.timeControlId;
                   return (
                     <div
                       key={g.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50 px-2.5 py-1.5 text-xs"
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                        hostBadge
+                          ? getStaffTileClasses(hostBadge)
+                          : 'border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/50'
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
-                          {g.hostName}
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                            {g.hostName}
+                          </span>
+                          <StaffBadge badge={hostBadge} size="xs" />
                         </div>
                         <div className="font-mono text-[10px] text-stone-500 dark:text-stone-400 truncate">
                           {gVar} · {gTc} · {isMine ? 'Your Room' : `You play ${g.hostColor === 'w' ? 'Black' : 'White'}`}
@@ -703,21 +724,28 @@ export const OnlineChessPanel: React.FC<OnlineChessPanelProps> = ({
                   .filter((g) => g.status === 'active' || g.status === 'open')
                   .slice(0, 4)
                   .map((g) => {
+                    const oppUid = g.hostUid === user.uid ? g.guestUid : g.hostUid;
+                    const oppBadge = oppUid ? staffBadges.get(oppUid) ?? null : null;
                     const oppName = g.hostUid === user.uid ? g.guestName || 'Waiting…' : g.hostName;
                     return (
                       <button
                         key={g.id}
                         type="button"
                         onClick={() => onOpenExistingGame(g)}
-                        className="w-full flex items-center justify-between gap-2 rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 px-2.5 py-1.5 text-left text-xs hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                        className={`w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
+                          oppBadge
+                            ? getStaffTileClasses(oppBadge)
+                            : 'border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 hover:bg-stone-100 dark:hover:bg-stone-800'
+                        }`}
                       >
-                        <div className="min-w-0 truncate">
-                          <span className="font-mono font-bold text-stone-800 dark:text-stone-100 mr-1.5">
+                        <div className="min-w-0 flex items-center gap-1.5 truncate">
+                          <span className="font-mono font-bold text-stone-800 dark:text-stone-100">
                             {g.id}
                           </span>
-                          <span className="text-[11px] text-stone-600 dark:text-stone-400">
+                          <span className="text-[11px] text-stone-600 dark:text-stone-400 truncate">
                             vs {oppName}
                           </span>
+                          <StaffBadge badge={oppBadge} size="xs" />
                         </div>
                         <span className="font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 shrink-0">
                           {g.status === 'active' ? 'Resume' : 'Waiting'}

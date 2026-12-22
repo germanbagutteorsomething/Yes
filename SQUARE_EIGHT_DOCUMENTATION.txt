@@ -795,6 +795,30 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
     guard), `visibilitychange` / `online` update polling, and dev-mode cache
     cleanup.
 
+21.3 Site-Wide Verified Admin & Staff Standout UI (`staffBadges/{userId}`)
+- Non-PII public role badges (`uid`, `role`, `roleName`, `color`, `visibility:
+  'public'`, `updatedAtMs`) stored in `/staffBadges/{userId}` so every signed-in
+  guest and Google account can verify staff status without exposing `/admins`
+  email PII.
+- Synchronized automatically by `syncMyStaffBadge()` on verified admin sign-in,
+  plus `saveAdminMember()`, `addAdminModerator()`, `removeAdminModerator()`, and
+  `saveAdminRole()` in `src/engine/adminService.ts`.
+- Enforced by `firestore.rules` (re-linted and deployed 2026-12-22): authenticated
+  reads on `visibility == 'public'`, strict owner/self-admin writes with
+  non-admin forgery blocking and moderator->owner escalation prevention.
+- Shared ref-counted hook `src/hooks/useStaffBadges.ts` backed by
+  `localStorage` cache `squareeight_staff_badges_v1`.
+- Reusable UI system in `src/components/StaffBadge.tsx` (`<StaffBadge />`,
+  `getStaffTileClasses`, `getStaffRowClasses`, `getStaffAvatarClasses`)
+  providing gilded gold Owner Crown styling and RBAC role-colored ShieldCheck
+  styling across `GamesHub.tsx` (spotlight tile, toolbar button, status line),
+  `LeaderboardWorkspace.tsx` (Personal Standing card, Top 3 Podium tiles,
+  rankings rows), Chess (`PlayerBar.tsx`, `OnlineChessPanel.tsx`,
+  `OnlineChessChatPanel.tsx`), `SketchGameWorkspace.tsx` (rooms, roster,
+  podium, chat), `PoolGameWorkspace.tsx` (scoreboard tiles, active room, open
+  tables), `DriftGameWorkspace.tsx` (Host/Guest dark-surface tiles, public
+  lobbies), and `AdminPanelModal.tsx` (online players & leaderboard management).
+
 
 ================================================================================
 22. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
@@ -812,9 +836,10 @@ Entry & Core (`src/`):
   main.tsx, App.tsx, firebase.ts, index.css
 
 Hooks (`src/hooks/`):
-  useFullscreen.ts, useLiveArcadeReporter.ts, useOnlineStatus.ts, usePWAInstall.ts
+  useFullscreen.ts, useLiveArcadeReporter.ts, useOnlineStatus.ts,
+  usePWAInstall.ts, useStaffBadges.ts
 
-Components (`src/components/` — 47 files):
+Components (`src/components/` — 48 files):
   AdminEditStatsModal.tsx, AdminLiveSpectatorView.tsx, AdminPanelModal.tsx,
   ArchiveWorkspace.tsx, AutobahnGameWorkspace.tsx, BatCaveGameWorkspace.tsx,
   BlockBlastGameWorkspace.tsx, BrawlCanvasArena.tsx, BrawlFighterSpriteBadge.tsx,
@@ -830,7 +855,7 @@ Components (`src/components/` — 47 files):
   PlayerBar.tsx, PlayerPmModal.tsx, PlayerReportModal.tsx,
   PoolGameWorkspace.tsx, PuzzlesWorkspace.tsx, PWAInstallButton.tsx,
   RefereeGameWorkspace.tsx, SketchCanvasBoard.tsx, SketchGameWorkspace.tsx,
-  SkiGameWorkspace.tsx, StrikerGameWorkspace.tsx
+  SkiGameWorkspace.tsx, StaffBadge.tsx, StrikerGameWorkspace.tsx
 
 3D / Canvas Game Submodules:
   src/drift/    -> DriftViewport.tsx, driftModels.ts

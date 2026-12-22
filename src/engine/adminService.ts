@@ -49,6 +49,7 @@ import {
   type LiveArcadeSessionRecord,
   type OnlinePresenceRecord,
   type PlayerAlertRecord,
+  type StaffBadgeRecord,
   type XpResetCommandRecord,
 } from '../types/admin';
 import type { DailyChallengeMetric } from '../types/arcade';
@@ -1620,6 +1621,14 @@ export async function saveAdminRole(
             addedByUid: ownerUser.uid,
             updatedAt: serverTimestamp(),
           });
+          batch.set(doc(db, 'staffBadges', member.uid), {
+            uid: member.uid,
+            role: member.role === 'owner' ? 'owner' : 'moderator',
+            roleName: cleanName,
+            color: cleanColor,
+            visibility: 'public',
+            updatedAt: serverTimestamp(),
+          });
         }
         await batch.commit();
       }
@@ -1713,6 +1722,7 @@ export async function saveAdminMember(
     email: string;
     roleId?: string;
     roleName?: string;
+    roleColor?: AdminRoleColor;
     permissions: AdminPermissionsMap;
     isUpdate?: boolean;
   }
@@ -1725,6 +1735,7 @@ export async function saveAdminMember(
   const cleanRoleId =
     (params.roleId ?? 'custom').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'custom';
   const cleanRoleName = (params.roleName ?? 'Moderator').trim().slice(0, 40) || 'Moderator';
+  const cleanRoleColor = normalizeRoleColor(params.roleColor);
   const cleanPerms = normalizeAdminPermissions(params.permissions, EMPTY_ADMIN_PERMISSIONS);
   const allowedCount = Object.values(cleanPerms).filter(Boolean).length;
 
@@ -1740,6 +1751,14 @@ export async function saveAdminMember(
       addedByUid: ownerUser.uid,
       updatedAt: serverTimestamp(),
     });
+    await setDoc(doc(db, 'staffBadges', cleanUid), {
+      uid: cleanUid,
+      role: 'moderator',
+      roleName: cleanRoleName,
+      color: cleanRoleColor,
+      visibility: 'public',
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
     void appendAdminAuditLog({
       actorUser: ownerUser,
       action: params.isUpdate ? 'MOD_PERMS_UPDATE' : 'MOD_GRANT',
@@ -1761,6 +1780,7 @@ export async function addAdminModerator(
     email: targetEmail,
     roleId: 'default-mod',
     roleName: 'Moderator',
+    roleColor: 'emerald',
     permissions: DEFAULT_MODERATOR_PERMISSIONS,
   });
 }
@@ -1774,6 +1794,7 @@ export async function removeAdminModerator(
   const path = `admins/${cleanUid}`;
   try {
     await deleteDoc(doc(db, 'admins', cleanUid));
+    await deleteDoc(doc(db, 'staffBadges', cleanUid)).catch(() => {});
     if (ownerUser) {
       void appendAdminAuditLog({
         actorUser: ownerUser,
@@ -2872,4 +2893,163 @@ export function subscribeToMyStatOverride(
   );
 }
 
+// ============================================================
+// Public Non-PII Staff Badges (/staffBadges/{uid})
+// ============================================================
 
+const STAFF_BADGES_CACHE_KEY = 'squareeight_staff_badges_v1';
+const syncedStaffBadgeKeys = new Set<string>();
+
+function inferDefaultBadgeColor(role: 'owner' | 'moderator', roleName: string): AdminRoleColor {
+  if (role === 'owner') return 'amber';
+  const lower = roleName.toLowerCase();
+  if (lower.includes('support')) return 'sky';
+  if (lower.includes('live-ops') || lower.includes('live ops')) return 'violet';
+  if (lower.includes('scout')) return 'amber';
+  if (lower.includes('custom')) return 'violet';
+  return 'emerald';
+}
+
+export function loadCachedStaffBadges(): Map<string, StaffBadgeRecord> {
+  const map = new Map<string, StaffBadgeRecord>();
+  if (typeof window === 'undefined') return map;
+  try {
+    const raw = window.localStorage.getItem(STAFF_BADGES_CACHE_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return map;
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const d = item as Record<string, unknown>;
+      const uid = String(d.uid ?? '').trim();
+      if (!uid) continue;
+      const role: 'owner' | 'moderator' = d.role === 'owner' ? 'owner' : 'moderator';
+      const roleName =
+        String(d.roleName ?? (role === 'owner' ? 'Owner' : 'Moderator')).trim().slice(0, 40) ||
+        (role === 'owner' ? 'Owner' : 'Moderator');
+      map.set(uid, {
+        uid,
+        role,
+        roleName,
+        color: normalizeRoleColor(d.color ?? inferDefaultBadgeColor(role, roleName)),
+        visibility: 'public',
+        updatedAtMs: Math.max(0, Number(d.updatedAtMs ?? 0)),
+      });
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return map;
+}
+
+function saveCachedStaffBadges(records: StaffBadgeRecord[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STAFF_BADGES_CACHE_KEY, JSON.stringify(records.slice(0, 100)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function staffStatusToBadge(
+  uid: string,
+  status?: AdminUserStatus | null
+): StaffBadgeRecord | null {
+  if (!uid || !status?.isAdmin) return null;
+  const role: 'owner' | 'moderator' = status.isOwner || status.role === 'owner' ? 'owner' : 'moderator';
+  const roleName =
+    (status.roleName || (role === 'owner' ? 'Owner' : 'Moderator')).trim().slice(0, 40) ||
+    (role === 'owner' ? 'Owner' : 'Moderator');
+  return {
+    uid,
+    role,
+    roleName,
+    color: inferDefaultBadgeColor(role, roleName),
+    visibility: 'public',
+    updatedAtMs: Date.now(),
+  };
+}
+
+export async function syncMyStaffBadge(
+  user: User | null,
+  status: AdminUserStatus
+): Promise<void> {
+  if (!user || user.isAnonymous || !status.isAdmin) return;
+  const role: 'owner' | 'moderator' = status.isOwner || status.role === 'owner' ? 'owner' : 'moderator';
+  const roleName =
+    (status.roleName || (role === 'owner' ? 'Owner' : 'Moderator')).trim().slice(0, 40) ||
+    (role === 'owner' ? 'Owner' : 'Moderator');
+  const syncKey = `${user.uid}|${role}|${roleName}`;
+  if (syncedStaffBadgeKeys.has(syncKey)) return;
+  syncedStaffBadgeKeys.add(syncKey);
+
+  const badgeRef = doc(db, 'staffBadges', user.uid);
+  try {
+    let color: AdminRoleColor = inferDefaultBadgeColor(role, roleName);
+    const existingSnap = await getDoc(badgeRef);
+    if (existingSnap.exists()) {
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      const sameRole = existingData.role === role;
+      const sameName = String(existingData.roleName ?? '') === roleName;
+      if (existingData.color) {
+        color = normalizeRoleColor(existingData.color);
+      }
+      if (sameRole && sameName && existingData.visibility === 'public') {
+        return;
+      }
+    }
+    await setDoc(badgeRef, {
+      uid: user.uid,
+      role,
+      roleName,
+      color,
+      visibility: 'public',
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    syncedStaffBadgeKeys.delete(syncKey);
+  }
+}
+
+export function subscribeToStaffBadges(
+  onData: (badges: Map<string, StaffBadgeRecord>) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'staffBadges'),
+    where('visibility', '==', 'public'),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const map = new Map<string, StaffBadgeRecord>();
+      const list: StaffBadgeRecord[] = [];
+      for (const d of snap.docs) {
+        const data = d.data() as Record<string, unknown>;
+        const uid = String(data.uid ?? d.id).trim();
+        if (!uid) continue;
+        const role: 'owner' | 'moderator' = data.role === 'owner' ? 'owner' : 'moderator';
+        const roleName =
+          String(data.roleName ?? (role === 'owner' ? 'Owner' : 'Moderator'))
+            .trim()
+            .slice(0, 40) || (role === 'owner' ? 'Owner' : 'Moderator');
+        const record: StaffBadgeRecord = {
+          uid,
+          role,
+          roleName,
+          color: normalizeRoleColor(data.color ?? inferDefaultBadgeColor(role, roleName)),
+          visibility: 'public',
+          updatedAtMs: toTimestampMs(data.updatedAt),
+        };
+        map.set(uid, record);
+        list.push(record);
+      }
+      saveCachedStaffBadges(list);
+      onData(map);
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}

@@ -2301,5 +2301,43 @@ service cloud.firestore {
         && incoming().updatedByUid == request.auth.uid;
       allow delete: if hasAdminPerm('moderateUsers') && isValidUid(userId);
     }
+
+    function isValidStaffBadge(data) {
+      return data.keys().hasAll(['uid', 'role', 'roleName', 'color', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'roleName', 'color', 'visibility', 'updatedAt'])
+        && isValidUid(data.uid)
+        && data.role in ['owner', 'moderator']
+        && data.roleName is string && data.roleName.size() >= 1 && data.roleName.size() <= 40
+        && data.color in ['emerald', 'sky', 'amber', 'violet', 'rose', 'stone']
+        && data.visibility == 'public'
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    match /staffBadges/{userId} {
+      allow get: if isAuthorizedPlayer()
+        && isValidUid(userId)
+        && (resource == null || resource.data.visibility == 'public');
+      allow list: if isAuthorizedPlayer() && resource.data.visibility == 'public';
+      allow create, update: if isValidUid(userId)
+        && isValidStaffBadge(incoming())
+        && incoming().uid == userId
+        && (
+          isEmailAdmin()
+          || (
+            isVerifiedAccount()
+            && request.auth.uid == userId
+            && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+            && (
+              incoming().role == 'moderator'
+              || get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'moderator') == 'owner'
+            )
+          )
+        );
+      allow delete: if isValidUid(userId)
+        && (
+          isEmailAdmin()
+          || (isAdmin() && request.auth.uid == userId)
+        );
+    }
   }
 }

@@ -48,3 +48,6 @@
 28. **Leaderboard score overflow / shadow field**: Writing `xp: 9999999999`, negative score, non-public `visibility: 'private'`, or extra shadow field `isAdmin: true` on `/leaderboards/{uid}` -> `PERMISSION_DENIED`.
 29. **Leaderboard guest/accountType spoofing**: Anonymous guest writing `accountType: 'google'` on `/leaderboards/{uid}` -> `PERMISSION_DENIED`.
 30. **Stat override non-admin forgery**: Non-admin user creating or reading another player's `/statOverrides/{otherUid}` -> `PERMISSION_DENIED`.
+31. **Public Staff Badge Integrity**: `/staffBadges/{userId}` exposes zero PII (`uid`, `role`, `roleName`, `color`, `visibility: 'public'`, `updatedAt`), is readable by authorized players so staff badges display site-wide, and can only be written or deleted by verified admins/owners (`isEmailAdmin()` or verified `/admins/{uid}` member without self-promoting `moderator` -> `owner`).
+32. **Staff badge spoofing by regular player**: Non-admin user creating `/staffBadges/{myUid}` -> `PERMISSION_DENIED`.
+33. **Staff badge owner-role escalation by moderator**: Moderator attempting to write `role: 'owner'` to `/staffBadges/{myUid}` -> `PERMISSION_DENIED`.

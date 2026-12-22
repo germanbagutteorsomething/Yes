@@ -35,7 +35,14 @@ import {
   Zap,
 } from 'lucide-react';
 import { AdminEditStatsModal } from './AdminEditStatsModal';
-import { adminRemoveFromLeaderboard } from '../engine/adminService';
+import {
+  StaffBadge,
+  getStaffAvatarClasses,
+  getStaffRowClasses,
+  getStaffTileClasses,
+} from './StaffBadge';
+import { adminRemoveFromLeaderboard, type AdminUserStatus } from '../engine/adminService';
+import { useStaffBadges } from '../hooks/useStaffBadges';
 import {
   buildLocalLeaderboardEntry,
   fetchLeaderboard,
@@ -57,6 +64,7 @@ interface LeaderboardWorkspaceProps {
   playerNickname: string;
   initialCategory?: LeaderboardCategoryId;
   canModerateLeaderboard?: boolean;
+  adminStatus?: AdminUserStatus | null;
   onBackToHub: () => void;
   onLaunchGame: (game: ArcadeGameId) => void;
   onRequestGoogleSignIn?: () => void | Promise<void>;
@@ -122,10 +130,12 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   playerNickname,
   initialCategory = 'xp',
   canModerateLeaderboard = false,
+  adminStatus = null,
   onBackToHub,
   onLaunchGame,
   onRequestGoogleSignIn,
 }) => {
+  const staffBadges = useStaffBadges(firebaseUser, adminStatus);
   const [selectedCategory, setSelectedCategory] = useState<LeaderboardCategoryId>(initialCategory);
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [champion, setChampion] = useState<LeaderboardChampionRecord | null>(() =>
@@ -506,19 +516,32 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
       </section>
 
       {/* Player's Personal Standing */}
-      <section className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-4 sm:p-5">
+      {(() => {
+        const myStaffBadge = myUid ? staffBadges.get(myUid) ?? null : null;
+        return (
+      <section
+        className={`rounded-2xl border p-4 sm:p-5 ${
+          myStaffBadge
+            ? getStaffTileClasses(myStaffBadge)
+            : 'border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614]'
+        }`}
+      >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div
               className={`h-11 w-11 rounded-2xl border flex items-center justify-center shrink-0 ${
-                myRanked?.rank === 1
+                myStaffBadge
+                  ? getStaffAvatarClasses(myStaffBadge)
+                  : myRanked?.rank === 1
                   ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300/80 dark:border-amber-700/70'
                   : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/70 dark:border-emerald-800/60'
               }`}
             >
               <span
                 className={`font-display text-sm font-bold ${
-                  myRanked?.rank === 1
+                  myStaffBadge
+                    ? ''
+                    : myRanked?.rank === 1
                     ? 'text-amber-700 dark:text-amber-300'
                     : 'text-emerald-800 dark:text-emerald-300'
                 }`}
@@ -531,6 +554,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                 <span className="font-semibold text-sm text-stone-900 dark:text-stone-100 truncate">
                   {playerNickname || 'Player'}
                 </span>
+                <StaffBadge badge={myStaffBadge} size="sm" />
                 <span
                   className={`text-[11px] font-semibold uppercase tracking-wide ${
                     myRanked?.rank === 1
@@ -619,6 +643,8 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         </div>
       </section>
+        );
+      })()}
 
       {/* Champion Spotlight / Top 1–3 Podium */}
       {showPodium && (
@@ -627,19 +653,27 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
             if (!item) return null;
             const { entry, rank } = item;
             const isMe = entry.uid === myUid;
+            const staffBadge = staffBadges.get(entry.uid) ?? null;
             const isFirst = rank === 1;
             const isSecond = rank === 2;
-            const borderCls = isFirst
-              ? `border-amber-400/70 dark:border-amber-500/50 bg-gradient-to-b from-amber-50/70 to-white dark:from-amber-950/25 dark:to-[#161614] ${
-                  podiumCount === 3 ? 'md:order-2 md:py-7' : ''
-                }`
+            const orderCls = isFirst
+              ? podiumCount === 3
+                ? 'md:order-2 md:py-7'
+                : ''
               : isSecond
-                ? `border-stone-300 dark:border-stone-700 bg-white dark:bg-[#161614] ${
-                    podiumCount === 3 ? 'md:order-1' : ''
-                  }`
-                : `border-orange-300/70 dark:border-orange-800/60 bg-white dark:bg-[#161614] ${
-                    podiumCount === 3 ? 'md:order-3' : ''
-                  }`;
+                ? podiumCount === 3
+                  ? 'md:order-1'
+                  : ''
+                : podiumCount === 3
+                  ? 'md:order-3'
+                  : '';
+            const borderCls = isFirst
+              ? `border-amber-400/70 dark:border-amber-500/50 bg-gradient-to-b from-amber-50/70 to-white dark:from-amber-950/25 dark:to-[#161614] ${orderCls}`
+              : staffBadge
+                ? `${getStaffTileClasses(staffBadge)} ${orderCls}`
+                : isSecond
+                  ? `border-stone-300 dark:border-stone-700 bg-white dark:bg-[#161614] ${orderCls}`
+                  : `border-orange-300/70 dark:border-orange-800/60 bg-white dark:bg-[#161614] ${orderCls}`;
 
             const crownedLabel =
               isFirst && champion && champion.uid === entry.uid
@@ -674,12 +708,14 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                   )}
                 </div>
                 <div
-                  className={`h-12 w-12 rounded-2xl flex items-center justify-center font-display text-sm font-bold mb-2.5 ${
-                    isFirst
-                      ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-400/40'
-                      : isSecond
-                        ? 'bg-stone-200/70 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
-                        : 'bg-orange-500/15 text-orange-800 dark:text-orange-300 border border-orange-400/35'
+                  className={`h-12 w-12 rounded-2xl flex items-center justify-center font-display text-sm font-bold mb-2.5 border ${
+                    staffBadge
+                      ? getStaffAvatarClasses(staffBadge)
+                      : isFirst
+                        ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-400/40'
+                        : isSecond
+                          ? 'bg-stone-200/70 dark:bg-stone-800 border-transparent text-stone-700 dark:text-stone-200'
+                          : 'bg-orange-500/15 text-orange-800 dark:text-orange-300 border-orange-400/35'
                   }`}
                 >
                   {getInitials(entry.nickname)}
@@ -692,6 +728,11 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                     </span>
                   )}
                 </div>
+                {staffBadge && (
+                  <div className="mt-1 flex justify-center">
+                    <StaffBadge badge={staffBadge} size="sm" />
+                  </div>
+                )}
                 {entry.title && (
                   <div className="text-xs text-stone-500 dark:text-stone-400 truncate max-w-full mt-0.5">
                     &ldquo;{entry.title}&rdquo;
@@ -885,6 +926,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800/60">
                 {tableRows.map(({ entry, rank }) => {
                   const isMe = entry.uid === myUid;
+                  const staffBadge = staffBadges.get(entry.uid) ?? null;
                   const medalTone =
                     rank === 1
                       ? 'text-amber-600 dark:text-amber-400 font-bold'
@@ -897,9 +939,11 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                     <tr
                       key={entry.uid}
                       className={`transition-colors ${
-                        isMe
-                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
-                          : 'hover:bg-stone-50/80 dark:hover:bg-stone-900/40'
+                        staffBadge
+                          ? `${getStaffRowClasses(staffBadge)} ${isMe ? 'ring-1 ring-inset ring-emerald-500/40' : ''}`
+                          : isMe
+                            ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                            : 'hover:bg-stone-50/80 dark:hover:bg-stone-900/40'
                       }`}
                     >
                       <td className={`py-3 pl-4 sm:pl-6 pr-2 font-mono text-xs tabular-nums ${medalTone}`}>
@@ -908,19 +952,22 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                       <td className="py-3 px-2">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <div
-                            className={`h-8 w-8 rounded-xl flex items-center justify-center font-display text-[11px] font-bold shrink-0 ${
-                              isMe
-                                ? 'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-stone-950'
-                                : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                            className={`h-8 w-8 rounded-xl border flex items-center justify-center font-display text-[11px] font-bold shrink-0 ${
+                              staffBadge
+                                ? getStaffAvatarClasses(staffBadge)
+                                : isMe
+                                  ? 'border-transparent bg-emerald-700 text-white dark:bg-emerald-500 dark:text-stone-950'
+                                  : 'border-transparent bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
                             }`}
                           >
                             {getInitials(entry.nickname)}
                           </div>
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate max-w-[160px] sm:max-w-[240px]">
                                 {entry.nickname}
                               </span>
+                              <StaffBadge badge={staffBadge} size="xs" />
                               {isMe && (
                                 <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                                   You

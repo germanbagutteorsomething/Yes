@@ -85,7 +85,13 @@ import {
 import { playSketchSound } from '../utils/sketchAudio';
 import { loadSketchProgress, recordSketchProgress } from '../utils/storage';
 import { SketchCanvasBoard, SKETCH_PRO_PACKS } from './SketchCanvasBoard';
+import {
+  StaffBadge,
+  getStaffRowClasses,
+  getStaffTileClasses,
+} from './StaffBadge';
 import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
+import { useStaffBadges } from '../hooks/useStaffBadges';
 
 interface SketchGameWorkspaceProps {
   soundEnabled: boolean;
@@ -121,6 +127,7 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
 
   // Firebase User & Identity
   const [user, setUser] = useState<User | null>(() => auth.currentUser);
+  const staffBadges = useStaffBadges(user);
   const [authReady, setAuthReady] = useState<boolean>(Boolean(auth.currentUser));
   const [nickname, setNickname] = useState<string>(adminNicknameOverride || 'Artist');
   const [nickSavedToast, setNickSavedToast] = useState(false);
@@ -1480,16 +1487,23 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                     </div>
                   ) : (
                     <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 max-h-[320px] overflow-y-auto">
-                      {openRooms.map((r) => (
+                      {openRooms.map((r) => {
+                        const hostBadge = r.hostUid ? staffBadges.get(r.hostUid) ?? null : null;
+                        return (
                         <div
                           key={r.id}
-                          className="flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-stone-50 dark:hover:bg-stone-900/40 transition-colors"
+                          className={`flex items-center justify-between gap-3 px-5 py-3.5 transition-colors ${
+                            hostBadge
+                              ? `${getStaffRowClasses(hostBadge)}`
+                              : 'hover:bg-stone-50 dark:hover:bg-stone-900/40'
+                          }`}
                         >
                           <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
                                 {r.hostName}&apos;s Room
                               </span>
+                              <StaffBadge badge={hostBadge} size="xs" />
                               <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
                                 {r.id}
                               </span>
@@ -1508,7 +1522,8 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                             Join
                           </button>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -1626,11 +1641,16 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                   const pIsDrawer = room.drawerUid === p.uid && room.status === 'active';
                   const pGuessed = room.guessedUids.includes(p.uid);
                   const isMe = p.uid === user.uid;
+                  const pBadge = p.uid ? staffBadges.get(p.uid) ?? null : null;
                   return (
                     <div
                       key={p.uid}
                       className={`px-4 py-2.5 flex items-center justify-between gap-2 ${
-                        pGuessed ? 'bg-emerald-50/60 dark:bg-emerald-950/20' : ''
+                        pGuessed
+                          ? 'bg-emerald-50/60 dark:bg-emerald-950/20'
+                          : pBadge
+                            ? getStaffRowClasses(pBadge)
+                            : ''
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -1642,8 +1662,9 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                           style={{ backgroundColor: p.avatarColor }}
                         />
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1 text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                          <div className="flex flex-wrap items-center gap-1 text-xs font-semibold text-stone-900 dark:text-stone-100">
                             <span className="truncate">{p.nickname}</span>
+                            <StaffBadge badge={pBadge} size="xs" />
                             {isMe && <span className="text-[10px] text-stone-400">(you)</span>}
                             {p.uid === room.hostUid && (
                               <Crown className="w-3 h-3 text-amber-500 shrink-0" aria-label="Host" />
@@ -1846,17 +1867,28 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                       </p>
                     </div>
 
-                    <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200 dark:border-stone-800 text-left">
-                      {players.slice(0, 5).map((p, idx) => (
-                        <div key={p.uid} className="flex items-center justify-between px-3.5 py-2 text-xs">
-                          <span className="font-semibold text-stone-900 dark:text-stone-100">
-                            #{idx + 1} {p.nickname}
-                          </span>
-                          <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                    <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200 dark:border-stone-800 text-left overflow-hidden">
+                      {players.slice(0, 5).map((p, idx) => {
+                        const pBadge = p.uid ? staffBadges.get(p.uid) ?? null : null;
+                        return (
+                        <div
+                          key={p.uid}
+                          className={`flex items-center justify-between gap-2 px-3.5 py-2 text-xs ${
+                            pBadge ? getStaffRowClasses(pBadge) : ''
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                              #{idx + 1} {p.nickname}
+                            </span>
+                            <StaffBadge badge={pBadge} size="xs" />
+                          </div>
+                          <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">
                             {p.score} pts
                           </span>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -1897,7 +1929,12 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                     Type your guesses below as soon as drawing begins!
                   </p>
                 )}
-                {messages.map((m) => (
+                {messages.map((m) => {
+                  const senderBadge =
+                    m.kind === 'chat' && m.senderUid
+                      ? staffBadges.get(m.senderUid) ?? null
+                      : null;
+                  return (
                   <div
                     key={m.id}
                     className={`rounded-lg px-2.5 py-1.5 leading-snug break-words ${
@@ -1905,13 +1942,19 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                         ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 font-semibold'
                         : m.kind === 'system'
                         ? 'text-stone-500 dark:text-stone-400 italic'
+                        : senderBadge
+                        ? `border ${getStaffTileClasses(senderBadge)} text-stone-900 dark:text-stone-100`
                         : 'bg-stone-50 dark:bg-stone-900/60 text-stone-800 dark:text-stone-200'
                     }`}
                   >
                     {m.kind === 'chat' ? (
                       <>
-                        <span className="font-bold text-stone-900 dark:text-stone-100">
-                          {m.senderName}:{' '}
+                        <span className="inline-flex items-center gap-1 mr-1 align-middle">
+                          <span className="font-bold text-stone-900 dark:text-stone-100">
+                            {m.senderName}
+                          </span>
+                          <StaffBadge badge={senderBadge} size="xs" />
+                          <span className="font-bold text-stone-900 dark:text-stone-100">:</span>
                         </span>
                         <span>{m.text}</span>
                       </>
@@ -1919,7 +1962,8 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                       <span>{m.text}</span>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {chatNotice && (

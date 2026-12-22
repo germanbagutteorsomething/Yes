@@ -47,6 +47,8 @@ import {
 import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
 import { firebaseConfig } from '../firebase';
+import { useStaffBadges } from '../hooks/useStaffBadges';
+import { StaffBadge, getStaffRowClasses } from './StaffBadge';
 import { Chess, type Square } from 'chess.js';
 import {
   ADMIN_OWNER_EMAIL,
@@ -356,6 +358,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onResetLocalXp,
   onTriggerJumpscare,
 }) => {
+  const staffBadges = useStaffBadges(user, adminStatus);
   const [activeTab, setActiveTab] = useState<AdminTab>('controls');
   const [draft, setDraft] = useState<ArcadeGlobalConfig>(globalConfig);
   const [blockedWordsInput, setBlockedWordsInput] = useState(
@@ -1793,6 +1796,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         email: newModEmail,
         roleId: selectedRole ? selectedRole.id : 'custom',
         roleName: selectedRole ? selectedRole.name : 'Custom Role',
+        roleColor: selectedRole ? selectedRole.color : 'violet',
         permissions: newModPermsDraft,
         isUpdate: false,
       });
@@ -1843,6 +1847,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         email: member.email,
         roleId: matchedRole ? matchedRole.id : 'custom',
         roleName: matchedRole ? matchedRole.name : 'Custom Role',
+        roleColor: matchedRole ? matchedRole.color : 'violet',
         permissions: editMemberPermsDraft,
         isUpdate: true,
       });
@@ -3533,16 +3538,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           const isSelf = user?.uid === rec.uid;
                           const busy = presenceBusyId === rec.uid;
                           const isBanned = activeBansMap.has(rec.uid);
+                          const recStaffBadge = rec.uid ? staffBadges.get(rec.uid) ?? null : null;
                           return (
                             <div
                               key={rec.uid}
-                              className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                              className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs ${
+                                recStaffBadge ? getStaffRowClasses(recStaffBadge) : ''
+                              }`}
                             >
                               <div className="min-w-0 space-y-0.5">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="font-semibold text-stone-900 dark:text-stone-100">
                                     {rec.nickname}
                                   </span>
+                                  <StaffBadge badge={recStaffBadge} size="xs" />
                                   {isSelf && (
                                     <span className="font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                                       (You)
@@ -3898,10 +3907,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           </div>
                         ) : (
                           <div className="max-h-72 overflow-y-auto divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800">
-                            {filteredLeaderboardEntries.map((entry, idx) => (
+                            {filteredLeaderboardEntries.map((entry, idx) => {
+                              const entryStaffBadge = entry.uid ? staffBadges.get(entry.uid) ?? null : null;
+                              return (
                               <div
                                 key={entry.uid}
-                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs ${
+                                  entryStaffBadge ? getStaffRowClasses(entryStaffBadge) : ''
+                                }`}
                               >
                                 <div className="min-w-0 space-y-0.5">
                                   <div className="flex flex-wrap items-center gap-2">
@@ -3911,6 +3924,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
                                       {entry.nickname}
                                     </span>
+                                    <StaffBadge badge={entryStaffBadge} size="xs" />
                                     {entry.title && (
                                       <span className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
                                         &ldquo;{entry.title}&rdquo;
@@ -3989,7 +4003,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   )}
                                 </div>
                               </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
                       </section>

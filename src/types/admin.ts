@@ -293,6 +293,15 @@ export interface AdminMemberRecord {
   updatedAtMs: number;
 }
 
+export interface StaffBadgeRecord {
+  uid: string;
+  role: 'owner' | 'moderator';
+  roleName: string;
+  color: AdminRoleColor;
+  visibility: 'public';
+  updatedAtMs: number;
+}
+
 export type AdminRoomGameType = 'chess' | 'pool' | 'drift' | 'sketch';
 
 export interface AdminRoomSummary {

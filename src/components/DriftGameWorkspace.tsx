@@ -81,7 +81,7 @@ import {
   recordDriftRunResult,
   saveDriftSelection,
 } from '../utils/storage';
-import { onAuthStateChanged } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, signInGuestAnonymously } from '../firebase';
 import {
   loadUserNickname,
@@ -106,6 +106,8 @@ import {
 import { isBanActive } from '../engine/adminService';
 import type { BannedUserRecord } from '../types/admin';
 import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
+import { useStaffBadges } from '../hooks/useStaffBadges';
+import { StaffBadge, getStaffTileClasses } from './StaffBadge';
 
 interface DriftGameWorkspaceProps {
   soundEnabled: boolean;
@@ -267,7 +269,9 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
   const [steerKnobVisual, setSteerKnobVisual] = useState<number>(0);
 
   // Online Multiplayer State
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
   const [firebaseUid, setFirebaseUid] = useState<string | null>(() => auth.currentUser?.uid ?? null);
+  const staffBadges = useStaffBadges(firebaseUser);
   const [activeOnlineRoom, setActiveOnlineRoom] = useState<OnlineDriftRoom | null>(null);
   const [publicRooms, setPublicRooms] = useState<OnlineDriftRoom[]>([]);
   const [showOnlineModal, setShowOnlineModal] = useState<boolean>(false);
@@ -429,6 +433,7 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
     let active = true;
     const unsubAuth = onAuthStateChanged(auth, async (u) => {
       if (!active) return;
+      setFirebaseUser(u);
       setFirebaseUid(u?.uid ?? null);
       if (u) {
         try {
@@ -2624,16 +2629,46 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                     </div>
                   </div>
 
+                  {(() => {
+                    const hostBadge = activeOnlineRoom.hostUid
+                      ? staffBadges.get(activeOnlineRoom.hostUid) ?? null
+                      : null;
+                    const guestBadge = activeOnlineRoom.guestUid
+                      ? staffBadges.get(activeOnlineRoom.guestUid) ?? null
+                      : null;
+                    return (
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono text-stone-300">
-                    <div className="rounded-lg bg-stone-900 p-2.5 border border-stone-800">
+                    <div
+                      className={`rounded-lg p-2.5 border ${
+                        hostBadge
+                          ? getStaffTileClasses(hostBadge, 'dark')
+                          : 'bg-stone-900 border-stone-800'
+                      }`}
+                    >
                       <div className="text-[10px] text-stone-400">Host Driver</div>
-                      <div className="font-bold text-white truncate">{activeOnlineRoom.hostName}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-white truncate">{activeOnlineRoom.hostName}</span>
+                        <StaffBadge badge={hostBadge} size="xs" surface="dark" />
+                      </div>
                     </div>
-                    <div className="rounded-lg bg-stone-900 p-2.5 border border-stone-800">
+                    <div
+                      className={`rounded-lg p-2.5 border ${
+                        guestBadge
+                          ? getStaffTileClasses(guestBadge, 'dark')
+                          : 'bg-stone-900 border-stone-800'
+                      }`}
+                    >
                       <div className="text-[10px] text-stone-400">Guest Rival</div>
-                      <div className="font-bold text-white truncate">{activeOnlineRoom.guestName || 'Waiting for rival...'}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-white truncate">
+                          {activeOnlineRoom.guestName || 'Waiting for rival...'}
+                        </span>
+                        <StaffBadge badge={guestBadge} size="xs" surface="dark" />
+                      </div>
                     </div>
                   </div>
+                    );
+                  })()}
 
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     <button
@@ -2814,27 +2849,34 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
                       <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                         {publicRooms.map((rm) => {
                           const tr = getDriftTrackById(rm.trackId);
+                          const hostBadge = rm.hostUid ? staffBadges.get(rm.hostUid) ?? null : null;
                           return (
                             <div
                               key={rm.id}
-                              className="flex items-center justify-between rounded-xl border border-stone-800 bg-stone-950 p-3 hover:border-stone-700 transition-colors"
+                              className={`flex items-center justify-between gap-2 rounded-xl border p-3 transition-colors ${
+                                hostBadge
+                                  ? getStaffTileClasses(hostBadge, 'dark')
+                                  : 'border-stone-800 bg-stone-950 hover:border-stone-700'
+                              }`}
                             >
-                              <div className="space-y-0.5">
-                                <div className="text-xs font-bold text-white flex items-center gap-2">
+                              <div className="space-y-0.5 min-w-0">
+                                <div className="text-xs font-bold text-white flex flex-wrap items-center gap-2">
                                   <span>{tr.name}</span>
                                   <span className="font-mono text-[10px] text-emerald-400 px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30">
                                     {rm.id}
                                   </span>
                                 </div>
-                                <div className="text-[10px] text-stone-400">
-                                  Host: {rm.hostName} · {rm.laps} Laps · {rm.hostCarClass.toUpperCase()}
+                                <div className="text-[10px] text-stone-400 flex flex-wrap items-center gap-1.5">
+                                  <span>Host: {rm.hostName}</span>
+                                  <StaffBadge badge={hostBadge} size="xs" surface="dark" />
+                                  <span>· {rm.laps} Laps · {rm.hostCarClass.toUpperCase()}</span>
                                 </div>
                               </div>
                               <button
                                 type="button"
                                 disabled={onlineJoining || driftMatchmakingBlocked}
                                 onClick={() => handleJoinOnlineRoom(rm.id)}
-                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                                className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50 shrink-0"
                               >
                                 Join
                               </button>

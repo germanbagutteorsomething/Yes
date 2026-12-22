@@ -1728,6 +1728,41 @@
         "casinoBestProfit", "casinoBestWin", "casinoBestDay",
         "updatedAt"
       ]
+    },
+    "StaffBadge": {
+      "title": "StaffBadge",
+      "description": "Public non-PII administrator or moderator role badge keyed by Firebase Auth UID so staff visibly stand out across all leaderboards, lobbies, and chats without exposing emails.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "moderator"]
+        },
+        "roleName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "color": {
+          "type": "string",
+          "enum": ["emerald", "sky", "amber", "violet", "rose", "stone"]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "roleName", "color", "visibility", "updatedAt"]
     }
   },
   "firestore": {
@@ -1880,6 +1915,12 @@
         "$ref": "#/entities/StatOverrideCommand"
       },
       "description": "Admin manual stat override commands targeted to an individual player."
+    },
+    "/staffBadges/{userId}": {
+      "schema": {
+        "$ref": "#/entities/StaffBadge"
+      },
+      "description": "Public non-PII role badges for verified SquareEight Owners and Moderators."
     }
   }
 }

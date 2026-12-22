@@ -65,8 +65,8 @@ Important config details:
     ├── App.tsx                      # Main shell, Chess workspace, mode router (large file — grep first!)
     ├── firebase.ts                  # Firebase Auth + Firestore init (experimentalForceLongPolling: true)
     ├── index.css                    # Tailwind v4 entry, touch-action rules, keyframes
-    ├── hooks/                       # useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall
-    ├── components/ (47 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin, EditStats & PM modals
+    ├── hooks/                       # useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall, useStaffBadges
+    ├── components/ (48 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin, EditStats, PM & StaffBadge UI
     ├── drift/                       # DriftViewport.tsx, driftModels.ts
     ├── heist/                       # HeistViewport.tsx, cityLayout.ts, heistModels.ts
     ├── referee/                     # RefereePitchCanvas.tsx, VarReplayModal.tsx, referee{Models,Poses,Simulation}.ts
@@ -116,6 +116,9 @@ Leaderboards (`LeaderboardWorkspace.tsx`, `src/engine/leaderboardService.ts`): `
 - Cloud backfill (`backfillCloudHistoryForUser`) recovers historical stats once per UID from `singleplayerChessGames`, `chessGames`, `poolGames`, `driftRooms`, and `sketchRooms`.
 - **Leaderboard Removal & Self-Hide**: Players can remove their own entry via `Leave Board` (`removeLeaderboardEntry`, sets `squareeight_leaderboard_hidden_v1` until `Sync & Save`), and admins with `moderateUsers` can remove any entry (`adminRemoveFromLeaderboard`, logs `LEADERBOARD_REMOVE`) from `LeaderboardWorkspace.tsx` (Podium/Table) or `AdminPanelModal.tsx` (Online Players / Public Leaderboard Entries / direct UID).
 - **Manual Player Stat Editing (`AdminEditStatsModal.tsx`, `adminSetPlayerStats`, `subscribeToMyStatOverride`, `applyManualStatsToLocalStorage`)**: Admins with `moderateUsers` can inspect and edit `nickname`, `title`, and all 33 leaderboard metrics across all 16 games from `LeaderboardWorkspace.tsx` or `AdminPanelModal.tsx` (online players, leaderboard list, or pasted UID). Saving updates `/leaderboards/{uid}` (preserving `uid` & `accountType`), publishes `/statOverrides/{uid}` (`overrideNonceMs`), logs `STATS_OVERRIDE`, and syncs decrements/increases into the target player's `localStorage` + `arcadeState` in `App.tsx`.
+- **Site-Wide Verified Admin & Staff Standout UI (`StaffBadge.tsx`, `useStaffBadges.ts`, `staffBadges/{userId}`)**:
+  - Verified owners (`role: 'owner'`, amber-gold Crown badge & gilded tiles) and moderators/custom roles (`role: 'moderator'`, role-colored ShieldCheck badge & tinted tiles) are synced via `syncMyStaffBadge`, `saveAdminMember`, and `saveAdminRole` into the public non-PII `/staffBadges/{userId}` collection (cached in `squareeight_staff_badges_v1`) and consumed via a single ref-counted Firestore listener in `useStaffBadges`.
+  - Highlighted across `GamesHub.tsx` (role-aware Admin toolbar button, Verified Staff Spotlight tile, status bar tag), `LeaderboardWorkspace.tsx` (Personal Standing card, Podium tiles, Rankings rows), `App.tsx` / `PlayerBar.tsx` / `OnlineChessPanel.tsx` / `OnlineChessChatPanel.tsx` (Chess seat bars, challenges, active rooms, Match Chat), `SketchGameWorkspace.tsx` (rooms, player roster, podium, chat), `PoolGameWorkspace.tsx` (scoreboard tiles, active room players, open tables), `DriftGameWorkspace.tsx` (Driver/Rival dark-surface tiles, public racing lobbies), and `AdminPanelModal.tsx` (online players & leaderboard rows).
 
 **When adding/modifying a game**, keep in sync:
 1. `src/types/arcade.ts` (`ArcadeGameId`, `DailyChallengeMetric`, `ArcadeUnlockCategory`)
@@ -136,11 +139,11 @@ Database ID: `ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`
 Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for sandboxed iframe stability.
 
 ### Firebase Rules Deployment Status
-- **`firestore.rules`**, **`DRAFT_firestore.rules`**, **`firebase-blueprint.json`**, **`security_spec.md`**, and **`firestore.rules.test.ts`** are synchronized for `leaderboards/{userId}` (including `casinoBestProfit`, `guest -> google` `accountType` transitions, and `moderateUsers` admin stat edits) and `/statOverrides/{userId}` (strict admin-only writes via `hasAdminPerm('moderateUsers')`, owner-readable command delivery).
+- **`firestore.rules`**, **`DRAFT_firestore.rules`**, **`firebase-blueprint.json`**, **`security_spec.md`**, and **`firestore.rules.test.ts`** are synchronized for `leaderboards/{userId}` (including `casinoBestProfit`, `guest -> google` `accountType` transitions, and `moderateUsers` admin stat edits), `/statOverrides/{userId}` (strict admin-only writes via `hasAdminPerm('moderateUsers')`, owner-readable command delivery), and `/staffBadges/{userId}` (public non-PII role badge documents readable by authenticated players and writable strictly by verified admins/owners without moderator->owner escalation).
 - **Deployed**: `firestore.rules` passed `npx eslint firestore.rules` with zero errors and was deployed to Firebase project **`buoyant-totality-b5v9p`** (database **`ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`**) via `DeployRules` on 2026-12-22.
 
 ### Complete Collection Map (`firestore.rules` & `firebase-blueprint.json`)
-- **Users, Leaderboards & Safety**: `users/{userId}`, `leaderboards/{userId}`, `statOverrides/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
+- **Users, Leaderboards & Safety**: `users/{userId}`, `leaderboards/{userId}`, `statOverrides/{userId}`, `staffBadges/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
 - **Admin & Live-Ops**: `arcadeConfig/{configId}`, `adminRoles/{roleId}`, `admins/{userId}`, `adminAuditLogs/{logId}`, `playerAlerts/{alertId}`, `feedbackReports/{reportId}`, `adminChats/{chatId}/messages/{messageId}`, `liveArcadeSessions/{sessionId}`
 - **Multiplayer Games**:
   - `chessGames/{gameId}` + `/messages/{messageId}`

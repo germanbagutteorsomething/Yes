@@ -63,6 +63,8 @@ import {
   unlockArcadeItem,
 } from '../utils/arcadeProgress';
 import { isBanActive } from '../engine/adminService';
+import { useStaffBadges } from '../hooks/useStaffBadges';
+import { StaffBadge, getStaffTileClasses } from './StaffBadge';
 import type { BannedUserRecord } from '../types/admin';
 import { playPoolSound } from '../utils/poolAudio';
 import { useLiveArcadeReporter } from '../hooks/useLiveArcadeReporter';
@@ -253,6 +255,7 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
 
   // Online Multiplayer State
   const [firebaseUser, setFirebaseUser] = useState<User | null>(() => auth.currentUser);
+  const staffBadges = useStaffBadges(firebaseUser);
   const [onlineNickname, setOnlineNickname] = useState<string>('Player');
   const [activeOnlineGame, setActiveOnlineGame] = useState<OnlinePoolGame | null>(null);
   const [openLobbyRooms, setOpenLobbyRooms] = useState<OnlinePoolGame[]>([]);
@@ -2273,22 +2276,40 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                 Shots {trickShotsTaken} / Par {activeTrickPreset.parShots}
               </div>
             </div>
-          ) : (
+          ) : (() => {
+            const p1Uid =
+              mode === 'online' && activeOnlineGame
+                ? activeOnlineGame.hostUid
+                : mode === 'vs-ai'
+                  ? firebaseUser?.uid ?? null
+                  : null;
+            const p2Uid =
+              mode === 'online' && activeOnlineGame
+                ? activeOnlineGame.guestUid
+                : null;
+            const p1Badge = p1Uid ? staffBadges.get(p1Uid) ?? null : null;
+            const p2Badge = p2Uid ? staffBadges.get(p2Uid) ?? null : null;
+            return (
             <div className={`grid grid-cols-2 gap-2.5 ${isFullscreen ? 'mx-auto w-full max-w-[1100px]' : ''}`}>
               <div
                 className={`rounded-lg border px-3 py-2 flex items-center justify-between text-xs ${
-                  turn === 1 && !winner
+                  p1Badge
+                    ? `${getStaffTileClasses(p1Badge)} ${turn === 1 && !winner ? 'ring-2 ring-emerald-500/60' : ''}`
+                    : turn === 1 && !winner
                     ? 'border-emerald-600 dark:border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/30'
                     : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900'
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
-                    {mode === 'online' && activeOnlineGame
-                      ? activeOnlineGame.hostName || 'Player 1'
-                      : mode === 'vs-ai'
-                        ? 'You (P1)'
-                        : 'Player 1'}
+                  <div className="flex flex-wrap items-center gap-1.5 font-semibold text-stone-900 dark:text-stone-100">
+                    <span className="truncate">
+                      {mode === 'online' && activeOnlineGame
+                        ? activeOnlineGame.hostName || 'Player 1'
+                        : mode === 'vs-ai'
+                          ? 'You (P1)'
+                          : 'Player 1'}
+                    </span>
+                    <StaffBadge badge={p1Badge} size="xs" />
                   </div>
                   <div className="text-[11px] text-stone-500 dark:text-stone-400">
                     {variant === '9-ball'
@@ -2311,18 +2332,23 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
 
               <div
                 className={`rounded-lg border px-3 py-2 flex items-center justify-between text-xs ${
-                  turn === 2 && !winner
+                  p2Badge
+                    ? `${getStaffTileClasses(p2Badge)} ${turn === 2 && !winner ? 'ring-2 ring-amber-500/60' : ''}`
+                    : turn === 2 && !winner
                     ? 'border-amber-600 dark:border-amber-500 bg-amber-50/70 dark:bg-amber-950/30'
                     : 'border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900'
                 }`}
               >
                 <div className="min-w-0">
-                  <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
-                    {mode === 'online' && activeOnlineGame
-                      ? activeOnlineGame.guestName || 'Waiting…'
-                      : mode === 'vs-ai'
-                        ? 'Pool Bot (P2)'
-                        : 'Player 2'}
+                  <div className="flex flex-wrap items-center gap-1.5 font-semibold text-stone-900 dark:text-stone-100">
+                    <span className="truncate">
+                      {mode === 'online' && activeOnlineGame
+                        ? activeOnlineGame.guestName || 'Waiting…'
+                        : mode === 'vs-ai'
+                          ? 'Pool Bot (P2)'
+                          : 'Player 2'}
+                    </span>
+                    <StaffBadge badge={p2Badge} size="xs" />
                   </div>
                   <div className="text-[11px] text-stone-500 dark:text-stone-400">
                     {variant === '9-ball'
@@ -2343,7 +2369,8 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                 </div>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* 2:1 High-DPI Billiards Canvas */}
           <div
@@ -2599,10 +2626,20 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                         {activeOnlineGame.id}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <span className="text-stone-500 dark:text-stone-400">Players</span>
-                      <span className="font-medium text-stone-800 dark:text-stone-200">
-                        {activeOnlineGame.hostName} vs {activeOnlineGame.guestName || 'Open Seat'}
+                      <span className="inline-flex flex-wrap items-center gap-1 font-medium text-stone-800 dark:text-stone-200">
+                        <span>{activeOnlineGame.hostName}</span>
+                        <StaffBadge
+                          badge={activeOnlineGame.hostUid ? staffBadges.get(activeOnlineGame.hostUid) ?? null : null}
+                          size="xs"
+                        />
+                        <span className="text-stone-400">vs</span>
+                        <span>{activeOnlineGame.guestName || 'Open Seat'}</span>
+                        <StaffBadge
+                          badge={activeOnlineGame.guestUid ? staffBadges.get(activeOnlineGame.guestUid) ?? null : null}
+                          size="xs"
+                        />
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5 pt-1">
@@ -2746,22 +2783,32 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
                         Open Tables ({openLobbyRooms.length})
                       </div>
                       <div className="space-y-1 max-h-36 overflow-y-auto">
-                        {openLobbyRooms.map((r) => (
+                        {openLobbyRooms.map((r) => {
+                          const hostBadge = r.hostUid ? staffBadges.get(r.hostUid) ?? null : null;
+                          return (
                           <button
                             key={r.id}
                             type="button"
                             disabled={onlineBusy || poolMatchmakingBlocked}
                             onClick={() => handleJoinOnlineRoom(r.id)}
-                            className="flex w-full items-center justify-between rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/50 px-2.5 py-1.5 text-left text-[11px] hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50"
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] disabled:opacity-50 ${
+                              hostBadge
+                                ? getStaffTileClasses(hostBadge)
+                                : 'border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/50 hover:bg-stone-100 dark:hover:bg-stone-800'
+                            }`}
                           >
-                            <span className="font-semibold text-stone-800 dark:text-stone-100 truncate">
-                              {r.hostName} · {r.mode}
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-semibold text-stone-800 dark:text-stone-100 truncate">
+                                {r.hostName} · {r.mode}
+                              </span>
+                              <StaffBadge badge={hostBadge} size="xs" />
                             </span>
-                            <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold">
+                            <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold shrink-0">
                               Join
                             </span>
                           </button>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}

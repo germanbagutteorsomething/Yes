@@ -235,4 +235,12 @@ export const DIRTY_DOZEN_CASES = [
     payloadOverride: { uid: 'userB', updatedByUid: 'userA', xp: 999999 },
     expectDenied: true,
   },
+  {
+    name: '28. Non-admin public staff badge forgery',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    op: 'create',
+    path: '/staffBadges/userA',
+    payloadOverride: { uid: 'userA', role: 'owner', roleName: 'Owner', color: 'amber', visibility: 'public' },
+    expectDenied: true,
+  },
 ];

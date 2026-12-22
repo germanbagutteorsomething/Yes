@@ -1,8 +1,10 @@
 import React from 'react';
 import { Clock } from 'lucide-react';
 import type { PieceSymbol } from 'chess.js';
+import type { StaffBadgeRecord } from '../types/admin';
 import type { PieceSet, PlayerColor } from '../types/chess';
 import { ChessPieceSvg } from './ChessPieceSvg';
+import { StaffBadge, getStaffTileClasses } from './StaffBadge';
 
 interface PlayerBarProps {
   color: PlayerColor;
@@ -19,6 +21,7 @@ interface PlayerBarProps {
   timeRemainingMs?: number | null;
   pieceSet?: PieceSet;
   variantBadge?: string | null;
+  staffBadge?: StaffBadgeRecord | null;
 }
 
 function formatClock(ms: number): string {
@@ -50,6 +53,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   timeRemainingMs = null,
   pieceSet = 'classic',
   variantBadge = null,
+  staffBadge = null,
 }) => {
   const capturedPieceColor: PlayerColor = color === 'w' ? 'b' : 'w';
 
@@ -69,10 +73,14 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const hasTimer = timeRemainingMs !== null && timeRemainingMs !== undefined;
   const isLowTime = hasTimer && timeRemainingMs <= 15_000 && !isGameOver;
 
+  const staffTile = getStaffTileClasses(staffBadge);
+
   return (
     <div
       className={`flex items-center justify-between gap-3 rounded-lg border px-3.5 py-2 transition-colors ${
-        isTurn && !isGameOver
+        staffBadge
+          ? `${staffTile} ${isTurn && !isGameOver ? 'shadow-xs' : ''}`
+          : isTurn && !isGameOver
           ? 'border-emerald-700/40 dark:border-emerald-500/40 bg-white dark:bg-stone-900 shadow-xs'
           : 'border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-900/60'
       }`}
@@ -83,7 +91,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             color === 'w'
               ? 'border-stone-300 bg-stone-100'
               : 'border-stone-700 bg-stone-800'
-          }`}
+          } ${staffBadge ? 'ring-2 ring-amber-400/70 dark:ring-amber-500/60' : ''}`}
         >
           <ChessPieceSvg type="k" color={color} pieceSet={pieceSet} className="w-6 h-6" />
         </div>
@@ -92,6 +100,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
               {label}
             </span>
+            <StaffBadge badge={staffBadge} size="xs" />
             {typeof rating === 'number' && (
               <span className="font-mono text-[11px] font-semibold text-stone-600 dark:text-stone-300 bg-stone-200/70 dark:bg-stone-800 px-1.5 py-0.5 rounded tabular-nums shrink-0">
                 {rating}

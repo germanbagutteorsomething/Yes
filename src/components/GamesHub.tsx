@@ -24,6 +24,7 @@ import {
   Rocket,
   Settings,
   Shield,
+  ShieldCheck,
   Snowflake,
   Spade,
   Sparkles,
@@ -48,7 +49,9 @@ import sketchHubCover from '../assets/images/sketch_hub_cover_1796910966725.jpg'
 import skiHubCover from '../assets/images/ski_hub_cover_1795596698560.jpg';
 import { DRIFT_TRACKS } from '../data/driftTracks';
 import { SKI_MAPS } from '../data/skiMaps';
+import { staffStatusToBadge, type AdminUserStatus } from '../engine/adminService';
 import type { AdminControlledGameId, AdminFeaturedGame } from '../types/admin';
+import { StaffBadge, getStaffAvatarClasses, getStaffTileClasses } from './StaffBadge';
 import {
   ARCADE_UNLOCKABLES,
   getBadgeTier,
@@ -150,6 +153,7 @@ interface GamesHubProps {
   bonusQuest?: BonusQuestConfig;
   promoDrop?: PromoDropConfig;
   isAdminUser?: boolean;
+  adminStatus?: AdminUserStatus | null;
   onOpenAdmin?: () => void;
   onOpenReport?: () => void;
   onOpenLeaderboards?: () => void;
@@ -194,6 +198,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   bonusQuest,
   promoDrop,
   isAdminUser = false,
+  adminStatus = null,
   onOpenAdmin,
   onOpenReport,
   onOpenLeaderboards,
@@ -202,6 +207,20 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSaveNickname,
   onPrefetchGame,
 }) => {
+  const myStaffBadge = useMemo(() => {
+    if (adminStatus?.isAdmin) return staffStatusToBadge('self', adminStatus);
+    if (isAdminUser) {
+      return {
+        uid: 'self',
+        role: 'moderator' as const,
+        roleName: 'Admin',
+        color: 'emerald' as const,
+        visibility: 'public' as const,
+        updatedAtMs: 0,
+      };
+    }
+    return null;
+  }, [adminStatus, isAdminUser]);
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
     featuredSpotlight !== 'default' ? featuredSpotlight : 'sketch'
   );
@@ -863,18 +882,73 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 </button>
               )}
 
-              {isAdminUser && onOpenAdmin && (
+              {(isAdminUser || myStaffBadge) && onOpenAdmin && (
                 <button
                   type="button"
                   onClick={onOpenAdmin}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/40 dark:border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 transition-colors whitespace-nowrap shrink-0"
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                    myStaffBadge?.role === 'owner'
+                      ? 'border-amber-400/80 dark:border-amber-500/60 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 dark:from-amber-950/75 dark:via-amber-900/50 dark:to-yellow-950/60 text-amber-900 dark:text-amber-200 hover:brightness-95 shadow-xs shadow-amber-500/10'
+                      : 'border-emerald-600/40 dark:border-emerald-500/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60'
+                  }`}
                 >
-                  <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Admin</span>
+                  {myStaffBadge?.role === 'owner' ? (
+                    <Crown className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" aria-hidden="true" />
+                  ) : (
+                    <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{myStaffBadge?.roleName || 'Admin'}</span>
                 </button>
               )}
             </div>
           </div>
+
+          {myStaffBadge && (
+            <div
+              className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border px-4 py-3 ${getStaffTileClasses(
+                myStaffBadge
+              )}`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`h-10 w-10 rounded-xl border flex items-center justify-center shrink-0 ${getStaffAvatarClasses(
+                    myStaffBadge
+                  )}`}
+                >
+                  {myStaffBadge.role === 'owner' ? (
+                    <Crown className="w-5 h-5" aria-hidden="true" />
+                  ) : (
+                    <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-display text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
+                      {playerNickname}
+                    </span>
+                    <StaffBadge badge={myStaffBadge} size="sm" />
+                  </div>
+                  <p className="text-[11px] text-stone-600 dark:text-stone-300 mt-0.5 truncate">
+                    Verified SquareEight {myStaffBadge.roleName} · Highlighted across leaderboards, chat &amp; live lobbies
+                  </p>
+                </div>
+              </div>
+              {onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenAdmin}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-stone-900/15 dark:border-white/15 bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-950 px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  {myStaffBadge.role === 'owner' ? (
+                    <Crown className="w-3.5 h-3.5 text-amber-400 dark:text-amber-600" aria-hidden="true" />
+                  ) : (
+                    <Shield className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>Open Admin Console</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {onSaveNickname && needsNicknameSetup && (
             <form
@@ -1022,6 +1096,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
               {/* Clean Unboxed Status Line */}
               <div className="flex flex-wrap items-center gap-2.5 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums pt-2 border-t border-stone-200/70 dark:border-stone-800/70">
+                {myStaffBadge && <StaffBadge badge={myStaffBadge} size="xs" />}
                 <span
                   className="font-bold text-stone-900 dark:text-stone-100 inline-flex items-center gap-1"
                   style={{ color: rankInfo.currentLevel.badgeHex }}
