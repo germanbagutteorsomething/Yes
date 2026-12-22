@@ -21,6 +21,7 @@ import type {
   DriftTrackId,
   OnlineDriftRoom,
 } from '../types/drift';
+import { buildAppInviteUrl } from '../utils/appUrl';
 import { sanitizeNickname, sanitizeRoomCode } from './onlineChessService';
 
 const DRIFT_ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -34,10 +35,7 @@ export function generateDriftRoomCode(length = 6): string {
 }
 
 export function buildDriftInviteUrl(roomId: string): string {
-  if (typeof window === 'undefined') return `?driftRoom=${roomId}`;
-  const url = new URL(window.location.href);
-  url.search = `?driftRoom=${encodeURIComponent(roomId)}`;
-  return url.toString();
+  return buildAppInviteUrl('driftRoom', roomId);
 }
 
 function toTimestampMs(val: unknown): number {

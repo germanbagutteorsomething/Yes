@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { buildAppInviteUrl } from '../utils/appUrl';
 import {
   generateRoomCode,
   sanitizeNickname,
@@ -75,10 +76,7 @@ export function decodePoolBallToken(token: string): PoolBallState {
 }
 
 export function buildPoolInviteUrl(gameId: string): string {
-  if (typeof window === 'undefined') return `?poolRoom=${gameId}`;
-  const url = new URL(window.location.href);
-  url.search = `?poolRoom=${encodeURIComponent(gameId)}`;
-  return url.toString();
+  return buildAppInviteUrl('poolRoom', gameId);
 }
 
 function toTimestampMs(val: unknown): number {

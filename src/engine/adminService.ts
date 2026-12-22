@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { getAppHostLabel } from '../utils/appUrl';
 import {
   ADMIN_CONTROLLED_GAMES,
   DEFAULT_ARCADE_CONFIG,
@@ -639,7 +640,7 @@ export async function publishOnlinePresence(params: {
     user.isAnonymous ? 'Guest Player' : 'Player'
   ).slice(0, 40);
   const safeArea: AdminActiveArea = VALID_ACTIVE_AREAS.has(activeGame) ? activeGame : 'hub';
-  const rawHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const rawHost = getAppHostLabel();
   const cleanHost = (rawHost || 'localhost').slice(0, 80);
 
   try {
@@ -1111,7 +1112,7 @@ export async function submitFeedbackReport(params: {
     user.isAnonymous ? 'Guest' : 'Player'
   ).slice(0, 40);
   const cleanReportedUid = reportedUid.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-  const rawHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+  const rawHost = getAppHostLabel();
 
   const id = generateRecordId('REP');
   const path = `feedbackReports/${id}`;

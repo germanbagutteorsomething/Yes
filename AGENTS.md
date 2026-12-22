@@ -58,6 +58,11 @@ Important config details:
 ├── firebase-blueprint.json          # Firestore schema blueprint
 ├── firestore.rules                  # Active production Firestore security rules
 ├── firestore.rules.test.ts          # Rules test suite
+├── capacitor.config.json            # Capacitor 7 config (dev.runson.squareeight, https scheme)
+├── scripts/configure-android.mjs    # Patches Gradle version/signing, Manifest, & mipmap icons
+├── .github/workflows/
+│   ├── deploy.yml                   # GitHub Pages deploy on main/master push
+│   └── build-android-apk.yml        # Automated APK build on Release, v* tags, or manual run
 ├── public/                          # PWA icons, favicons, robots.txt, sitemap.xml, stockfish/
 ├── docs/                            # Static GitHub Pages mirror (.nojekyll, CNAME, sw.js)
 └── src/
@@ -78,7 +83,7 @@ Important config details:
     │                                # openingCoach, openings, poolTrickShots, puzzles, sketchWords, skiMaps
     ├── types/ (17 files)            # admin, arcade, autobahn, batcave, blockblast, brawl, brickblitz, casino,
     │                                # chess, dinorunner, drift, heist, hookshot, referee, sketch, ski, striker
-    └── utils/ (22 files)            # storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
+    └── utils/ (23 files)            # appUrl, storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
                                      # bombChess, chessMoveExplainer, liveCoachEngine, *Audio.ts
 ```
 
@@ -217,6 +222,16 @@ Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for s
   - `index.html` sets `Cache-Control: no-cache, no-store, must-revalidate` and renders a lightweight `.sq8-boot` loading shell before React mounts.
   - `vite.config.ts` disables Workbox `navigateFallback` (`null`), caches navigations with `NetworkFirst` (`html-navigation-cache`, 3s network timeout), and keeps `devOptions: { enabled: false }`.
   - `src/main.tsx` registers SW only in `import.meta.env.PROD` with a 5s loop-safe reload guard (`sq8_sw_controller_reloaded_at`) for `controllerchange` and `vite:preloadError`, plus `visibilitychange` / `online` update checks; in dev it unregisters SWs and clears `workbox`/`precache`/`html-navigation` caches.
+
+### 7.5 Android APK Packaging Pipeline (Capacitor 7)
+- **Zero-impact wrapper**: No `@capacitor/*` dependencies are stored in `package.json`, and `android/` (`*.keystore`, `*.jks`, `*.apk`) is gitignored so the AI Studio web build and `.github/workflows/deploy.yml` stay clean and untouched.
+- **Files**: `capacitor.config.json` (`appId: dev.runson.squareeight`, `androidScheme: https`, `backgroundColor: #0E0E0D`, `allowMixedContent: false`, `webContentsDebuggingEnabled: false`), `scripts/configure-android.mjs` (zero-dep Node ESM script that sets `versionCode`/`versionName`, wires env-only `signingConfigs.release`, ensures `INTERNET` + `ACCESS_NETWORK_STATE` + `hardwareAccelerated="true"` + `usesCleartextTraffic="false"` + full `configChanges`, and generates `mipmap-*` launcher icons + `#1C1917` adaptive background from `public/pwa-*.png`), and `.github/workflows/build-android-apk.yml`.
+- **Triggers & Signing**: Runs on GitHub `release: [published]` (auto-attaches APK to the Release), `push.tags: ['v*']`, and `workflow_dispatch` (optional `version_name` override). Runs `npm run lint`, `npm run build`, verifies `dist/index.html`, `dist/stockfish/stockfish-19-lite-single.wasm`, and `dist/assets/aistudio/grand-salon-casino_2_2765cee7.html`, then installs Capacitor 7 ephemerally (`--no-save`) and compiles via Java 21 + Android SDK. If all four GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured, builds a release-signed APK (enabling in-place upgrades that keep local saves); otherwise falls back cleanly to a debug-signed APK (`SquareEight-<version>-debug.apk`).
+- **Online WebView Safety (`src/utils/appUrl.ts`)**:
+  - `isNativeApp()` disables Workbox Service Worker registration in `src/main.tsx` (assets & Stockfish WASM are already bundled locally).
+  - `buildAppInviteUrl()` forces multiplayer invite links in `online{Chess,Pool,Sketch,Drift}Service.ts` to use `https://squareeight.runs-on.dev/?...` instead of `https://localhost/?...`.
+  - `getAppHostLabel()` reports `'android-app'` in `adminService.ts` presence & feedback writes (passes `firestore.rules` `host` length check).
+  - Anonymous Guest Auth, Firestore multiplayer, chat, leaderboards, and WebRTC work natively in the APK; `signInWithGoogle()` in `src/firebase.ts` throws a clear user-facing message inside native WebViews because Google blocks OAuth popups there.
 
 ---
 

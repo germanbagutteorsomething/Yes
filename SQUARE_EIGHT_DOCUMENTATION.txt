@@ -828,7 +828,9 @@ Root:
   package.json, bun.lock, tsconfig.json, vite.config.ts, eslint.config.mjs
   index.html, metadata.json, .env.example, .gitignore
   firebase-applet-config.json, firebase-blueprint.json, firestore.rules,
-  firestore.rules.test.ts, DRAFT_firestore.rules
+  firestore.rules.test.ts, DRAFT_firestore.rules, capacitor.config.json
+  scripts/configure-android.mjs
+  .github/workflows/deploy.yml, .github/workflows/build-android-apk.yml
   public/ (icons, favicons, robots.txt, sitemap.xml, assets/, stockfish/*)
   docs/ (static production mirror with .nojekyll, CNAME, sw.js, workbox-*.js)
 
@@ -881,12 +883,56 @@ Types (`src/types/` — 17 files):
   brickblitz.ts, casino.ts, chess.ts, dinorunner.ts, drift.ts, heist.ts,
   hookshot.ts, referee.ts, sketch.ts, ski.ts, striker.ts
 
-Utilities (`src/utils/` — 22 files):
-  arcadeProgress.ts, batCaveAudio.ts, blockBlastAudio.ts, bombChess.ts,
+Utilities (`src/utils/` — 23 files):
+  appUrl.ts, arcadeProgress.ts, batCaveAudio.ts, blockBlastAudio.ts, bombChess.ts,
   brawlAudio.ts, brickBlitzAudio.ts, chessMoveExplainer.ts, crazyhouse.ts,
   dinoRunnerAudio.ts, driftAudio.ts, elo.ts, heistAudio.ts, lazyChunks.ts,
   liveCoachEngine.ts, poolAudio.ts, refereeAudio.ts, sketchAudio.ts,
   skiAudio.ts, sound.ts, storage.ts, strikerAudio.ts, variants.ts
+
+--------------------------------------------------------------------------------
+ANDROID APK PACKAGING PIPELINE (CAPACITOR 7)
+--------------------------------------------------------------------------------
+SquareEight supports sideloadable Android APKs without adding Capacitor
+dependencies to package.json, modifying GitHub Pages deploys, or committing
+generated Gradle/keystore files (android/, *.keystore, *.jks, *.apk gitignored).
+
+- capacitor.config.json:
+  Wraps dist/ under appId `dev.runson.squareeight`, `androidScheme: "https"`,
+  `backgroundColor: "#0E0E0D"`, `allowMixedContent: false`, and
+  `webContentsDebuggingEnabled: false`.
+- scripts/configure-android.mjs:
+  Zero-dependency Node ESM script that sets Gradle `versionCode`/`versionName`,
+  wires optional env-based `signingConfigs.release`, ensures `INTERNET` and
+  `ACCESS_NETWORK_STATE` permissions, enables `hardwareAccelerated="true"`,
+  sets `usesCleartextTraffic="false"`, locks `configChanges` so screen rotation
+  does not reload active games, and generates mipmap-* launcher icons (plus
+  `#1C1917` adaptive background) from `public/pwa-512x512.png` and
+  `public/pwa-maskable-512x512.png`.
+- .github/workflows/build-android-apk.yml:
+  Triggers on GitHub Release publication (`release: [published]`), `v*` tag
+  pushes, and manual `workflow_dispatch` (optional `version_name` input).
+  Runs `npm run lint`, `npm run build`, verifies `dist/index.html`, Stockfish
+  WASM (`dist/stockfish/stockfish-19-lite-single.wasm`), and the Grand Salon
+  Casino iframe (`dist/assets/aistudio/grand-salon-casino_2_2765cee7.html`),
+  installs Capacitor 7 ephemerally (`--no-save`), builds the APK with Java 21
+  and the Android SDK, uploads the APK as a 90-day artifact, and attaches it to
+  the GitHub Release when triggered by a published release.
+  If all four GitHub Secrets (`ANDROID_KEYSTORE_BASE64`,
+  `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are
+  set, it compiles a release-signed APK (allowing seamless in-place updates
+  that preserve local saves). Otherwise, it falls back to a debug-signed APK.
+- Android WebView & Online Safety (`src/utils/appUrl.ts`):
+  - `isNativeApp()` skips Workbox Service Worker registration in `src/main.tsx`
+    so locally bundled assets never hit stale SW reload loops.
+  - `buildAppInviteUrl()` points Chess, Pool, SketchRush, and Drift invite links
+    to `https://squareeight.runs-on.dev/?...` instead of `https://localhost/?...`.
+  - `getAppHostLabel()` reports `'android-app'` for presence & feedback writes.
+  - Anonymous Guest Play, Firestore multiplayer, chat, leaderboards, and WebRTC
+    run natively inside the APK. Google popup Sign-In (`signInWithGoogle()` in
+    `src/firebase.ts`) shows a clear message directing players to Guest Play in
+    the APK or Chrome on `squareeight.runs-on.dev`, since Google blocks OAuth
+    popups in embedded Android WebViews.
 
 ================================================================================
 END OF DOCUMENTATION

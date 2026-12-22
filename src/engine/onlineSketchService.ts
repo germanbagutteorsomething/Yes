@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { buildAppInviteUrl } from '../utils/appUrl';
 import {
   buildWordBlankMask,
   hashSketchWord,
@@ -88,10 +89,7 @@ function sanitizeHexColor(color: string): string {
 }
 
 export function buildSketchInviteUrl(roomId: string): string {
-  if (typeof window === 'undefined') return `?sketchRoom=${roomId}`;
-  const url = new URL(window.location.href);
-  url.search = `?sketchRoom=${encodeURIComponent(roomId)}`;
-  return url.toString();
+  return buildAppInviteUrl('sketchRoom', roomId);
 }
 
 function docToSketchRoom(data: Record<string, unknown>): SketchRoom {

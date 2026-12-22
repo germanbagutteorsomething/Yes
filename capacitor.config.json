@@ -1,0 +1,13 @@
+{
+  "appId": "dev.runson.squareeight",
+  "appName": "SquareEight",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#0E0E0D",
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
+}

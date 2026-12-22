@@ -26,6 +26,7 @@ import {
   type SideChoice,
   type TimeControlId,
 } from '../types/chess';
+import { buildAppInviteUrl } from '../utils/appUrl';
 import { generateVariantStartFen } from '../utils/variants';
 
 export type OnlineGameStatus = 'open' | 'active' | 'finished' | 'aborted';
@@ -129,10 +130,7 @@ function safeClockMs(value: number, fallback = 300000): number {
 }
 
 export function buildChallengeInviteUrl(gameId: string): string {
-  if (typeof window === 'undefined') return `?room=${gameId}`;
-  const url = new URL(window.location.href);
-  url.search = `?room=${encodeURIComponent(gameId)}`;
-  return url.toString();
+  return buildAppInviteUrl('room', gameId);
 }
 
 export function encodeMoveRecordToken(m: MoveRecord): string {

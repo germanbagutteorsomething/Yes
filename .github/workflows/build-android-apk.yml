@@ -1,0 +1,170 @@
+name: Build Android APK
+
+on:
+  release:
+    types: [published]
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional version name override (e.g. 1.2.0)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.event.release.tag_name || inputs.version_name || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Resolve APK version
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          RAW_VERSION=""
+          if [ -n "$INPUT_VERSION" ]; then
+            RAW_VERSION="$INPUT_VERSION"
+          elif [ "$EVENT_NAME" = "release" ] && [ -n "$RELEASE_TAG" ]; then
+            RAW_VERSION="$RELEASE_TAG"
+          elif [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ]; then
+            RAW_VERSION="$REF_NAME"
+          else
+            RAW_VERSION="$(node -p "require('./package.json').version || '1.0.0'")"
+          fi
+          VERSION_NAME="$(echo "$RAW_VERSION" | sed -E 's/^[vV]+//' | tr -cd '0-9A-Za-z._-')"
+          if [ -z "$VERSION_NAME" ]; then
+            VERSION_NAME="1.0.0"
+          fi
+          VERSION_CODE="${GITHUB_RUN_NUMBER:-1}"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "safe_version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "Building SquareEight APK version=${VERSION_NAME} (code=${VERSION_CODE})"
+
+      - name: Install web dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Type-check web app
+        run: npm run lint
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Verify required bundled assets
+        run: |
+          test -f dist/index.html
+          test -f dist/stockfish/stockfish-19-lite-single.wasm
+          test -f dist/assets/aistudio/grand-salon-casino_2_2765cee7.html
+          echo "Verified dist/index.html, Stockfish WASM, and Grand Salon Casino iframe."
+
+      - name: Install Capacitor 7 and generate Android project
+        run: |
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
+          npx cap sync android
+
+      - name: Prepare optional release signing keystore
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            KS_PATH="${RUNNER_TEMP}/squareeight-release.keystore"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=${KS_PATH}" >> "$GITHUB_OUTPUT"
+            echo "Release keystore decoded for signed APK build."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "keystore_path=" >> "$GITHUB_OUTPUT"
+            echo "::notice::ANDROID_KEYSTORE_* secrets not fully configured; building a debug-signed APK instead."
+          fi
+
+      - name: Configure Android project and launcher icons
+        env:
+          ANDROID_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          ANDROID_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: node scripts/configure-android.mjs
+
+      - name: Compile Android APK
+        id: compile
+        env:
+          IS_SIGNED: ${{ steps.signing.outputs.signed }}
+          SAFE_VERSION: ${{ steps.meta.outputs.safe_version }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x android/gradlew
+          if [ "$IS_SIGNED" = "true" ]; then
+            (cd android && ./gradlew assembleRelease --no-daemon)
+            OUT_APK="SquareEight-${SAFE_VERSION}.apk"
+            cp android/app/build/outputs/apk/release/app-release.apk "$OUT_APK"
+          else
+            (cd android && ./gradlew assembleDebug --no-daemon)
+            OUT_APK="SquareEight-${SAFE_VERSION}-debug.apk"
+            cp android/app/build/outputs/apk/debug/app-debug.apk "$OUT_APK"
+          fi
+          echo "apk_file=${OUT_APK}" >> "$GITHUB_OUTPUT"
+          ls -lh "$OUT_APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SquareEight-Android-APK
+          path: ${{ steps.compile.outputs.apk_file }}
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Attach APK to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.compile.outputs.apk_file }}
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/squareeight-release.keystore"

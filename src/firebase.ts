@@ -9,6 +9,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { isNativeApp } from './utils/appUrl';
 
 const app = initializeApp(firebaseConfig);
 export const db = (() => {
@@ -97,6 +98,11 @@ export async function signInGuestAnonymously(): Promise<User> {
 }
 
 export async function signInWithGoogle(): Promise<User> {
+  if (isNativeApp()) {
+    throw new Error(
+      'Google Sign-In popups are blocked inside the Android WebView. Use Guest Play in the app, or open squareeight.runs-on.dev in Chrome to sign in with Google.'
+    );
+  }
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
