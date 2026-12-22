@@ -129,10 +129,11 @@ function patchAndroidManifest() {
   }
   let manifest = fs.readFileSync(MANIFEST_PATH, 'utf8');
 
-  // Ensure required network permissions exist.
+  // Ensure required network & haptic permissions exist.
   for (const perm of [
     'android.permission.INTERNET',
     'android.permission.ACCESS_NETWORK_STATE',
+    'android.permission.VIBRATE',
   ]) {
     if (!manifest.includes(perm)) {
       manifest = manifest.replace(
@@ -263,6 +264,87 @@ function generateLauncherIcons() {
   );
 }
 
+function findFileRecursive(dir, targetName) {
+  if (!fs.existsSync(dir)) return null;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const found = findFileRecursive(fullPath, targetName);
+      if (found) return found;
+    } else if (entry.name === targetName) {
+      return fullPath;
+    }
+  }
+  return null;
+}
+
+function patchMainActivity() {
+  const javaRoot = path.join(APP_DIR, 'src', 'main', 'java');
+  const mainActivityPath = findFileRecursive(javaRoot, 'MainActivity.java');
+  if (!mainActivityPath) {
+    console.warn('[configure-android] MainActivity.java not found; skipping native polish.');
+    return;
+  }
+
+  const existing = fs.readFileSync(mainActivityPath, 'utf8');
+  const packageMatch = existing.match(/^\s*package\s+([a-zA-Z0-9_.]+)\s*;/m);
+  const pkgName = packageMatch ? packageMatch[1] : 'dev.runson.squareeight';
+
+  const javaSource = [
+    `package ${pkgName};`,
+    '',
+    'import android.os.Bundle;',
+    'import android.view.View;',
+    'import android.view.WindowManager;',
+    'import androidx.core.view.WindowCompat;',
+    'import androidx.core.view.WindowInsetsCompat;',
+    'import androidx.core.view.WindowInsetsControllerCompat;',
+    'import com.getcapacitor.BridgeActivity;',
+    '',
+    'public class MainActivity extends BridgeActivity {',
+    '    @Override',
+    '    public void onCreate(Bundle savedInstanceState) {',
+    '        super.onCreate(savedInstanceState);',
+    '        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);',
+    '        applyImmersiveMode();',
+    '        if (getBridge() != null && getBridge().getWebView() != null) {',
+    '            getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);',
+    '        }',
+    '    }',
+    '',
+    '    @Override',
+    '    public void onWindowFocusChanged(boolean hasFocus) {',
+    '        super.onWindowFocusChanged(hasFocus);',
+    '        if (hasFocus) {',
+    '            applyImmersiveMode();',
+    '        }',
+    '    }',
+    '',
+    '    private void applyImmersiveMode() {',
+    '        try {',
+    '            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);',
+    '            WindowInsetsControllerCompat controller =',
+    '                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());',
+    '            if (controller != null) {',
+    '                controller.setSystemBarsBehavior(',
+    '                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE',
+    '                );',
+    '                controller.hide(WindowInsetsCompat.Type.systemBars());',
+    '            }',
+    '        } catch (Throwable ignored) {',
+    '            // Safe fallback on older Android WebView / OEM skins',
+    '        }',
+    '    }',
+    '}',
+    '',
+  ].join('\n');
+
+  fs.writeFileSync(mainActivityPath, javaSource, 'utf8');
+  console.log(
+    '[configure-android] Patched MainActivity.java (keep-screen-on, immersive bars, no overscroll).'
+  );
+}
+
 function main() {
   if (!fs.existsSync(ANDROID_DIR)) {
     throw new Error('Android project directory does not exist. Run "npx cap add android" first.');
@@ -271,6 +353,7 @@ function main() {
   const versionCode = resolveVersionCode();
   patchBuildGradle(versionCode, versionName);
   patchAndroidManifest();
+  patchMainActivity();
   generateLauncherIcons();
 }
 

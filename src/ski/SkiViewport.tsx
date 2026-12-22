@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { getRecommendedPixelRatio, shouldDisableHeavyPostFx } from '../utils/mobilePerf';
 import {
   ENDLESS_CHUNK_LENGTH,
   generateEndlessChunk,
@@ -380,15 +381,18 @@ export const SkiViewport: React.FC<SkiViewportProps> = ({
 
     const quality = graphicsQualityRef.current;
     const enableShadows = !isSoftwareGl && quality !== 'low';
-    const enableBloom = !isSoftwareGl && quality !== 'low' && (map.isNight || quality === 'high');
+    const enableBloom =
+      !shouldDisableHeavyPostFx(isSoftwareGl) &&
+      quality !== 'low' &&
+      (map.isNight || quality === 'high');
     const shadowMapSize = quality === 'high' ? 1536 : 768;
     const pixelRatio = isSoftwareGl
       ? 1
       : quality === 'low'
         ? 1
         : quality === 'medium'
-          ? Math.min(window.devicePixelRatio, 1.25)
-          : Math.min(window.devicePixelRatio, 1.75);
+          ? getRecommendedPixelRatio(isSoftwareGl, 1.25, 1.15)
+          : getRecommendedPixelRatio(isSoftwareGl, 1.75, 1.25);
     const particleCount = quality === 'low' ? 60 : quality === 'medium' ? 120 : 190;
 
     setWebglError(null);

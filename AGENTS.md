@@ -70,7 +70,7 @@ Important config details:
     ├── App.tsx                      # Main shell, Chess workspace, mode router (large file — grep first!)
     ├── firebase.ts                  # Firebase Auth + Firestore init (experimentalForceLongPolling: true)
     ├── index.css                    # Tailwind v4 entry, touch-action rules, keyframes
-    ├── hooks/                       # useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall, useStaffBadges
+    ├── hooks/                       # useAndroidBackButton, useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall, useStaffBadges
     ├── components/ (48 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin, EditStats, PM & StaffBadge UI
     ├── drift/                       # DriftViewport.tsx, driftModels.ts
     ├── heist/                       # HeistViewport.tsx, cityLayout.ts, heistModels.ts
@@ -83,7 +83,7 @@ Important config details:
     │                                # openingCoach, openings, poolTrickShots, puzzles, sketchWords, skiMaps
     ├── types/ (17 files)            # admin, arcade, autobahn, batcave, blockblast, brawl, brickblitz, casino,
     │                                # chess, dinorunner, drift, heist, hookshot, referee, sketch, ski, striker
-    └── utils/ (23 files)            # appUrl, storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
+    └── utils/ (25 files)            # appUrl, haptics, mobilePerf, storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
                                      # bombChess, chessMoveExplainer, liveCoachEngine, *Audio.ts
 ```
 
@@ -225,8 +225,12 @@ Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for s
 
 ### 7.5 Android APK Packaging Pipeline (Capacitor 7)
 - **Zero-impact wrapper**: No `@capacitor/*` dependencies are stored in `package.json`, and `android/` (`*.keystore`, `*.jks`, `*.apk`) is gitignored so the AI Studio web build and `.github/workflows/deploy.yml` stay clean and untouched.
-- **Files**: `capacitor.config.json` (`appId: dev.runson.squareeight`, `androidScheme: https`, `backgroundColor: #0E0E0D`, `allowMixedContent: false`, `webContentsDebuggingEnabled: false`), `scripts/configure-android.mjs` (zero-dep Node ESM script that sets `versionCode`/`versionName`, wires env-only `signingConfigs.release`, ensures `INTERNET` + `ACCESS_NETWORK_STATE` + `hardwareAccelerated="true"` + `usesCleartextTraffic="false"` + full `configChanges`, and generates `mipmap-*` launcher icons + `#1C1917` adaptive background from `public/pwa-*.png`), and `.github/workflows/build-android-apk.yml`.
-- **Triggers & Signing**: Runs on GitHub `release: [published]` (auto-attaches APK to the Release), `push.tags: ['v*']`, and `workflow_dispatch` (optional `version_name` override). Runs `npm run lint`, `npm run build`, verifies `dist/index.html`, `dist/stockfish/stockfish-19-lite-single.wasm`, and `dist/assets/aistudio/grand-salon-casino_2_2765cee7.html`, then installs Capacitor 7 ephemerally (`--no-save`) and compiles via Java 21 + Android SDK. If all four GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured, builds a release-signed APK (enabling in-place upgrades that keep local saves); otherwise falls back cleanly to a debug-signed APK (`SquareEight-<version>-debug.apk`).
+- **Files**: `capacitor.config.json` (`appId: dev.runson.squareeight`, `androidScheme: https`, `backgroundColor: #0E0E0D`, `allowMixedContent: false`, `webContentsDebuggingEnabled: false`), `scripts/configure-android.mjs` (zero-dep Node ESM script that sets `versionCode`/`versionName`, wires env-only `signingConfigs.release`, ensures `INTERNET` + `ACCESS_NETWORK_STATE` + `VIBRATE` + `hardwareAccelerated="true"` + `usesCleartextTraffic="false"` + full `configChanges`, patches `MainActivity.java` with `FLAG_KEEP_SCREEN_ON`, sticky immersive system bars, and `OVER_SCROLL_NEVER`, and generates `mipmap-*` launcher icons + `#1C1917` adaptive background from `public/pwa-*.png`), and `.github/workflows/build-android-apk.yml`.
+- **Triggers & Signing**: Runs on GitHub `release: [published]` (auto-attaches APK to the Release), `push.tags: ['v*']`, and `workflow_dispatch` (optional `version_name` override). Uses the runner's pre-installed `sdkmanager` directly (avoiding deprecated `setup-android@v3` `tools` package), runs `npm run lint`, `npm run build`, verifies `dist/index.html`, `dist/stockfish/stockfish-19-lite-single.wasm`, and `dist/assets/aistudio/grand-salon-casino_2_2765cee7.html`, then installs Capacitor 7 ephemerally (`@capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7`) and compiles via Java 21 + Android SDK. If all four GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are configured, builds a release-signed APK (enabling in-place upgrades that keep local saves); otherwise falls back cleanly to a debug-signed APK (`SquareEight-<version>-debug.apk`).
+- **Mobile 3D Perf, Back Button & Haptics (`mobilePerf.ts`, `haptics.ts`, `useAndroidBackButton.ts`)**:
+  - `getRecommendedPixelRatio()` caps WebGL DPR to `1.25` on mobile/APK (`1.15` Ski medium, `2` desktop, `1` software GL) and `shouldDisableHeavyPostFx()` disables `EffectComposer`/bloom on mobile/APK in `HeistViewport`, `DriftViewport`, and `SkiViewport` (`StrikerViewport`, `RefereePitchCanvas`, and `VarReplayModal` also apply the DPR cap).
+  - `useAndroidBackButton()` listens via `window.Capacitor.Plugins.App` inside `App.tsx` to close open modals or return to the Hub before calling `minimizeApp()`.
+  - `haptics.ts` uses `navigator.vibrate` safely (no-op when unsupported) on Chess moves/captures/checks/checkmate/explosions (`sound.ts`), Autobahn crashes (`autobahnAudio.ts`), and Striker goals/saves/posts (`strikerAudio.ts`).
 - **Online WebView Safety (`src/utils/appUrl.ts`)**:
   - `isNativeApp()` disables Workbox Service Worker registration in `src/main.tsx` (assets & Stockfish WASM are already bundled locally).
   - `buildAppInviteUrl()` forces multiplayer invite links in `online{Chess,Pool,Sketch,Drift}Service.ts` to use `https://squareeight.runs-on.dev/?...` instead of `https://localhost/?...`.

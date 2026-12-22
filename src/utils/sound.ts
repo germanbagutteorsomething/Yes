@@ -1,4 +1,5 @@
 // Synthesized acoustic wooden-board chess sounds via Web Audio API (100% offline)
+import { hapticDouble, hapticImpact, hapticSuccess, hapticTap } from './haptics';
 
 export type ChessSoundKind =
   | 'move'
@@ -691,6 +692,7 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         break;
 
       case 'move':
+        hapticTap();
         playWoodImpact(ctx, {
           baseFreq: 195,
           endFreq: 82,
@@ -704,6 +706,7 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         break;
 
       case 'capture':
+        hapticImpact(0.45);
         playWoodImpact(ctx, {
           baseFreq: 270,
           endFreq: 68,
@@ -718,6 +721,7 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         break;
 
       case 'castle':
+        hapticTap();
         playWoodImpact(ctx, {
           delay: 0,
           baseFreq: 190,
@@ -741,6 +745,7 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         break;
 
       case 'check':
+        hapticDouble();
         playWoodImpact(ctx, {
           baseFreq: 215,
           endFreq: 85,
@@ -755,6 +760,7 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         break;
 
       case 'promote':
+        hapticDouble();
         playWoodImpact(ctx, {
           baseFreq: 210,
           endFreq: 92,
@@ -770,6 +776,7 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         break;
 
       case 'gameover':
+        hapticSuccess();
         playTone(ctx, 392.0, 392.0, 0.16, 'sine', 0.09, 0);
         playTone(ctx, 493.88, 493.88, 0.18, 'sine', 0.085, 0.085);
         playTone(ctx, 587.33, 587.33, 0.22, 'sine', 0.09, 0.17);
@@ -782,11 +789,13 @@ export function playChessSound(kind: ChessSoundKind, enabled: boolean) {
         break;
 
       case 'illegal':
+        hapticDouble();
         playTone(ctx, 145, 95, 0.07, 'triangle', 0.08, 0);
         playTone(ctx, 120, 82, 0.08, 'triangle', 0.065, 0.065);
         break;
 
       case 'explosion': {
+        hapticImpact(1);
         playTone(ctx, 125, 32, 0.34, 'sawtooth', 0.24, 0);
         playTone(ctx, 88, 26, 0.42, 'sine', 0.28, 0.01);
         const now = ctx.currentTime;

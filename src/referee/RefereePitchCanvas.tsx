@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { getRecommendedPixelRatio } from '../utils/mobilePerf';
 import {
   REFEREE_DIFFICULTIES,
   REFEREE_KITS,
@@ -167,7 +168,7 @@ export const RefereePitchCanvas: React.FC<RefereePitchCanvasProps> = ({
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure =
       resolvedWeather === 'rain' ? 1.12 : mode === 'derby' ? 1.05 : 1.08;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(getRecommendedPixelRatio(isSoftwareGl, 2, 1.25));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 

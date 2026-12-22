@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { getRecommendedPixelRatio, shouldDisableHeavyPostFx } from '../utils/mobilePerf';
 import {
   getDriftTrackById,
   projectOntoTrack,
@@ -345,7 +346,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.98;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(getRecommendedPixelRatio(isSoftwareGl, 2, 1.25));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(container.clientWidth || 800, container.clientHeight || 480);
@@ -777,7 +778,7 @@ export const DriftViewport: React.FC<DriftViewportProps> = ({
 
     // Post-processing Composer (disabled on software WebGL)
     let composer: EffectComposer | null = null;
-    if (!isSoftwareGl) {
+    if (!shouldDisableHeavyPostFx(isSoftwareGl)) {
       composer = new EffectComposer(renderer);
       composer.addPass(new RenderPass(scene, camera));
       const bloom = new UnrealBloomPass(

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { getRecommendedPixelRatio } from '../utils/mobilePerf';
 import {
   STRIKER_BALLS,
   STRIKER_DIFFICULTIES,
@@ -157,7 +158,7 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
       stadiumTheme === 'midnight-violet' ||
       stadiumTheme === 'winter-frost';
     renderer.toneMappingExposure = isNightLike ? 1.08 : 1.0;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(getRecommendedPixelRatio(isSoftwareGl, 2, 1.25));
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 

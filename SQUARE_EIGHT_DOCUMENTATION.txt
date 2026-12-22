@@ -838,8 +838,8 @@ Entry & Core (`src/`):
   main.tsx, App.tsx, firebase.ts, index.css
 
 Hooks (`src/hooks/`):
-  useFullscreen.ts, useLiveArcadeReporter.ts, useOnlineStatus.ts,
-  usePWAInstall.ts, useStaffBadges.ts
+  useAndroidBackButton.ts, useFullscreen.ts, useLiveArcadeReporter.ts,
+  useOnlineStatus.ts, usePWAInstall.ts, useStaffBadges.ts
 
 Components (`src/components/` — 48 files):
   AdminEditStatsModal.tsx, AdminLiveSpectatorView.tsx, AdminPanelModal.tsx,
@@ -883,12 +883,13 @@ Types (`src/types/` — 17 files):
   brickblitz.ts, casino.ts, chess.ts, dinorunner.ts, drift.ts, heist.ts,
   hookshot.ts, referee.ts, sketch.ts, ski.ts, striker.ts
 
-Utilities (`src/utils/` — 23 files):
+Utilities (`src/utils/` — 25 files):
   appUrl.ts, arcadeProgress.ts, batCaveAudio.ts, blockBlastAudio.ts, bombChess.ts,
   brawlAudio.ts, brickBlitzAudio.ts, chessMoveExplainer.ts, crazyhouse.ts,
-  dinoRunnerAudio.ts, driftAudio.ts, elo.ts, heistAudio.ts, lazyChunks.ts,
-  liveCoachEngine.ts, poolAudio.ts, refereeAudio.ts, sketchAudio.ts,
-  skiAudio.ts, sound.ts, storage.ts, strikerAudio.ts, variants.ts
+  dinoRunnerAudio.ts, driftAudio.ts, elo.ts, haptics.ts, heistAudio.ts,
+  lazyChunks.ts, liveCoachEngine.ts, mobilePerf.ts, poolAudio.ts,
+  refereeAudio.ts, sketchAudio.ts, skiAudio.ts, sound.ts, storage.ts,
+  strikerAudio.ts, variants.ts
 
 --------------------------------------------------------------------------------
 ANDROID APK PACKAGING PIPELINE (CAPACITOR 7)
@@ -903,25 +904,41 @@ generated Gradle/keystore files (android/, *.keystore, *.jks, *.apk gitignored).
   `webContentsDebuggingEnabled: false`.
 - scripts/configure-android.mjs:
   Zero-dependency Node ESM script that sets Gradle `versionCode`/`versionName`,
-  wires optional env-based `signingConfigs.release`, ensures `INTERNET` and
-  `ACCESS_NETWORK_STATE` permissions, enables `hardwareAccelerated="true"`,
-  sets `usesCleartextTraffic="false"`, locks `configChanges` so screen rotation
-  does not reload active games, and generates mipmap-* launcher icons (plus
-  `#1C1917` adaptive background) from `public/pwa-512x512.png` and
-  `public/pwa-maskable-512x512.png`.
+  wires optional env-based `signingConfigs.release`, ensures `INTERNET`,
+  `ACCESS_NETWORK_STATE`, and `VIBRATE` permissions, enables
+  `hardwareAccelerated="true"`, sets `usesCleartextTraffic="false"`, locks
+  `configChanges` so screen rotation does not reload active games, patches
+  `MainActivity.java` with `FLAG_KEEP_SCREEN_ON`, sticky immersive system bars
+  (`WindowInsetsControllerCompat`), and `OVER_SCROLL_NEVER`, and generates
+  mipmap-* launcher icons (plus `#1C1917` adaptive background) from
+  `public/pwa-512x512.png` and `public/pwa-maskable-512x512.png`.
 - .github/workflows/build-android-apk.yml:
   Triggers on GitHub Release publication (`release: [published]`), `v*` tag
   pushes, and manual `workflow_dispatch` (optional `version_name` input).
-  Runs `npm run lint`, `npm run build`, verifies `dist/index.html`, Stockfish
+  Uses the runner's pre-installed `sdkmanager` directly (installs
+  `platform-tools`, `platforms;android-35`, `build-tools;35.0.0`), runs
+  `npm run lint`, `npm run build`, verifies `dist/index.html`, Stockfish
   WASM (`dist/stockfish/stockfish-19-lite-single.wasm`), and the Grand Salon
   Casino iframe (`dist/assets/aistudio/grand-salon-casino_2_2765cee7.html`),
-  installs Capacitor 7 ephemerally (`--no-save`), builds the APK with Java 21
-  and the Android SDK, uploads the APK as a 90-day artifact, and attaches it to
-  the GitHub Release when triggered by a published release.
+  installs Capacitor 7 ephemerally (`@capacitor/core@7`, `@capacitor/cli@7`,
+  `@capacitor/android@7`, `@capacitor/app@7`), builds the APK with Java 21,
+  uploads the APK as a 90-day artifact, and attaches it to the GitHub Release
+  when triggered by a published release.
   If all four GitHub Secrets (`ANDROID_KEYSTORE_BASE64`,
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are
   set, it compiles a release-signed APK (allowing seamless in-place updates
   that preserve local saves). Otherwise, it falls back to a debug-signed APK.
+- Mobile 3D Performance, Back Button & Haptics:
+  - `src/utils/mobilePerf.ts`: Caps WebGL pixel ratio on mobile/APK (`1.25`,
+    `1.15` Ski medium, `2` desktop, `1` software GL) and disables heavy
+    `EffectComposer` bloom on mobile/APK in `HeistViewport`, `DriftViewport`,
+    and `SkiViewport`. Also caps DPR in `StrikerViewport`, `RefereePitchCanvas`,
+    and `VarReplayModal`.
+  - `src/hooks/useAndroidBackButton.ts`: Closes open overlays or returns to the
+    Hub when pressing Android Back before minimizing the app cleanly.
+  - `src/utils/haptics.ts`: Safe Vibration API haptics triggered on Chess
+    moves/captures/checks/checkmate/explosions, Autobahn crashes, and Striker
+    goals/saves/post hits (respecting audio mute settings).
 - Android WebView & Online Safety (`src/utils/appUrl.ts`):
   - `isNativeApp()` skips Workbox Service Worker registration in `src/main.tsx`
     so locally bundled assets never hit stale SW reload loops.

@@ -1,3 +1,5 @@
+import { hapticDouble, hapticImpact, hapticSuccess } from './haptics';
+
 class StrikerAudioController {
   private ctx: AudioContext | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -134,6 +136,7 @@ class StrikerAudioController {
 
   public playPostClang(enabled: boolean): void {
     if (!enabled) return;
+    hapticDouble();
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -155,6 +158,7 @@ class StrikerAudioController {
 
   public playSaveParry(enabled: boolean): void {
     if (!enabled) return;
+    hapticImpact(0.65);
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
@@ -190,6 +194,7 @@ class StrikerAudioController {
 
   public playNetGoal(enabled: boolean, isTopBins: boolean): void {
     if (!enabled) return;
+    hapticSuccess();
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;

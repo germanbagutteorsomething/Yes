@@ -294,6 +294,7 @@ import {
   buildHumanMoveCoachComment,
 } from './utils/liveCoachEngine';
 import { playChessSound, stopBrilliantEditMusic } from './utils/sound';
+import { useAndroidBackButton } from './hooks/useAndroidBackButton';
 import {
   ACCENT_COLOR_PRESETS,
   clearSavedMatches,
@@ -4759,6 +4760,38 @@ export default function App() {
     setIsFetchingHint(false);
     setActiveGame('hub');
   }, []);
+
+  useAndroidBackButton(() => {
+    if (showJumpscare) {
+      setShowJumpscare(false);
+      return true;
+    }
+    if (adminModalOpen) {
+      setAdminModalOpen(false);
+      return true;
+    }
+    if (reportModalOpen) {
+      setReportModalOpen(false);
+      return true;
+    }
+    if (pmModalOpen) {
+      setPmModalOpen(false);
+      return true;
+    }
+    if (settingsOpen) {
+      setSettingsOpen(false);
+      return true;
+    }
+    if (allGamesMenuOpen) {
+      setAllGamesMenuOpen(false);
+      return true;
+    }
+    if (activeGame !== 'hub') {
+      handleSelectHub();
+      return true;
+    }
+    return false;
+  });
 
   const handleSelectChess = useCallback(
     (chessView?: AppView) => {

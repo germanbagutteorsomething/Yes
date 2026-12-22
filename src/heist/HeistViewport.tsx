@@ -5,6 +5,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { getRecommendedPixelRatio, shouldDisableHeavyPostFx } from '../utils/mobilePerf';
 import {
   BLACK_MARKET_ITEMS,
   getHeistUpgradeStats,
@@ -422,7 +423,7 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
       isSoftwareGl = false;
     }
 
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(getRecommendedPixelRatio(isSoftwareGl, 2, 1.25));
     renderer.setSize(container.clientWidth || 800, container.clientHeight || 560);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -459,11 +460,11 @@ export const HeistViewport: React.FC<HeistViewportProps> = ({
 
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
-    if (!isSoftwareGl) {
+    if (!shouldDisableHeavyPostFx(isSoftwareGl)) {
       const initW = container.clientWidth || 800;
       const initH = container.clientHeight || 560;
       composer = new EffectComposer(renderer);
-      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+      composer.setPixelRatio(getRecommendedPixelRatio(isSoftwareGl, 1.75, 1.25));
       composer.setSize(initW, initH);
       composer.addPass(new RenderPass(scene, camera));
       bloomPass = new UnrealBloomPass(

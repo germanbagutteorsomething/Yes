@@ -3,6 +3,7 @@ import {
   type AutobahnCarSpec,
   type AutobahnRadioStationId,
 } from '../types/autobahn';
+import { hapticImpact } from '../utils/haptics';
 
 class AutobahnAudioEngine {
   private ctx: AudioContext | null = null;
@@ -462,8 +463,10 @@ class AutobahnAudioEngine {
   }
 
   public playCrash(intensity = 0.7): void {
-    if (!this.ctx || !this.masterGain || !this.sfxEnabled) return;
+    if (!this.sfxEnabled) return;
     const mag = Math.max(0.18, Math.min(1.0, intensity));
+    hapticImpact(mag);
+    if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
 
     // 1. Sub-bass body thud
