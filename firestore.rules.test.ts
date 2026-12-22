@@ -200,4 +200,31 @@ export const DIRTY_DOZEN_CASES = [
     path: '/adminAuditLogs/LOG01',
     expectDenied: true,
   },
+  {
+    name: '24. Leaderboard identity spoofing on another player entry',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    op: 'update',
+    path: '/leaderboards/userB',
+    payloadOverride: { uid: 'userB', xp: 5000 },
+    expectDenied: true,
+  },
+  {
+    name: '25. Leaderboard out-of-bounds XP or shadow field injection',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    op: 'create',
+    path: '/leaderboards/userA',
+    payloadOverride: { xp: 9999999999, isAdmin: true },
+    expectDenied: true,
+  },
+  {
+    name: '26. Leaderboard accountType spoofing by anonymous guest',
+    auth: {
+      uid: 'guestA',
+      token: { firebase: { sign_in_provider: 'anonymous' } },
+    },
+    op: 'create',
+    path: '/leaderboards/guestA',
+    payloadOverride: { accountType: 'google' },
+    expectDenied: true,
+  },
 ];

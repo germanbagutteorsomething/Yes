@@ -1,0 +1,710 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  Anchor,
+  ArrowLeft,
+  Award,
+  Blocks,
+  BookmarkCheck,
+  CarFront,
+  CircleDot,
+  ClipboardCheck,
+  Crosshair,
+  Crown,
+  Gamepad2,
+  Gauge,
+  LayoutGrid,
+  Loader2,
+  Medal,
+  Moon,
+  Mountain,
+  Palette,
+  Play,
+  RefreshCw,
+  Rocket,
+  Search,
+  Spade,
+  Sparkles,
+  Swords,
+  Target,
+  Trophy,
+  Zap,
+} from 'lucide-react';
+import {
+  buildLocalLeaderboardEntry,
+  fetchLeaderboard,
+  LEADERBOARD_CATEGORIES,
+  LEADERBOARD_CATEGORY_MAP,
+  loadSavedChampion,
+  syncMyLeaderboardEntry,
+  type LeaderboardCategoryId,
+  type LeaderboardChampionRecord,
+  type LeaderboardEntry,
+} from '../engine/leaderboardService';
+import type { ArcadeGameId } from '../types/arcade';
+
+interface LeaderboardWorkspaceProps {
+  firebaseUser: User | null;
+  playerNickname: string;
+  initialCategory?: LeaderboardCategoryId;
+  onBackToHub: () => void;
+  onLaunchGame: (game: ArcadeGameId) => void;
+  onRequestGoogleSignIn?: () => void;
+}
+
+const CATEGORY_ICONS: Record<LeaderboardCategoryId, React.ReactNode> = {
+  xp: <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />,
+  chess: <Swords className="w-3.5 h-3.5" aria-hidden="true" />,
+  drift: <Gauge className="w-3.5 h-3.5" aria-hidden="true" />,
+  ski: <Mountain className="w-3.5 h-3.5" aria-hidden="true" />,
+  pool: <CircleDot className="w-3.5 h-3.5" aria-hidden="true" />,
+  heist: <Crosshair className="w-3.5 h-3.5" aria-hidden="true" />,
+  brawl: <Zap className="w-3.5 h-3.5" aria-hidden="true" />,
+  striker: <Target className="w-3.5 h-3.5" aria-hidden="true" />,
+  referee: <ClipboardCheck className="w-3.5 h-3.5" aria-hidden="true" />,
+  sketch: <Palette className="w-3.5 h-3.5" aria-hidden="true" />,
+  hookshot: <Anchor className="w-3.5 h-3.5" aria-hidden="true" />,
+  autobahn: <CarFront className="w-3.5 h-3.5" aria-hidden="true" />,
+  batcave: <Moon className="w-3.5 h-3.5" aria-hidden="true" />,
+  blockblast: <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />,
+  brickblitz: <Blocks className="w-3.5 h-3.5" aria-hidden="true" />,
+  dinorunner: <Rocket className="w-3.5 h-3.5" aria-hidden="true" />,
+  casino: <Spade className="w-3.5 h-3.5" aria-hidden="true" />,
+};
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'P';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[1][0] ?? ''}`.toUpperCase();
+}
+
+function formatRelativeTime(ms: number): string {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return 'just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 30) return `${diffDay}d ago`;
+  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
+  firebaseUser,
+  playerNickname,
+  initialCategory = 'xp',
+  onBackToHub,
+  onLaunchGame,
+  onRequestGoogleSignIn,
+}) => {
+  const [selectedCategory, setSelectedCategory] = useState<LeaderboardCategoryId>(initialCategory);
+  const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [champion, setChampion] = useState<LeaderboardChampionRecord | null>(() =>
+    loadSavedChampion(initialCategory)
+  );
+  const [dataSource, setDataSource] = useState<'live' | 'saved'>('saved');
+  const [loading, setLoading] = useState<boolean>(true);
+  const [syncing, setSyncing] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('');
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  const meta = useMemo(
+    () => LEADERBOARD_CATEGORY_MAP.get(selectedCategory) ?? LEADERBOARD_CATEGORIES[0],
+    [selectedCategory]
+  );
+
+  const localEntry = useMemo(
+    () =>
+      buildLocalLeaderboardEntry(
+        firebaseUser?.uid ?? 'local',
+        playerNickname,
+        firebaseUser && !firebaseUser.isAnonymous ? 'google' : 'guest'
+      ),
+    [firebaseUser, playerNickname]
+  );
+
+  const loadCategory = useCallback(
+    async (
+      categoryId: LeaderboardCategoryId,
+      forceRefresh = false,
+      myOverride?: LeaderboardEntry | null
+    ) => {
+      setLoading(true);
+      try {
+        const res = await fetchLeaderboard(categoryId, {
+          forceRefresh,
+          maxEntries: 50,
+          myEntry: myOverride ?? localEntry,
+        });
+        setEntries(res.entries);
+        setChampion(res.champion);
+        setDataSource(res.source);
+        setLastUpdatedLabel(
+          new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [localEntry]
+  );
+
+  // Sync own latest scores (preserving high-water marks) when opening or switching identity
+  useEffect(() => {
+    let cancelled = false;
+    if (!firebaseUser) {
+      void loadCategory(selectedCategory, false, localEntry);
+      return;
+    }
+    void syncMyLeaderboardEntry({ user: firebaseUser, nickname: playerNickname }).then(
+      ({ entry }) => {
+        if (!cancelled) {
+          void loadCategory(selectedCategory, false, entry ?? localEntry);
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firebaseUser?.uid, playerNickname]);
+
+  // Load selected category rankings whenever the user switches tabs
+  useEffect(() => {
+    setChampion(loadSavedChampion(selectedCategory));
+    void loadCategory(selectedCategory, false, localEntry);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedCategory]);
+
+  const handleSyncAndRefresh = async () => {
+    setSyncing(true);
+    setSyncMessage(null);
+    try {
+      if (firebaseUser) {
+        const { entry, syncedToCloud } = await syncMyLeaderboardEntry({
+          user: firebaseUser,
+          nickname: playerNickname,
+          force: true,
+        });
+        await loadCategory(selectedCategory, true, entry ?? localEntry);
+        setSyncMessage(
+          syncedToCloud
+            ? 'Scores & #1 records synced and saved.'
+            : 'Saved locally — rankings & #1 spot are preserved.'
+        );
+      } else {
+        await loadCategory(selectedCategory, true, localEntry);
+        setSyncMessage('Saved locally on this device.');
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!syncMessage) return;
+    const t = window.setTimeout(() => setSyncMessage(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [syncMessage]);
+
+  const rankedEntries = useMemo(
+    () => entries.map((entry, idx) => ({ entry, rank: idx + 1 })),
+    [entries]
+  );
+
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return rankedEntries;
+    return rankedEntries.filter(
+      ({ entry }) =>
+        entry.nickname.toLowerCase().includes(q) || entry.title.toLowerCase().includes(q)
+    );
+  }, [rankedEntries, searchQuery]);
+
+  const myUid = firebaseUser?.uid ?? 'local';
+  const myRanked = useMemo(
+    () => rankedEntries.find(({ entry }) => entry.uid === myUid) ?? null,
+    [myUid, rankedEntries]
+  );
+
+  const myScoreValue = myRanked
+    ? myRanked.entry[meta.metricField]
+    : localEntry[meta.metricField];
+  const mySecondaryText = myRanked
+    ? meta.formatSecondary(myRanked.entry)
+    : meta.formatSecondary(localEntry);
+
+  const isSearching = Boolean(searchQuery.trim());
+  const showPodium = !loading && !isSearching && rankedEntries.length >= 1;
+  const podiumCount = showPodium ? Math.min(3, rankedEntries.length) : 0;
+  const podiumEntries = showPodium ? rankedEntries.slice(0, podiumCount) : [];
+  const tableRows = showPodium ? filteredEntries.slice(podiumCount) : filteredEntries;
+
+  const podiumOrdered =
+    podiumCount === 3
+      ? [podiumEntries[1], podiumEntries[0], podiumEntries[2]]
+      : podiumEntries;
+
+  const podiumGridCls =
+    podiumCount === 1
+      ? 'grid-cols-1 max-w-md mx-auto w-full'
+      : podiumCount === 2
+        ? 'grid-cols-1 sm:grid-cols-2 max-w-2xl mx-auto w-full'
+        : 'grid-cols-1 md:grid-cols-3 md:items-end';
+
+  return (
+    <div className="space-y-6 pb-10">
+      {/* Header Band */}
+      <section className="rounded-3xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-5 sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onBackToHub}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Arcade Hub</span>
+              </button>
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                {dataSource === 'live' ? 'Global Rankings' : 'Saved Rankings'}
+              </span>
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 flex items-center gap-2.5">
+              <Trophy className="w-6 h-6 sm:w-7 sm:h-7 text-amber-500 shrink-0" aria-hidden="true" />
+              <span>Leaderboards</span>
+            </h1>
+            <p className="text-sm text-stone-600 dark:text-stone-400">
+              Top players across{' '}
+              <span className="font-semibold text-stone-800 dark:text-stone-200">Most XP</span> and all{' '}
+              <span className="font-semibold text-stone-800 dark:text-stone-200">16 SquareEight games</span>.
+              High scores and #1 champions are saved automatically so your top spot is never lost.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {firebaseUser?.isAnonymous && onRequestGoogleSignIn && (
+              <button
+                type="button"
+                onClick={onRequestGoogleSignIn}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+              >
+                <Award className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                <span>Sign in with Google</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={syncing || loading}
+              onClick={() => void handleSyncAndRefresh()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+            >
+              {syncing || loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{syncing ? 'Saving…' : 'Sync & Save'}</span>
+            </button>
+          </div>
+        </div>
+
+        {syncMessage && (
+          <div className="mt-3 text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+            <BookmarkCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{syncMessage}</span>
+          </div>
+        )}
+
+        {/* Category Tabs: Most XP + All 16 Games */}
+        <div
+          role="tablist"
+          aria-label="Leaderboard categories"
+          className="mt-6 flex items-center gap-1.5 overflow-x-auto pb-1 sq8-no-scrollbar"
+        >
+          {LEADERBOARD_CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat.id;
+            const isXp = cat.id === 'xp';
+            return (
+              <button
+                key={cat.id}
+                role="tab"
+                type="button"
+                aria-selected={active}
+                onClick={() => {
+                  setSelectedCategory(cat.id);
+                  setSearchQuery('');
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? isXp
+                      ? 'border-amber-500/70 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+                      : 'border-emerald-600/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200'
+                    : 'border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/60 text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 hover:border-stone-300 dark:hover:border-stone-700'
+                }`}
+              >
+                <span
+                  className={
+                    active
+                      ? isXp
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-stone-400 dark:text-stone-500'
+                  }
+                >
+                  {CATEGORY_ICONS[cat.id]}
+                </span>
+                <span>{cat.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Player's Personal Standing */}
+      <section className="rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-4 sm:p-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className={`h-11 w-11 rounded-2xl border flex items-center justify-center shrink-0 ${
+                myRanked?.rank === 1
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300/80 dark:border-amber-700/70'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200/70 dark:border-emerald-800/60'
+              }`}
+            >
+              <span
+                className={`font-display text-sm font-bold ${
+                  myRanked?.rank === 1
+                    ? 'text-amber-700 dark:text-amber-300'
+                    : 'text-emerald-800 dark:text-emerald-300'
+                }`}
+              >
+                {myRanked ? `#${myRanked.rank}` : '—'}
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-sm text-stone-900 dark:text-stone-100 truncate">
+                  {playerNickname || 'Player'}
+                </span>
+                <span
+                  className={`text-[11px] font-semibold uppercase tracking-wide ${
+                    myRanked?.rank === 1
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {myRanked?.rank === 1 ? 'Current #1 · Saved' : 'Your Standing'}
+                </span>
+                {localEntry.title && (
+                  <span className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                    &ldquo;{localEntry.title}&rdquo;
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                {myScoreValue > 0
+                  ? `${meta.formatPrimary(myScoreValue)} · ${mySecondaryText}`
+                  : `No ${meta.shortLabel} score posted yet — play to claim a spot!`}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {selectedCategory !== 'xp' ? (
+              <button
+                type="button"
+                onClick={() => onLaunchGame(selectedCategory)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Play {meta.label}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onBackToHub}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 dark:bg-stone-100 dark:hover:bg-white text-white dark:text-stone-900 px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Earn XP</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Champion Spotlight / Top 1–3 Podium */}
+      {showPodium && (
+        <section aria-label="Top players" className={`grid gap-3 ${podiumGridCls}`}>
+          {podiumOrdered.map((item) => {
+            if (!item) return null;
+            const { entry, rank } = item;
+            const isMe = entry.uid === myUid;
+            const isFirst = rank === 1;
+            const isSecond = rank === 2;
+            const borderCls = isFirst
+              ? `border-amber-400/70 dark:border-amber-500/50 bg-gradient-to-b from-amber-50/70 to-white dark:from-amber-950/25 dark:to-[#161614] ${
+                  podiumCount === 3 ? 'md:order-2 md:py-7' : ''
+                }`
+              : isSecond
+                ? `border-stone-300 dark:border-stone-700 bg-white dark:bg-[#161614] ${
+                    podiumCount === 3 ? 'md:order-1' : ''
+                  }`
+                : `border-orange-300/70 dark:border-orange-800/60 bg-white dark:bg-[#161614] ${
+                    podiumCount === 3 ? 'md:order-3' : ''
+                  }`;
+
+            const crownedLabel =
+              isFirst && champion && champion.uid === entry.uid
+                ? `Saved ${formatRelativeTime(champion.crownedAtMs)}`
+                : null;
+
+            return (
+              <div
+                key={entry.uid}
+                className={`rounded-2xl border p-5 flex flex-col items-center text-center transition-colors ${borderCls} ${
+                  isMe ? 'ring-2 ring-emerald-500/50' : ''
+                }`}
+              >
+                <div className="mb-3 flex items-center gap-1.5 text-xs font-bold tracking-wide uppercase">
+                  {isFirst ? (
+                    <>
+                      <Crown className="w-4 h-4 text-amber-500" aria-hidden="true" />
+                      <span className="text-amber-700 dark:text-amber-400">
+                        {podiumCount === 1 ? '#1 Champion' : '1st Place'}
+                      </span>
+                    </>
+                  ) : isSecond ? (
+                    <>
+                      <Medal className="w-4 h-4 text-stone-400" aria-hidden="true" />
+                      <span className="text-stone-600 dark:text-stone-300">2nd Place</span>
+                    </>
+                  ) : (
+                    <>
+                      <Medal className="w-4 h-4 text-orange-500" aria-hidden="true" />
+                      <span className="text-orange-700 dark:text-orange-400">3rd Place</span>
+                    </>
+                  )}
+                </div>
+                <div
+                  className={`h-12 w-12 rounded-2xl flex items-center justify-center font-display text-sm font-bold mb-2.5 ${
+                    isFirst
+                      ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-400/40'
+                      : isSecond
+                        ? 'bg-stone-200/70 dark:bg-stone-800 text-stone-700 dark:text-stone-200'
+                        : 'bg-orange-500/15 text-orange-800 dark:text-orange-300 border border-orange-400/35'
+                  }`}
+                >
+                  {getInitials(entry.nickname)}
+                </div>
+                <div className="font-display font-bold text-base text-stone-900 dark:text-stone-100 max-w-full truncate">
+                  {entry.nickname}
+                  {isMe && (
+                    <span className="ml-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                      (You)
+                    </span>
+                  )}
+                </div>
+                {entry.title && (
+                  <div className="text-xs text-stone-500 dark:text-stone-400 truncate max-w-full mt-0.5">
+                    &ldquo;{entry.title}&rdquo;
+                  </div>
+                )}
+                <div className="mt-3 font-mono text-xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+                  {meta.formatPrimary(entry[meta.metricField])}
+                </div>
+                <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 flex items-center gap-1.5">
+                  <span>{meta.formatSecondary(entry)}</span>
+                  {crownedLabel && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
+                        <BookmarkCheck className="w-3 h-3" aria-hidden="true" />
+                        <span>{crownedLabel}</span>
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Full Rankings Table */}
+      <section className="rounded-3xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/70 dark:border-stone-800/70 px-4 sm:px-6 py-4">
+          <div className="min-w-0">
+            <h2 className="font-display text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2">
+              <span
+                className={
+                  selectedCategory === 'xp'
+                    ? 'text-amber-500'
+                    : 'text-emerald-700 dark:text-emerald-400'
+                }
+              >
+                {CATEGORY_ICONS[selectedCategory]}
+              </span>
+              <span>{meta.label} Rankings</span>
+            </h2>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              {meta.description}
+              {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ''}
+              {dataSource === 'saved' ? ' · Showing saved rankings' : ''}
+            </p>
+          </div>
+          <div className="relative w-full sm:w-56">
+            <Search
+              className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Find player…"
+              aria-label="Filter leaderboard by player name"
+              className="w-full rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 pl-8 pr-3 py-1.5 text-xs text-stone-800 dark:text-stone-200 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/40"
+            />
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="divide-y divide-stone-100 dark:divide-stone-800/70 p-4 sm:px-6 space-y-1">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center justify-between py-3 animate-pulse">
+                <div className="flex items-center gap-3">
+                  <div className="h-5 w-7 rounded bg-stone-200 dark:bg-stone-800" />
+                  <div className="h-8 w-8 rounded-xl bg-stone-200 dark:bg-stone-800" />
+                  <div className="h-4 w-32 rounded bg-stone-200 dark:bg-stone-800" />
+                </div>
+                <div className="h-4 w-20 rounded bg-stone-200 dark:bg-stone-800" />
+              </div>
+            ))}
+          </div>
+        ) : rankedEntries.length === 0 ? (
+          <div className="px-6 py-14 text-center space-y-3">
+            <div className="mx-auto h-11 w-11 rounded-2xl bg-stone-100 dark:bg-stone-800/80 flex items-center justify-center text-stone-400">
+              <Trophy className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">
+                No {meta.label} rankings yet
+              </p>
+              <p className="text-xs text-stone-500 dark:text-stone-400 max-w-sm mx-auto">
+                Be the first player to claim #1! Set a score in {meta.label} and click Sync &amp; Save.
+              </p>
+            </div>
+            {selectedCategory !== 'xp' && (
+              <button
+                type="button"
+                onClick={() => onLaunchGame(selectedCategory)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-semibold transition-colors"
+              >
+                <Play className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Play {meta.label}</span>
+              </button>
+            )}
+          </div>
+        ) : filteredEntries.length === 0 ? (
+          <div className="px-6 py-10 text-center text-sm text-stone-500 dark:text-stone-400">
+            No players matched &ldquo;{searchQuery}&rdquo;.
+          </div>
+        ) : tableRows.length === 0 && showPodium ? (
+          <div className="px-6 py-6 text-center text-xs text-stone-500 dark:text-stone-400 flex items-center justify-center gap-1.5">
+            <BookmarkCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <span>
+              {podiumCount === 1
+                ? 'You hold the saved #1 record above. More players will appear below as they post scores.'
+                : `Showing top ${podiumCount} players above. Rankings update and save automatically.`}
+            </span>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-stone-200/70 dark:border-stone-800/70 bg-stone-50/70 dark:bg-stone-900/40 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                  <th className="py-2.5 pl-4 sm:pl-6 pr-2 w-14">Rank</th>
+                  <th className="py-2.5 px-2">Player</th>
+                  <th className="py-2.5 px-2 hidden sm:table-cell">Details</th>
+                  <th className="py-2.5 pl-2 pr-4 sm:pr-6 text-right">{meta.metricLabel}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100 dark:divide-stone-800/60">
+                {tableRows.map(({ entry, rank }) => {
+                  const isMe = entry.uid === myUid;
+                  const medalTone =
+                    rank === 1
+                      ? 'text-amber-600 dark:text-amber-400 font-bold'
+                      : rank === 2
+                        ? 'text-stone-500 dark:text-stone-300 font-bold'
+                        : rank === 3
+                          ? 'text-orange-600 dark:text-orange-400 font-bold'
+                          : 'text-stone-400 dark:text-stone-500 font-medium';
+                  return (
+                    <tr
+                      key={entry.uid}
+                      className={`transition-colors ${
+                        isMe
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                          : 'hover:bg-stone-50/80 dark:hover:bg-stone-900/40'
+                      }`}
+                    >
+                      <td className={`py-3 pl-4 sm:pl-6 pr-2 font-mono text-xs tabular-nums ${medalTone}`}>
+                        #{rank}
+                      </td>
+                      <td className="py-3 px-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`h-8 w-8 rounded-xl flex items-center justify-center font-display text-[11px] font-bold shrink-0 ${
+                              isMe
+                                ? 'bg-emerald-700 text-white dark:bg-emerald-500 dark:text-stone-950'
+                                : 'bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-300'
+                            }`}
+                          >
+                            {getInitials(entry.nickname)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate max-w-[160px] sm:max-w-[240px]">
+                                {entry.nickname}
+                              </span>
+                              {isMe && (
+                                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                  You
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-stone-500 dark:text-stone-400 sm:hidden truncate">
+                              {meta.formatSecondary(entry)}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 hidden sm:table-cell text-xs text-stone-500 dark:text-stone-400">
+                        <span className="truncate">
+                          {entry.title ? `“${entry.title}” · ` : ''}
+                          {meta.formatSecondary(entry)}
+                          {entry.updatedAtMs > 0 ? ` · ${formatRelativeTime(entry.updatedAtMs)}` : ''}
+                        </span>
+                      </td>
+                      <td className="py-3 pl-2 pr-4 sm:pr-6 text-right font-mono text-sm font-semibold text-stone-900 dark:text-stone-100 tabular-nums whitespace-nowrap">
+                        {meta.formatPrimary(entry[meta.metricField])}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+};

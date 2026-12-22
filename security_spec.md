@@ -44,3 +44,6 @@
 24. **Sketch secret snooping**: Non-drawer guesser reading or listing `/sketchRooms/{roomId}/drawerSecret/current` -> `PERMISSION_DENIED`.
 25. **Sketch out-of-turn stroke forgery**: Guesser attempting to create a stroke in `/sketchRooms/{roomId}/strokes/{strokeId}` -> `PERMISSION_DENIED`.
 26. **Sketch score spike tampering**: Participant updating their `/sketchRooms/{roomId}/players/{uid}` score by > 2000 in a single write -> `PERMISSION_DENIED`.
+27. **Leaderboard identity spoofing**: User `userA` creating or updating `/leaderboards/userB` or setting `uid: 'userB'` -> `PERMISSION_DENIED`.
+28. **Leaderboard score overflow / shadow field**: Writing `xp: 9999999999`, negative score, non-public `visibility: 'private'`, or extra shadow field `isAdmin: true` on `/leaderboards/{uid}` -> `PERMISSION_DENIED`.
+29. **Leaderboard guest/accountType spoofing**: Anonymous guest writing `accountType: 'google'` on `/leaderboards/{uid}` -> `PERMISSION_DENIED`.

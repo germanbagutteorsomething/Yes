@@ -222,59 +222,109 @@ function docToOnlineGame(data: Record<string, unknown>): OnlineChessGame {
 }
 
 const LOCAL_NICK_KEY = 'squareeight_online_nickname';
+const LOCAL_NICK_CUSTOM_KEY = 'squareeight_nickname_saved_v1';
 
-export async function saveUserNickname(user: User, nickname: string): Promise<string> {
-  const safeName = sanitizeNickname(nickname, user.displayName || `Guest_${user.uid.slice(0, 4)}`).slice(0, 32);
+export function isDefaultNickname(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  return /^(player|bot|guest)([ _-][a-z0-9]{1,8}|\d{1,8})?$/i.test(trimmed);
+}
+
+export function loadLocalSavedNickname(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const stored = localStorage.getItem(LOCAL_NICK_KEY);
+    if (stored && stored.trim().length > 0) {
+      return stored.trim().slice(0, 32);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+export function hasSavedDeviceNickname(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const flag = localStorage.getItem(LOCAL_NICK_CUSTOM_KEY) === '1';
+    const stored = loadLocalSavedNickname();
+    return flag && Boolean(stored) && !isDefaultNickname(stored ?? '');
+  } catch {
+    return false;
+  }
+}
+
+export async function saveUserNickname(
+  user: User | null,
+  nickname: string,
+  options?: { markCustom?: boolean }
+): Promise<string> {
+  const fallback = user
+    ? user.displayName || `Guest_${user.uid.slice(0, 4)}`
+    : 'Player';
+  const safeName = sanitizeNickname(nickname, fallback).slice(0, 32);
+  const shouldMarkCustom =
+    options?.markCustom !== undefined
+      ? options.markCustom
+      : !isDefaultNickname(safeName);
+
   if (typeof window !== 'undefined') {
     try {
       localStorage.setItem(LOCAL_NICK_KEY, safeName);
+      if (shouldMarkCustom) {
+        localStorage.setItem(LOCAL_NICK_CUSTOM_KEY, '1');
+      } else {
+        localStorage.removeItem(LOCAL_NICK_CUSTOM_KEY);
+      }
     } catch {
       // ignore
     }
   }
-  const path = `users/${user.uid}`;
-  try {
-    await setDoc(doc(db, 'users', user.uid), {
-      uid: user.uid,
-      nickname: safeName,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    // If Firestore users write fails, local nickname still saved
-    console.warn('Could not persist nickname to Firestore:', err);
+
+  if (user) {
+    try {
+      await setDoc(doc(db, 'users', user.uid), {
+        uid: user.uid,
+        nickname: safeName,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      // If Firestore users write fails, local nickname is still permanently saved on this device
+      console.warn('Could not persist nickname to Firestore:', err);
+    }
   }
   return safeName;
 }
 
 export async function loadUserNickname(user: User): Promise<string> {
+  const localCustom = hasSavedDeviceNickname() ? loadLocalSavedNickname() : null;
   try {
     const snap = await getDoc(doc(db, 'users', user.uid));
     if (snap.exists()) {
       const nick = snap.data()?.nickname;
       if (typeof nick === 'string' && nick.trim().length > 0) {
         const clean = nick.trim().slice(0, 32);
-        if (typeof window !== 'undefined') {
-          try {
-            localStorage.setItem(LOCAL_NICK_KEY, clean);
-          } catch {
-            // ignore
+        if (!isDefaultNickname(clean) || !localCustom) {
+          if (typeof window !== 'undefined') {
+            try {
+              localStorage.setItem(LOCAL_NICK_KEY, clean);
+              if (!isDefaultNickname(clean)) {
+                localStorage.setItem(LOCAL_NICK_CUSTOM_KEY, '1');
+              }
+            } catch {
+              // ignore
+            }
           }
+          return clean;
         }
-        return clean;
       }
     }
   } catch {
     // Fall back to local cache if offline or read fails
   }
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem(LOCAL_NICK_KEY);
-      if (stored && stored.trim().length > 0) {
-        return stored.trim().slice(0, 32);
-      }
-    } catch {
-      // ignore
-    }
+  const stored = loadLocalSavedNickname();
+  if (stored) {
+    return stored;
   }
   return sanitizeNickname(
     user.displayName || (user.isAnonymous ? `Guest_${user.uid.slice(0, 4)}` : 'Player'),

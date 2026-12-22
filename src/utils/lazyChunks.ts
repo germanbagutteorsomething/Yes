@@ -20,7 +20,8 @@ export type PrefetchableGameKey =
   | 'archive'
   | 'admin'
   | 'report'
-  | 'pm';
+  | 'pm'
+  | 'leaderboards';
 
 export const chunkLoaders = {
   ski: () => import('../components/SkiGameWorkspace'),
@@ -45,6 +46,7 @@ export const chunkLoaders = {
   admin: () => import('../components/AdminPanelModal'),
   report: () => import('../components/PlayerReportModal'),
   pm: () => import('../components/PlayerPmModal'),
+  leaderboards: () => import('../components/LeaderboardWorkspace'),
 } as const;
 
 const prefetched = new Set<PrefetchableGameKey>();

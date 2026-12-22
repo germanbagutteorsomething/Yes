@@ -48,6 +48,7 @@ import {
   Sun,
   Swords,
   Target,
+  Trophy,
   Undo2,
   Volume2,
   VolumeX,
@@ -138,6 +139,11 @@ const SkiGameWorkspace = lazy(() =>
 const StrikerGameWorkspace = lazy(() =>
   chunkLoaders.striker().then((m) => ({ default: m.StrikerGameWorkspace }))
 );
+const LeaderboardWorkspace = lazy(() =>
+  chunkLoaders.leaderboards().then((m) => ({ default: m.LeaderboardWorkspace }))
+);
+import { syncMyLeaderboardEntry } from './engine/leaderboardService';
+import type { ArcadeGameId } from './types/arcade';
 import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
 import { detectOpening } from './data/openings';
 import { useFullscreen } from './hooks/useFullscreen';
@@ -167,7 +173,10 @@ import {
   fetchOnlineGameFromServer,
   finishOnlineGame,
   getDeterministicRematchId,
+  hasSavedDeviceNickname,
+  isDefaultNickname,
   joinOnlineChallenge,
+  loadLocalSavedNickname,
   loadUserNickname,
   requestOrJoinRematch,
   saveUserNickname,
@@ -455,7 +464,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino'>('hub');
   const [allGamesMenuOpen, setAllGamesMenuOpen] = useState(false);
   const allGamesMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
@@ -481,6 +490,10 @@ export default function App() {
     Boolean(initialPrefs.skiLegacyPhysics)
   );
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [settingsNicknameDraft, setSettingsNicknameDraft] = useState<string>('');
+  const [settingsNicknameSaving, setSettingsNicknameSaving] = useState<boolean>(false);
+  const [settingsNicknameSaved, setSettingsNicknameSaved] = useState<boolean>(false);
+  const [settingsNicknameError, setSettingsNicknameError] = useState<string | null>(null);
   const [xpToast, setXpToast] = useState<{ id: number; amount: number; reason?: string } | null>(
     null
   );
@@ -688,7 +701,12 @@ export default function App() {
   // Online Multiplayer State
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [onlineNickname, setOnlineNickname] = useState<string>('Player');
+  const [onlineNickname, setOnlineNickname] = useState<string>(
+    () => loadLocalSavedNickname() ?? 'Player'
+  );
+  const [hasSavedNickname, setHasSavedNickname] = useState<boolean>(() =>
+    hasSavedDeviceNickname()
+  );
   const onlineNicknameRef = useRef<string>(onlineNickname);
   onlineNicknameRef.current = onlineNickname;
   const [activeOnlineGame, setActiveOnlineGame] = useState<OnlineChessGame | null>(null);
@@ -734,7 +752,10 @@ export default function App() {
         setFirebaseUser(u);
         setAuthReady(true);
         const nick = await loadUserNickname(u);
-        if (mounted) setOnlineNickname(nick);
+        if (mounted) {
+          setOnlineNickname(nick);
+          setHasSavedNickname(hasSavedDeviceNickname());
+        }
       } else {
         singleplayerSessionIdRef.current = null;
         try {
@@ -744,7 +765,10 @@ export default function App() {
             setFirebaseUser(guest);
             setAuthReady(true);
             const nick = await loadUserNickname(guest);
-            if (mounted) setOnlineNickname(nick);
+            if (mounted) {
+              setOnlineNickname(nick);
+              setHasSavedNickname(hasSavedDeviceNickname());
+            }
           }
         } catch {
           if (mounted) {
@@ -915,7 +939,8 @@ export default function App() {
     const unsubReset = subscribeToMyPresenceReset(firebaseUser.uid, () => {
       if (onlineNicknameRef.current !== 'Player') {
         setOnlineNickname('Player');
-        void saveUserNickname(firebaseUser, 'Player').catch(() => {});
+        setHasSavedNickname(false);
+        void saveUserNickname(firebaseUser, 'Player', { markCustom: false }).catch(() => {});
       }
     });
     const unsubXpReset = subscribeToMyXpReset(
@@ -960,25 +985,37 @@ export default function App() {
     }
   }, [globalArcadeConfig.xpResetEpoch, globalArcadeConfig.xpResetUnlocks]);
 
-  // Keep arcadeState updated whenever XP changes locally
+  // Keep arcadeState updated whenever XP changes locally and auto-sync leaderboard
   useEffect(() => {
     const handleXpChanged = () => {
       setArcadeState(loadArcadeState());
+      if (firebaseUser) {
+        void syncMyLeaderboardEntry({
+          user: firebaseUser,
+          nickname: onlineNicknameRef.current,
+        });
+      }
     };
     window.addEventListener(ARCADE_XP_CHANGED_EVENT, handleXpChanged);
     return () => {
       window.removeEventListener(ARCADE_XP_CHANGED_EVENT, handleXpChanged);
     };
-  }, []);
+  }, [firebaseUser]);
 
   // Publish lightweight live player heartbeat across all deployments for admin visibility
   useEffect(() => {
     if (!firebaseUser) return;
+    if (activeGame === 'hub' || activeGame === 'leaderboards') {
+      void syncMyLeaderboardEntry({
+        user: firebaseUser,
+        nickname: onlineNickname,
+      });
+    }
     const sendBeat = () => {
       void publishOnlinePresence({
         user: firebaseUser,
         nickname: onlineNickname,
-        activeGame: activeGame === 'casino' ? 'hub' : activeGame,
+        activeGame: activeGame === 'casino' || activeGame === 'leaderboards' ? 'hub' : activeGame,
       });
     };
     sendBeat();
@@ -4788,6 +4825,118 @@ export default function App() {
     setActiveGame('casino');
   }, []);
 
+  const handleSelectLeaderboards = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('leaderboards');
+  }, []);
+
+  const handleSaveNickname = useCallback(
+    async (rawName: string): Promise<string> => {
+      const saved = await saveUserNickname(firebaseUser, rawName, { markCustom: true });
+      setOnlineNickname(saved);
+      setHasSavedNickname(!isDefaultNickname(saved));
+      if (firebaseUser) {
+        void syncMyLeaderboardEntry({
+          user: firebaseUser,
+          nickname: saved,
+          force: true,
+        });
+        void publishOnlinePresence({
+          user: firebaseUser,
+          nickname: saved,
+          activeGame: activeGame === 'casino' || activeGame === 'leaderboards' ? 'hub' : activeGame,
+        });
+      }
+      return saved;
+    },
+    [activeGame, firebaseUser]
+  );
+
+  useEffect(() => {
+    if (settingsOpen) {
+      setSettingsNicknameDraft(onlineNickname);
+      setSettingsNicknameSaved(false);
+      setSettingsNicknameError(null);
+    }
+  }, [onlineNickname, settingsOpen]);
+
+  const handleLaunchArcadeGame = useCallback(
+    (game: ArcadeGameId) => {
+      switch (game) {
+        case 'chess':
+          handleSelectChess();
+          break;
+        case 'ski':
+          handleSelectSki();
+          break;
+        case 'pool':
+          handleSelectPool();
+          break;
+        case 'heist':
+          handleSelectHeist();
+          break;
+        case 'drift':
+          handleSelectDrift();
+          break;
+        case 'brawl':
+          handleSelectBrawl();
+          break;
+        case 'striker':
+          handleSelectStriker();
+          break;
+        case 'referee':
+          handleSelectReferee();
+          break;
+        case 'sketch':
+          handleSelectSketch();
+          break;
+        case 'hookshot':
+          handleSelectHookshot();
+          break;
+        case 'autobahn':
+          handleSelectAutobahn();
+          break;
+        case 'batcave':
+          handleSelectBatCave();
+          break;
+        case 'blockblast':
+          handleSelectBlockBlast();
+          break;
+        case 'brickblitz':
+          handleSelectBrickBlitz();
+          break;
+        case 'dinorunner':
+          handleSelectDinoRunner();
+          break;
+        case 'casino':
+          handleSelectCasino();
+          break;
+      }
+    },
+    [
+      handleSelectAutobahn,
+      handleSelectBatCave,
+      handleSelectBlockBlast,
+      handleSelectBrawl,
+      handleSelectBrickBlitz,
+      handleSelectCasino,
+      handleSelectChess,
+      handleSelectDinoRunner,
+      handleSelectDrift,
+      handleSelectHeist,
+      handleSelectHookshot,
+      handleSelectPool,
+      handleSelectReferee,
+      handleSelectSketch,
+      handleSelectSki,
+      handleSelectStriker,
+    ]
+  );
+
   const chessNavItems: { id: AppView; label: string; icon: React.ReactNode }[] = [
     { id: 'play', label: 'Play', icon: <Swords className="w-3.5 h-3.5" aria-hidden="true" /> },
     { id: 'puzzles', label: 'Puzzles', icon: <Puzzle className="w-3.5 h-3.5" aria-hidden="true" /> },
@@ -4797,7 +4946,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
+    id: 'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -4807,6 +4956,12 @@ export default function App() {
       label: 'Games',
       icon: <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />,
       onClick: handleSelectHub,
+    },
+    {
+      id: 'leaderboards',
+      label: 'Leaderboards',
+      icon: <Trophy className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectLeaderboards,
     },
     {
       id: 'chess',
@@ -4906,7 +5061,9 @@ export default function App() {
     },
   ];
 
-  const desktopGameNavItems = gameNavItems.filter((item) => item.id !== 'hub');
+  const desktopGameNavItems = gameNavItems.filter(
+    (item) => item.id !== 'hub' && item.id !== 'leaderboards'
+  );
   const primaryDesktopNavIds = new Set(['chess', 'drift', 'sketch', 'autobahn', 'pool', 'ski']);
   const primaryDesktopNavItems = desktopGameNavItems.filter((item) => primaryDesktopNavIds.has(item.id));
   const overflowDesktopNavItems = desktopGameNavItems.filter((item) => !primaryDesktopNavIds.has(item.id));
@@ -4919,6 +5076,7 @@ export default function App() {
     bannerDismissedKey !== bannerKey;
   const activeGameBlockedForPlayer =
     activeGame !== 'hub' &&
+    activeGame !== 'leaderboards' &&
     globalArcadeConfig.disabledGames.includes(activeGame) &&
     !adminStatus.isAdmin;
 
@@ -5181,6 +5339,30 @@ export default function App() {
               );
             })}
 
+            <button
+              type="button"
+              onClick={() => {
+                setAllGamesMenuOpen(false);
+                handleSelectLeaderboards();
+              }}
+              onMouseEnter={() => prefetchGameChunk('leaderboards')}
+              className={`inline-flex h-full items-center gap-1.5 border-b-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeGame === 'leaderboards'
+                  ? 'border-amber-500 dark:border-amber-400 text-stone-900 dark:text-stone-100 font-semibold'
+                  : 'border-transparent text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100'
+              }`}
+            >
+              <Trophy
+                className={`w-3.5 h-3.5 ${
+                  activeGame === 'leaderboards'
+                    ? 'text-amber-500'
+                    : 'text-amber-600/80 dark:text-amber-400/80'
+                }`}
+                aria-hidden="true"
+              />
+              <span>Leaderboards</span>
+            </button>
+
             <div ref={allGamesMenuRef} className="relative h-full flex items-center shrink-0">
               <button
                 type="button"
@@ -5284,7 +5466,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'casino' ? (
+            ) : activeGame === 'leaderboards' || activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'casino' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -5538,8 +5720,26 @@ export default function App() {
             isAdminUser={adminStatus.isAdmin}
             onOpenAdmin={() => setAdminModalOpen(true)}
             onOpenReport={() => setReportModalOpen(true)}
+            onOpenLeaderboards={handleSelectLeaderboards}
+            playerNickname={onlineNickname}
+            needsNicknameSetup={!hasSavedNickname || isDefaultNickname(onlineNickname)}
+            onSaveNickname={handleSaveNickname}
             onPrefetchGame={prefetchGameChunk}
           />
+        )}
+
+        {activeGame === 'leaderboards' && (
+          <Suspense fallback={<ModalLoadingScreen label="Loading leaderboards…" />}>
+            <LeaderboardWorkspace
+              firebaseUser={firebaseUser}
+              playerNickname={onlineNickname}
+              onBackToHub={handleSelectHub}
+              onLaunchGame={handleLaunchArcadeGame}
+              onRequestGoogleSignIn={() => {
+                void signInWithGoogle().catch(() => {});
+              }}
+            />
+          </Suspense>
         )}
 
         {activeGame === 'ski' && (
@@ -7148,6 +7348,74 @@ export default function App() {
             </div>
 
             <div className="space-y-4 text-xs">
+              {/* Player Nickname */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const cleaned = settingsNicknameDraft.trim();
+                  if (!cleaned) {
+                    setSettingsNicknameError('Please enter a nickname.');
+                    return;
+                  }
+                  setSettingsNicknameError(null);
+                  setSettingsNicknameSaving(true);
+                  setSettingsNicknameSaved(false);
+                  void handleSaveNickname(cleaned)
+                    .then((saved) => {
+                      setSettingsNicknameDraft(saved);
+                      setSettingsNicknameSaved(true);
+                    })
+                    .finally(() => {
+                      setSettingsNicknameSaving(false);
+                    });
+                }}
+                className="space-y-2 pb-3.5 border-b border-stone-200/70 dark:border-stone-800/70"
+              >
+                <div>
+                  <label
+                    htmlFor="preferences-nickname-input"
+                    className="font-semibold text-stone-900 dark:text-stone-100 block"
+                  >
+                    Player Nickname
+                  </label>
+                  <p className="mt-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                    Saved permanently on this device and shown across online games &amp; leaderboards.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="preferences-nickname-input"
+                    type="text"
+                    value={settingsNicknameDraft}
+                    onChange={(e) => {
+                      setSettingsNicknameDraft(e.target.value);
+                      if (settingsNicknameSaved) setSettingsNicknameSaved(false);
+                      if (settingsNicknameError) setSettingsNicknameError(null);
+                    }}
+                    maxLength={32}
+                    placeholder="Enter nickname…"
+                    className="flex-1 min-w-0 rounded-lg border border-stone-300 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
+                  />
+                  <button
+                    type="submit"
+                    disabled={settingsNicknameSaving}
+                    className="rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-60 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {settingsNicknameSaving ? 'Saving…' : 'Save'}
+                  </button>
+                </div>
+                {settingsNicknameError && (
+                  <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                    {settingsNicknameError}
+                  </p>
+                )}
+                {settingsNicknameSaved && (
+                  <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                    Nickname saved!
+                  </p>
+                )}
+              </form>
+
               {/* Cork7 Ski Physics Mode */}
               <div className="space-y-2.5">
                 <div>
@@ -7309,7 +7577,7 @@ export default function App() {
             onClose={() => setReportModalOpen(false)}
             user={firebaseUser}
             playerName={onlineNickname}
-            currentArea={activeGame}
+            currentArea={activeGame === 'leaderboards' ? 'hub' : activeGame}
             onEnsureAuth={async () => {
               if (auth.currentUser) return auth.currentUser;
               try {

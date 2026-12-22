@@ -147,6 +147,10 @@ interface GamesHubProps {
   isAdminUser?: boolean;
   onOpenAdmin?: () => void;
   onOpenReport?: () => void;
+  onOpenLeaderboards?: () => void;
+  playerNickname?: string;
+  needsNicknameSetup?: boolean;
+  onSaveNickname?: (name: string) => Promise<string>;
   onPrefetchGame?: (key: PrefetchableGameKey) => void;
 }
 
@@ -185,6 +189,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   isAdminUser = false,
   onOpenAdmin,
   onOpenReport,
+  onOpenLeaderboards,
+  playerNickname = 'Player',
+  needsNicknameSetup = false,
+  onSaveNickname,
   onPrefetchGame,
 }) => {
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
@@ -215,6 +223,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   const [badgeFilter, setBadgeFilter] = useState<'all' | TieredBadgeDefinition['category']>('all');
   const [promoInput, setPromoInput] = useState('');
   const [promoFeedback, setPromoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [nicknameDraft, setNicknameDraft] = useState<string>('');
+  const [nicknameSaving, setNicknameSaving] = useState<boolean>(false);
+  const [nicknameSavedToast, setNicknameSavedToast] = useState<string | null>(null);
+  const [nicknameError, setNicknameError] = useState<string | null>(null);
   const [bonusQuestStatus, setBonusQuestStatus] = useState<{
     current: number;
     completed: boolean;
@@ -743,6 +755,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 <span>Preferences</span>
               </button>
 
+              {onOpenLeaderboards && (
+                <button
+                  type="button"
+                  onClick={onOpenLeaderboards}
+                  onMouseEnter={() => onPrefetchGame?.('leaderboards')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 dark:border-amber-500/40 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100/80 dark:hover:bg-amber-950/60 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                  <span>Leaderboards</span>
+                </button>
+              )}
               {onOpenReport && (
                 <button
                   type="button"
@@ -766,6 +789,81 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               )}
             </div>
           </div>
+
+          {onSaveNickname && needsNicknameSetup && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const cleaned = nicknameDraft.trim();
+                if (!cleaned) {
+                  setNicknameError('Please enter a nickname.');
+                  return;
+                }
+                setNicknameError(null);
+                setNicknameSaving(true);
+                void onSaveNickname(cleaned)
+                  .then((saved) => {
+                    setNicknameDraft('');
+                    setNicknameSavedToast(saved);
+                  })
+                  .finally(() => {
+                    setNicknameSaving(false);
+                  });
+              }}
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/25 px-4 py-3"
+            >
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                  Set your player nickname
+                </div>
+                <p className="text-[11px] text-stone-600 dark:text-stone-400">
+                  Currently using <span className="font-mono font-semibold">{playerNickname}</span>. Saved permanently on this device — change anytime in Preferences.
+                </p>
+                {nicknameError && (
+                  <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 mt-0.5">
+                    {nicknameError}
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <input
+                  type="text"
+                  value={nicknameDraft}
+                  onChange={(e) => {
+                    setNicknameDraft(e.target.value);
+                    if (nicknameError) setNicknameError(null);
+                  }}
+                  maxLength={32}
+                  placeholder="Enter nickname…"
+                  aria-label="Player nickname"
+                  className="w-44 sm:w-48 rounded-xl border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/50"
+                />
+                <button
+                  type="submit"
+                  disabled={nicknameSaving}
+                  className="rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-60 px-3.5 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+                >
+                  {nicknameSaving ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {nicknameSavedToast && !needsNicknameSetup && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 bg-emerald-50/70 dark:bg-emerald-950/25 px-4 py-2.5 text-xs text-emerald-900 dark:text-emerald-200">
+              <span>
+                Nickname saved as <span className="font-semibold">{nicknameSavedToast}</span>. You can change it anytime in <span className="font-semibold">Preferences</span>.
+              </span>
+              <button
+                type="button"
+                onClick={() => setNicknameSavedToast(null)}
+                aria-label="Dismiss saved nickname notice"
+                className="text-emerald-700 dark:text-emerald-400 hover:opacity-75"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          )}
 
           {/* 2-Column Split Hero */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
