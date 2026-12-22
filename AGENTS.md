@@ -66,7 +66,7 @@ Important config details:
     ├── firebase.ts                  # Firebase Auth + Firestore init (experimentalForceLongPolling: true)
     ├── index.css                    # Tailwind v4 entry, touch-action rules, keyframes
     ├── hooks/                       # useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall
-    ├── components/ (46 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin & PM modals
+    ├── components/ (47 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin, EditStats & PM modals
     ├── drift/                       # DriftViewport.tsx, driftModels.ts
     ├── heist/                       # HeistViewport.tsx, cityLayout.ts, heistModels.ts
     ├── referee/                     # RefereePitchCanvas.tsx, VarReplayModal.tsx, referee{Models,Poses,Simulation}.ts
@@ -107,13 +107,15 @@ Important config details:
 | `dinorunner` | Dino Runner | `DinoRunnerGameWorkspace.tsx`, `src/types/dinorunner.ts` | `squareeight_dinorunner_v1` | `src/utils/dinoRunnerAudio.ts` |
 | `casino` | Grand Salon Casino | `CasinoGameWorkspace.tsx`, `public/assets/aistudio/grand-salon-casino_2_2765cee7.html` | `squareeight_casino_v1`, `grand_salon_casino_v3` | Embedded HTML audio |
 
-Also in `arcadeProgress.ts`: `squareeight_arcade_v1`, `sq8_applied_global_xp_epoch_v1`, `sq8_applied_user_xp_nonce_v1`, `sq8_claimed_bonus_quests_v1`, `sq8_redeemed_promos_v1`.
+Also in `arcadeProgress.ts`: `squareeight_arcade_v1`, `sq8_applied_global_xp_epoch_v1`, `sq8_applied_user_xp_nonce_v1`, `sq8_applied_user_stat_override_nonce_v1`, `sq8_claimed_bonus_quests_v1`, `sq8_redeemed_promos_v1`.
 Nicknames: `squareeight_online_nickname` and `squareeight_nickname_saved_v1` (`src/engine/onlineChessService.ts`, inline save prompt on home/hub, editable later in Preferences).
-Leaderboards (`LeaderboardWorkspace.tsx`, `src/engine/leaderboardService.ts`): `squareeight_my_leaderboard_v1`, `squareeight_leaderboards_cache_v1`, `squareeight_leaderboard_champions_v1`, `squareeight_leaderboard_cloud_backfill_v1`.
-- 17 categories (`xp` + all 16 `ArcadeGameId`s), top 200 ranked per category (`500` composite-index fallback limit).
+Leaderboards (`LeaderboardWorkspace.tsx`, `src/engine/leaderboardService.ts`): `squareeight_my_leaderboard_v1`, `squareeight_leaderboards_cache_v1`, `squareeight_leaderboard_champions_v1`, `squareeight_leaderboard_cloud_backfill_v1`, `squareeight_leaderboard_hidden_v1`.
+- 17 categories (`xp` + all 16 `ArcadeGameId`s), unlimited cursor-based paginated queries (`PAGE_SIZE = 500`, `MAX_PAGES = 20`, rendering `#4 to #N` and total ranked player count).
 - **Per-game primary metrics**: `xp` (`xp`), `chess` (`chessRating` Elo), `drift` (`driftBestScore`), `ski` (`skiBestScore`), `pool` (`poolWins`), `heist` (`heistBestScore`), `brawl` (`brawlWins`), `striker` (`strikerGoals`), `referee` (`refereeXp`), `sketch` (`sketchBestScore`), `hookshot` (`hookshotParcels`), `autobahn` (`autobahnKm`), `batcave` (`batcaveBestScore`), `blockblast` (`blockblastBestScore`), `brickblitz` (`brickblitzBestScore`), `dinorunner` (`dinorunnerBestScore`), `casino` (**`casinoBestProfit`** peak net profit above €500 starting bankroll).
 - Players with secondary metrics (e.g. `poolBallsPotted`, `brawlTotalKos`, `sketchWins`, `driftChampWins`, `casinoBestWin`, `casinoBestDay > 1`, partial Autobahn km) are also synced and eligible.
 - Cloud backfill (`backfillCloudHistoryForUser`) recovers historical stats once per UID from `singleplayerChessGames`, `chessGames`, `poolGames`, `driftRooms`, and `sketchRooms`.
+- **Leaderboard Removal & Self-Hide**: Players can remove their own entry via `Leave Board` (`removeLeaderboardEntry`, sets `squareeight_leaderboard_hidden_v1` until `Sync & Save`), and admins with `moderateUsers` can remove any entry (`adminRemoveFromLeaderboard`, logs `LEADERBOARD_REMOVE`) from `LeaderboardWorkspace.tsx` (Podium/Table) or `AdminPanelModal.tsx` (Online Players / Public Leaderboard Entries / direct UID).
+- **Manual Player Stat Editing (`AdminEditStatsModal.tsx`, `adminSetPlayerStats`, `subscribeToMyStatOverride`, `applyManualStatsToLocalStorage`)**: Admins with `moderateUsers` can inspect and edit `nickname`, `title`, and all 33 leaderboard metrics across all 16 games from `LeaderboardWorkspace.tsx` or `AdminPanelModal.tsx` (online players, leaderboard list, or pasted UID). Saving updates `/leaderboards/{uid}` (preserving `uid` & `accountType`), publishes `/statOverrides/{uid}` (`overrideNonceMs`), logs `STATS_OVERRIDE`, and syncs decrements/increases into the target player's `localStorage` + `arcadeState` in `App.tsx`.
 
 **When adding/modifying a game**, keep in sync:
 1. `src/types/arcade.ts` (`ArcadeGameId`, `DailyChallengeMetric`, `ArcadeUnlockCategory`)
@@ -134,11 +136,11 @@ Database ID: `ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`
 Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for sandboxed iframe stability.
 
 ### Firebase Rules Deployment Status
-- **`firestore.rules`**, **`DRAFT_firestore.rules`**, **`firebase-blueprint.json`**, **`security_spec.md`**, and **`firestore.rules.test.ts`** are synchronized for the `leaderboards/{userId}` collection (including `casinoBestProfit` and `guest -> google` `accountType` transitions).
+- **`firestore.rules`**, **`DRAFT_firestore.rules`**, **`firebase-blueprint.json`**, **`security_spec.md`**, and **`firestore.rules.test.ts`** are synchronized for `leaderboards/{userId}` (including `casinoBestProfit`, `guest -> google` `accountType` transitions, and `moderateUsers` admin stat edits) and `/statOverrides/{userId}` (strict admin-only writes via `hasAdminPerm('moderateUsers')`, owner-readable command delivery).
 - **Deployed**: `firestore.rules` passed `npx eslint firestore.rules` with zero errors and was deployed to Firebase project **`buoyant-totality-b5v9p`** (database **`ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`**) via `DeployRules` on 2026-12-22.
 
 ### Complete Collection Map (`firestore.rules` & `firebase-blueprint.json`)
-- **Users, Leaderboards & Safety**: `users/{userId}`, `leaderboards/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
+- **Users, Leaderboards & Safety**: `users/{userId}`, `leaderboards/{userId}`, `statOverrides/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
 - **Admin & Live-Ops**: `arcadeConfig/{configId}`, `adminRoles/{roleId}`, `admins/{userId}`, `adminAuditLogs/{logId}`, `playerAlerts/{alertId}`, `feedbackReports/{reportId}`, `adminChats/{chatId}/messages/{messageId}`, `liveArcadeSessions/{sessionId}`
 - **Multiplayer Games**:
   - `chessGames/{gameId}` + `/messages/{messageId}`
@@ -207,9 +209,11 @@ Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for s
 - **Accent Color Theme System** (`src/utils/storage.ts`, `src/index.css`, `index.html`, `src/App.tsx`, `src/components/GamesHub.tsx`):
   - `AccentColor` union (`'emerald' | 'sky' | 'indigo' | 'violet' | 'rose' | 'orange' | 'amber' | 'slate'`) and `ACCENT_COLOR_PRESETS` (with `LEGACY_ACCENT_MAP` normalization in `loadPreferences()`).
   - Pre-paint `<script>` in `index.html` reads `squareeight_prefs_v1.accentColor` and sets `document.documentElement.setAttribute('data-accent', accent)` before first paint (default `'emerald'`).
-  - `src/index.css` overrides `--color-emerald-50` through `--color-emerald-950` per `:root[data-accent="..."]`. Pickers live in both `App.tsx` Preferences and `GamesHub.tsx`.
-- **Preview Loading Stability (`vite.config.ts`, `src/main.tsx`)**:
-  - `VitePWA` uses `devOptions: { enabled: false }` and `src/main.tsx` registers SW only in `import.meta.env.PROD` while cleaning stale dev SW/caches.
+  - `src/index.css` overrides `--color-emerald-50` through `--color-emerald-950` per `:root[data-accent="..."]`. Pickers live in both `App.tsx` Preferences and `GamesHub.tsx` (toolbar popover `role="dialog"` / `radiogroup`, wired via `accentColor` & `onChangeAccentColor` in a 2-column split-hero hub layout).
+- **Preview & Production SW Update Stability (`index.html`, `vite.config.ts`, `src/main.tsx`)**:
+  - `index.html` sets `Cache-Control: no-cache, no-store, must-revalidate` and renders a lightweight `.sq8-boot` loading shell before React mounts.
+  - `vite.config.ts` disables Workbox `navigateFallback` (`null`), caches navigations with `NetworkFirst` (`html-navigation-cache`, 3s network timeout), and keeps `devOptions: { enabled: false }`.
+  - `src/main.tsx` registers SW only in `import.meta.env.PROD` with a 5s loop-safe reload guard (`sq8_sw_controller_reloaded_at`) for `controllerchange` and `vite:preloadError`, plus `visibilitychange` / `online` update checks; in dev it unregisters SWs and clears `workbox`/`precache`/`html-navigation` caches.
 
 ---
 

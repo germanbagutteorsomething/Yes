@@ -47,3 +47,4 @@
 27. **Leaderboard identity spoofing**: User `userA` creating or updating `/leaderboards/userB` or setting `uid: 'userB'` -> `PERMISSION_DENIED`.
 28. **Leaderboard score overflow / shadow field**: Writing `xp: 9999999999`, negative score, non-public `visibility: 'private'`, or extra shadow field `isAdmin: true` on `/leaderboards/{uid}` -> `PERMISSION_DENIED`.
 29. **Leaderboard guest/accountType spoofing**: Anonymous guest writing `accountType: 'google'` on `/leaderboards/{uid}` -> `PERMISSION_DENIED`.
+30. **Stat override non-admin forgery**: Non-admin user creating or reading another player's `/statOverrides/{otherUid}` -> `PERMISSION_DENIED`.

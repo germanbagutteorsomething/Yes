@@ -2127,14 +2127,21 @@ service cloud.firestore {
         && isValidUid(userId)
         && (resource == null || resource.data.visibility == 'public' || resource.data.uid == request.auth.uid);
       allow list: if isAuthorizedPlayer() && resource.data.visibility == 'public';
-      allow create: if isAuthorizedPlayer()
-        && isValidUid(userId)
-        && request.auth.uid == userId
-        && isValidLeaderboardEntry(incoming())
-        && incoming().uid == request.auth.uid
-        && (
-          (incoming().accountType == 'guest' && 'firebase' in request.auth.token && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous')
-          || (incoming().accountType == 'google' && isNonAnonymousToken())
+      allow create: if (
+          isAuthorizedPlayer()
+          && isValidUid(userId)
+          && request.auth.uid == userId
+          && isValidLeaderboardEntry(incoming())
+          && incoming().uid == request.auth.uid
+          && (
+            (incoming().accountType == 'guest' && 'firebase' in request.auth.token && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous')
+            || (incoming().accountType == 'google' && isNonAnonymousToken())
+          )
+        ) || (
+          hasAdminPerm('moderateUsers')
+          && isValidUid(userId)
+          && isValidLeaderboardEntry(incoming())
+          && incoming().uid == userId
         );
       allow update: if (
           isAuthorizedPlayer()
@@ -2172,12 +2179,127 @@ service cloud.firestore {
           && isValidUid(userId)
           && isValidLeaderboardEntry(incoming())
           && incoming().uid == existing().uid
-          && incoming().nickname == 'Player'
           && incoming().accountType == existing().accountType
-          && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'nickname', 'title',
+            'xp', 'streakDays',
+            'chessRating', 'chessWins',
+            'skiBestScore',
+            'poolWins', 'poolBallsPotted',
+            'heistBestScore', 'heistBestCash',
+            'driftBestScore', 'driftChampWins',
+            'brawlWins', 'brawlTotalKos',
+            'strikerGoals', 'strikerBestSpeed',
+            'refereeXp', 'refereeBestAcc',
+            'sketchBestScore', 'sketchWins',
+            'hookshotParcels', 'hookshotBestSpeed',
+            'autobahnKm', 'autobahnBestSpeed',
+            'batcaveBestScore',
+            'blockblastBestScore', 'blockblastLines',
+            'brickblitzBestScore', 'brickblitzBricks',
+            'dinorunnerBestScore', 'dinorunnerDistance',
+            'casinoBestProfit', 'casinoBestWin', 'casinoBestDay',
+            'updatedAt'
+          ])
         );
       allow delete: if (isAuthorizedPlayer() && isValidUid(userId) && request.auth.uid == userId)
         || (hasAdminPerm('moderateUsers') && isValidUid(userId));
+    }
+
+    function isValidStatOverrideCommand(data) {
+      return data.keys().hasAll([
+          'uid', 'overrideNonceMs', 'updatedByUid', 'nickname', 'title',
+          'xp', 'streakDays',
+          'chessRating', 'chessWins',
+          'skiBestScore',
+          'poolWins', 'poolBallsPotted',
+          'heistBestScore', 'heistBestCash',
+          'driftBestScore', 'driftChampWins',
+          'brawlWins', 'brawlTotalKos',
+          'strikerGoals', 'strikerBestSpeed',
+          'refereeXp', 'refereeBestAcc',
+          'sketchBestScore', 'sketchWins',
+          'hookshotParcels', 'hookshotBestSpeed',
+          'autobahnKm', 'autobahnBestSpeed',
+          'batcaveBestScore',
+          'blockblastBestScore', 'blockblastLines',
+          'brickblitzBestScore', 'brickblitzBricks',
+          'dinorunnerBestScore', 'dinorunnerDistance',
+          'casinoBestProfit', 'casinoBestWin', 'casinoBestDay',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'overrideNonceMs', 'updatedByUid', 'nickname', 'title',
+          'xp', 'streakDays',
+          'chessRating', 'chessWins',
+          'skiBestScore',
+          'poolWins', 'poolBallsPotted',
+          'heistBestScore', 'heistBestCash',
+          'driftBestScore', 'driftChampWins',
+          'brawlWins', 'brawlTotalKos',
+          'strikerGoals', 'strikerBestSpeed',
+          'refereeXp', 'refereeBestAcc',
+          'sketchBestScore', 'sketchWins',
+          'hookshotParcels', 'hookshotBestSpeed',
+          'autobahnKm', 'autobahnBestSpeed',
+          'batcaveBestScore',
+          'blockblastBestScore', 'blockblastLines',
+          'brickblitzBestScore', 'brickblitzBricks',
+          'dinorunnerBestScore', 'dinorunnerDistance',
+          'casinoBestProfit', 'casinoBestWin', 'casinoBestDay',
+          'updatedAt'
+        ])
+        && isValidUid(data.uid)
+        && data.overrideNonceMs is int && data.overrideNonceMs >= 1
+        && isValidUid(data.updatedByUid)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 32
+        && data.title is string && data.title.size() <= 32
+        && isValidStatInt(data.xp, 10000000)
+        && data.streakDays is int && data.streakDays >= 1 && data.streakDays <= 36500
+        && isValidStatInt(data.chessRating, 4000)
+        && isValidStatInt(data.chessWins, 1000000)
+        && isValidStatInt(data.skiBestScore, 50000000)
+        && isValidStatInt(data.poolWins, 1000000)
+        && isValidStatInt(data.poolBallsPotted, 10000000)
+        && isValidStatInt(data.heistBestScore, 100000000)
+        && isValidStatInt(data.heistBestCash, 100000000)
+        && isValidStatInt(data.driftBestScore, 50000000)
+        && isValidStatInt(data.driftChampWins, 100000)
+        && isValidStatInt(data.brawlWins, 1000000)
+        && isValidStatInt(data.brawlTotalKos, 10000000)
+        && isValidStatInt(data.strikerGoals, 1000000)
+        && isValidStatInt(data.strikerBestSpeed, 400)
+        && isValidStatInt(data.refereeXp, 10000000)
+        && isValidStatInt(data.refereeBestAcc, 100)
+        && isValidStatInt(data.sketchBestScore, 1000000)
+        && isValidStatInt(data.sketchWins, 1000000)
+        && isValidStatInt(data.hookshotParcels, 1000000)
+        && isValidStatInt(data.hookshotBestSpeed, 500)
+        && isValidStatInt(data.autobahnKm, 10000000)
+        && isValidStatInt(data.autobahnBestSpeed, 600)
+        && isValidStatInt(data.batcaveBestScore, 100000000)
+        && isValidStatInt(data.blockblastBestScore, 100000000)
+        && isValidStatInt(data.blockblastLines, 10000000)
+        && isValidStatInt(data.brickblitzBestScore, 100000000)
+        && isValidStatInt(data.brickblitzBricks, 100000000)
+        && isValidStatInt(data.dinorunnerBestScore, 100000000)
+        && isValidStatInt(data.dinorunnerDistance, 100000000)
+        && isValidStatInt(data.casinoBestProfit, 1000000000)
+        && isValidStatInt(data.casinoBestWin, 1000000000)
+        && isValidStatInt(data.casinoBestDay, 100000)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    match /statOverrides/{userId} {
+      allow get: if (hasAdminPerm('moderateUsers') && isValidUid(userId))
+        || (isAuthorizedPlayer() && isValidUid(userId) && request.auth.uid == userId);
+      allow list: if hasAdminPerm('moderateUsers');
+      allow create, update: if hasAdminPerm('moderateUsers')
+        && isValidUid(userId)
+        && isValidStatOverrideCommand(incoming())
+        && incoming().uid == userId
+        && incoming().updatedByUid == request.auth.uid;
+      allow delete: if hasAdminPerm('moderateUsers') && isValidUid(userId);
     }
   }
 }

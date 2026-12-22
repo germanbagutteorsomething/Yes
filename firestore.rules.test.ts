@@ -227,4 +227,12 @@ export const DIRTY_DOZEN_CASES = [
     payloadOverride: { accountType: 'google' },
     expectDenied: true,
   },
+  {
+    name: '27. Non-admin stat override forgery',
+    auth: { uid: 'userA', token: { email_verified: true } },
+    op: 'create',
+    path: '/statOverrides/userB',
+    payloadOverride: { uid: 'userB', updatedByUid: 'userA', xp: 999999 },
+    expectDenied: true,
+  },
 ];

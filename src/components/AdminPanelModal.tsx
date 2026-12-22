@@ -39,6 +39,7 @@ import {
   Trophy,
   Skull,
   UserCheck,
+  UserMinus,
   UserX,
   Users,
   X,
@@ -61,6 +62,7 @@ import {
   adminDeleteSingleplayerMatch,
   adminFetchRoomPreview,
   adminPruneStalePresence,
+  adminRemoveFromLeaderboard,
   adminRemovePresence,
   adminResetAllPlayersXp,
   adminResetPlayerXp,
@@ -100,6 +102,10 @@ import {
   type SingleplayerMatchRecord,
   triggerUpdateMode,
 } from '../engine/adminService';
+import {
+  fetchAllLeaderboardEntriesForModeration,
+  type LeaderboardEntry,
+} from '../engine/leaderboardService';
 import {
   fetchDrawerSecret,
   subscribeToSketchMessages,
@@ -148,6 +154,7 @@ import type {
   SketchRoom,
   SketchStroke,
 } from '../types/sketch';
+import { AdminEditStatsModal } from './AdminEditStatsModal';
 import { AdminLiveSpectatorView } from './AdminLiveSpectatorView';
 import { ChessBoard } from './ChessBoard';
 import { SketchCanvasBoard } from './SketchCanvasBoard';
@@ -365,7 +372,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [confirmGlobalReset, setConfirmGlobalReset] = useState(false);
   const [directResetUid, setDirectResetUid] = useState('');
 
-  // Online Users & Bans
+  // Online Users, Bans & Leaderboard Moderation
   const [presenceList, setPresenceList] = useState<OnlinePresenceRecord[]>([]);
   const [presenceSearch, setPresenceSearch] = useState('');
   const [presenceAreaFilter, setPresenceAreaFilter] = useState<'all' | AdminActiveArea>('all');
@@ -375,6 +382,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [banReason, setBanReason] = useState('');
   const [banHours, setBanHours] = useState<number>(24);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardLoaded, setLeaderboardLoaded] = useState(false);
+  const [leaderboardSearch, setLeaderboardSearch] = useState('');
+  const [directRemoveLbUid, setDirectRemoveLbUid] = useState('');
+  const [confirmRemoveLbUid, setConfirmRemoveLbUid] = useState<string | null>(null);
+  const [removingLbUid, setRemovingLbUid] = useState<string | null>(null);
+  const [editStatsTarget, setEditStatsTarget] = useState<{
+    uid: string;
+    nickname?: string;
+    entry?: LeaderboardEntry | null;
+  } | null>(null);
 
   // Direct Alerts & Broadcast Alerts
   const [alertsList, setAlertsList] = useState<PlayerAlertRecord[]>([]);
@@ -970,6 +989,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     });
   }, [presenceAreaFilter, presenceList, presenceSearch]);
 
+  const filteredLeaderboardEntries = useMemo(() => {
+    const q = leaderboardSearch.trim().toLowerCase();
+    if (!q) return leaderboardEntries;
+    return leaderboardEntries.filter(
+      (e) =>
+        e.nickname.toLowerCase().includes(q) ||
+        e.uid.toLowerCase().includes(q) ||
+        e.title.toLowerCase().includes(q)
+    );
+  }, [leaderboardEntries, leaderboardSearch]);
+
   const filteredReports = useMemo(() => {
     if (reportFilter === 'all') return reportsList;
     return reportsList.filter((r) => r.status === reportFilter);
@@ -1409,6 +1439,77 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       });
     } finally {
       setPresenceBusyId(null);
+    }
+  };
+
+  const handleLoadLeaderboardEntries = async () => {
+    if (!perms.moderateUsers) return;
+    setLeaderboardLoading(true);
+    try {
+      const list = await fetchAllLeaderboardEntriesForModeration(200);
+      setLeaderboardEntries(list);
+      setLeaderboardLoaded(true);
+    } catch (err) {
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to load leaderboard entries.',
+      });
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (
+      !open ||
+      !adminStatus.isAdmin ||
+      !perms.moderateUsers ||
+      activeTab !== 'presence' ||
+      leaderboardLoaded ||
+      leaderboardLoading
+    ) {
+      return;
+    }
+    void handleLoadLeaderboardEntries();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, adminStatus.isAdmin, leaderboardLoaded, open, perms.moderateUsers]);
+
+  const handleAdminRemoveFromLeaderboard = async (targetUid: string, nickname?: string) => {
+    if (!user || !perms.moderateUsers) return;
+    const cleanUid = targetUid.trim();
+    if (!cleanUid) return;
+    setRemovingLbUid(cleanUid);
+    setFeedback(null);
+    try {
+      await adminRemoveFromLeaderboard({
+        adminUser: user,
+        targetUid: cleanUid,
+        nickname,
+      });
+      setLeaderboardEntries((prev) => prev.filter((item) => item.uid !== cleanUid));
+      setConfirmRemoveLbUid(null);
+      if (directRemoveLbUid.trim() === cleanUid) {
+        setDirectRemoveLbUid('');
+      }
+      setFeedback({
+        tone: 'ok',
+        text: nickname?.trim()
+          ? `Removed "${nickname.trim()}" (${cleanUid}) from leaderboards.`
+          : `Removed ${cleanUid} from leaderboards.`,
+      });
+    } catch (err) {
+      let msg = err instanceof Error ? err.message : 'Failed to remove player from leaderboards.';
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+          msg = parsed.error;
+        }
+      } catch {
+        // plain string
+      }
+      setFeedback({ tone: 'err', text: msg });
+    } finally {
+      setRemovingLbUid(null);
     }
   };
 
@@ -3568,6 +3669,58 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     <span>Reset XP</span>
                                   </button>
                                 )}
+                                {perms.moderateUsers && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      setEditStatsTarget({ uid: rec.uid, nickname: rec.nickname })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-indigo-200 dark:border-indigo-900 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 disabled:opacity-40"
+                                    title="Edit all arcade & game stats for this player"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    <span>Edit Stats</span>
+                                  </button>
+                                )}
+                                {perms.moderateUsers && (
+                                  confirmRemoveLbUid === `online:${rec.uid}` ? (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={busy || removingLbUid === rec.uid}
+                                        onClick={() => void handleAdminRemoveFromLeaderboard(rec.uid, rec.nickname)}
+                                        className="inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 px-2 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
+                                      >
+                                        {removingLbUid === rec.uid ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : (
+                                          <Trash2 className="w-3 h-3" />
+                                        )}
+                                        <span>Confirm</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={removingLbUid === rec.uid}
+                                        onClick={() => setConfirmRemoveLbUid(null)}
+                                        className="rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={busy || removingLbUid === rec.uid}
+                                      onClick={() => setConfirmRemoveLbUid(`online:${rec.uid}`)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 disabled:opacity-40"
+                                      title="Remove player from public leaderboards"
+                                    >
+                                      <UserMinus className="w-3 h-3" />
+                                      <span>Remove Board</span>
+                                    </button>
+                                  )
+                                )}
                                 {perms.moderateUsers && !isSelf && (
                                   <button
                                     type="button"
@@ -3657,6 +3810,190 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         </div>
                       )}
                     </section>
+
+                    {/* Public Leaderboard Entries Moderation */}
+                    {perms.moderateUsers && (
+                      <section className="space-y-3 pt-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                            <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                              Public Leaderboard Entries ({leaderboardEntries.length})
+                            </h3>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={leaderboardLoading}
+                            onClick={() => void handleLoadLeaderboardEntries()}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50"
+                          >
+                            {leaderboardLoading ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="w-3 h-3" />
+                            )}
+                            <span>{leaderboardLoaded ? 'Refresh Entries' : 'Load Entries'}</span>
+                          </button>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 text-xs">
+                          <div className="flex items-center gap-2 text-stone-700 dark:text-stone-300 shrink-0 font-medium text-[11px]">
+                            <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                            <span>Target UID:</span>
+                          </div>
+                          <input
+                            type="text"
+                            value={directRemoveLbUid}
+                            onChange={(e) => setDirectRemoveLbUid(e.target.value)}
+                            placeholder="Paste UID to edit stats or remove from leaderboards..."
+                            className="flex-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-1.5 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-rose-500"
+                          />
+                          <button
+                            type="button"
+                            disabled={!directRemoveLbUid.trim()}
+                            onClick={() =>
+                              setEditStatsTarget({ uid: directRemoveLbUid.trim() })
+                            }
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-indigo-300 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 px-3.5 py-1.5 font-semibold text-indigo-700 dark:text-indigo-300 text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            <span>Edit Stats</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!directRemoveLbUid.trim() || removingLbUid === directRemoveLbUid.trim()}
+                            onClick={() => void handleAdminRemoveFromLeaderboard(directRemoveLbUid)}
+                            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-3.5 py-1.5 font-semibold text-white text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
+                          >
+                            {removingLbUid === directRemoveLbUid.trim() ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                            <span>Remove Entry</span>
+                          </button>
+                        </div>
+
+                        <div className="relative w-full">
+                          <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={leaderboardSearch}
+                            onChange={(e) => setLeaderboardSearch(e.target.value)}
+                            placeholder="Search leaderboard entries by nickname, title, or UID..."
+                            className="w-full rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 pl-8 pr-3 py-2 text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                          />
+                        </div>
+
+                        {leaderboardLoading && leaderboardEntries.length === 0 ? (
+                          <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 px-4 py-6 text-center text-xs text-stone-500 dark:text-stone-400 flex items-center justify-center gap-2">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Loading leaderboard entries…</span>
+                          </div>
+                        ) : filteredLeaderboardEntries.length === 0 ? (
+                          <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 px-4 py-5 text-center text-[11px] text-stone-500 dark:text-stone-400">
+                            {leaderboardEntries.length === 0
+                              ? 'No public leaderboard entries found.'
+                              : 'No leaderboard entries match your search.'}
+                          </div>
+                        ) : (
+                          <div className="max-h-72 overflow-y-auto divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800">
+                            {filteredLeaderboardEntries.map((entry, idx) => (
+                              <div
+                                key={entry.uid}
+                                className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                              >
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-mono text-[11px] text-stone-400 dark:text-stone-500">
+                                      #{idx + 1}
+                                    </span>
+                                    <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                      {entry.nickname}
+                                    </span>
+                                    {entry.title && (
+                                      <span className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                                        &ldquo;{entry.title}&rdquo;
+                                      </span>
+                                    )}
+                                    <span className="font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                      {entry.xp.toLocaleString()} XP
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-stone-500 dark:text-stone-400">
+                                    <span className="truncate max-w-[200px]">{entry.uid}</span>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="uppercase">{entry.accountType}</span>
+                                    {entry.updatedAtMs > 0 && (
+                                      <>
+                                        <span aria-hidden="true">·</span>
+                                        <span>{new Date(entry.updatedAtMs).toLocaleDateString()}</span>
+                                      </>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="shrink-0 flex items-center gap-1.5">
+                                  {confirmRemoveLbUid === entry.uid ? (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={removingLbUid === entry.uid}
+                                        onClick={() =>
+                                          void handleAdminRemoveFromLeaderboard(entry.uid, entry.nickname)
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-md bg-rose-600 hover:bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40"
+                                      >
+                                        {removingLbUid === entry.uid ? (
+                                          <Loader2 className="w-3 h-3 animate-spin" />
+                                        ) : (
+                                          <Trash2 className="w-3 h-3" />
+                                        )}
+                                        <span>Confirm</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={removingLbUid === entry.uid}
+                                        onClick={() => setConfirmRemoveLbUid(null)}
+                                        className="rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        disabled={removingLbUid === entry.uid}
+                                        onClick={() =>
+                                          setEditStatsTarget({
+                                            uid: entry.uid,
+                                            nickname: entry.nickname,
+                                            entry,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-md border border-indigo-200 dark:border-indigo-900 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 disabled:opacity-40"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                        <span>Edit Stats</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={removingLbUid === entry.uid}
+                                        onClick={() => setConfirmRemoveLbUid(entry.uid)}
+                                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-900 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-40"
+                                      >
+                                        <UserMinus className="w-3 h-3" />
+                                        <span>Remove</span>
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    )}
                   </>
                 )}
               </div>
@@ -5660,6 +5997,27 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             )}
           </div>
         )}
+
+        <AdminEditStatsModal
+          open={Boolean(editStatsTarget)}
+          adminUser={user}
+          targetUid={editStatsTarget?.uid ?? ''}
+          initialEntry={editStatsTarget?.entry ?? null}
+          initialNickname={editStatsTarget?.nickname ?? 'Player'}
+          onClose={() => setEditStatsTarget(null)}
+          onSaved={(updated) => {
+            setLeaderboardEntries((prev) => {
+              const next = prev.some((e) => e.uid === updated.uid)
+                ? prev.map((e) => (e.uid === updated.uid ? updated : e))
+                : [updated, ...prev];
+              return [...next].sort((a, b) => b.xp - a.xp);
+            });
+            setFeedback({
+              tone: 'ok',
+              text: `Updated stats for "${updated.nickname}" (${updated.uid}).`,
+            });
+          }}
+        />
       </div>
     </div>
   );

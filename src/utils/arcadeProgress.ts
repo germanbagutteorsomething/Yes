@@ -912,6 +912,7 @@ export function notifyArcadeXpChanged(): void {
 
 const APPLIED_GLOBAL_XP_EPOCH_KEY = 'sq8_applied_global_xp_epoch_v1';
 const APPLIED_USER_XP_NONCE_KEY = 'sq8_applied_user_xp_nonce_v1';
+const APPLIED_USER_STAT_OVERRIDE_NONCE_KEY = 'sq8_applied_user_stat_override_nonce_v1';
 
 export function getAppliedGlobalXpEpoch(): number {
   if (typeof window === 'undefined') return 0;
@@ -932,6 +933,17 @@ export function getAppliedUserXpNonce(): number {
 export function setAppliedUserXpNonce(nonce: number): void {
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(APPLIED_USER_XP_NONCE_KEY, String(Math.max(0, nonce)));
+  }
+}
+
+export function getAppliedUserStatOverrideNonce(): number {
+  if (typeof window === 'undefined') return 0;
+  return Number(window.localStorage.getItem(APPLIED_USER_STAT_OVERRIDE_NONCE_KEY) ?? '0') || 0;
+}
+
+export function setAppliedUserStatOverrideNonce(nonce: number): void {
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(APPLIED_USER_STAT_OVERRIDE_NONCE_KEY, String(Math.max(0, nonce)));
   }
 }
 

@@ -903,6 +903,33 @@ export async function adminUnbanUser(adminUser: User, targetUid: string): Promis
   }
 }
 
+export async function adminRemoveFromLeaderboard(params: {
+  adminUser: User;
+  targetUid: string;
+  nickname?: string;
+}): Promise<void> {
+  const { adminUser, targetUid, nickname } = params;
+  const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid || cleanUid.length > 128) {
+    throw new Error('Valid target UID is required.');
+  }
+  const path = `leaderboards/${cleanUid}`;
+  try {
+    await deleteDoc(doc(db, 'leaderboards', cleanUid));
+    const { removeLeaderboardEntryFromCache } = await import('./leaderboardService');
+    removeLeaderboardEntryFromCache(cleanUid);
+    const label = nickname?.trim() ? `${nickname.trim().slice(0, 32)} (${cleanUid})` : cleanUid;
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'LEADERBOARD_REMOVE',
+      target: cleanUid.slice(0, 80),
+      detail: `Removed player ${label} from public leaderboards`.slice(0, 220),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 // ============================================================
 // Direct Player Alerts & Broadcast Notices
 // ============================================================
@@ -2620,4 +2647,229 @@ export function subscribeToMyXpReset(
     }
   );
 }
+
+export interface PlayerStatOverrideRecord {
+  uid: string;
+  overrideNonceMs: number;
+  updatedByUid: string;
+  nickname: string;
+  title: string;
+  xp: number;
+  streakDays: number;
+  chessRating: number;
+  chessWins: number;
+  skiBestScore: number;
+  poolWins: number;
+  poolBallsPotted: number;
+  heistBestScore: number;
+  heistBestCash: number;
+  driftBestScore: number;
+  driftChampWins: number;
+  brawlWins: number;
+  brawlTotalKos: number;
+  strikerGoals: number;
+  strikerBestSpeed: number;
+  refereeXp: number;
+  refereeBestAcc: number;
+  sketchBestScore: number;
+  sketchWins: number;
+  hookshotParcels: number;
+  hookshotBestSpeed: number;
+  autobahnKm: number;
+  autobahnBestSpeed: number;
+  batcaveBestScore: number;
+  blockblastBestScore: number;
+  blockblastLines: number;
+  brickblitzBestScore: number;
+  brickblitzBricks: number;
+  dinorunnerBestScore: number;
+  dinorunnerDistance: number;
+  casinoBestProfit: number;
+  casinoBestWin: number;
+  casinoBestDay: number;
+  updatedAtMs: number;
+}
+
+export async function adminSetPlayerStats(params: {
+  adminUser: User;
+  targetUid: string;
+  stats: Partial<import('./leaderboardService').LeaderboardEntry>;
+  accountType?: 'guest' | 'google';
+}): Promise<import('./leaderboardService').LeaderboardEntry> {
+  const { adminUser, targetUid, stats, accountType } = params;
+  const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid || cleanUid.length > 128) {
+    throw new Error('Valid target UID is required.');
+  }
+  const {
+    sanitizeLeaderboardStats,
+    upsertLeaderboardEntryInCache,
+  } = await import('./leaderboardService');
+
+  const lbPath = `leaderboards/${cleanUid}`;
+  const lbRef = doc(db, 'leaderboards', cleanUid);
+  let resolvedAccountType: 'guest' | 'google' = accountType === 'google' ? 'google' : 'guest';
+  let existsOnLb = false;
+  try {
+    const existingSnap = await getDoc(lbRef);
+    if (existingSnap.exists()) {
+      existsOnLb = true;
+      const existingData = existingSnap.data() as Record<string, unknown>;
+      if (existingData.accountType === 'google' || existingData.accountType === 'guest') {
+        resolvedAccountType = existingData.accountType;
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, lbPath);
+  }
+
+  const sanitized = sanitizeLeaderboardStats({
+    ...stats,
+    uid: cleanUid,
+    accountType: resolvedAccountType,
+  });
+
+  const statFields = {
+    nickname: sanitized.nickname,
+    title: sanitized.title,
+    xp: sanitized.xp,
+    streakDays: sanitized.streakDays,
+    chessRating: sanitized.chessRating,
+    chessWins: sanitized.chessWins,
+    skiBestScore: sanitized.skiBestScore,
+    poolWins: sanitized.poolWins,
+    poolBallsPotted: sanitized.poolBallsPotted,
+    heistBestScore: sanitized.heistBestScore,
+    heistBestCash: sanitized.heistBestCash,
+    driftBestScore: sanitized.driftBestScore,
+    driftChampWins: sanitized.driftChampWins,
+    brawlWins: sanitized.brawlWins,
+    brawlTotalKos: sanitized.brawlTotalKos,
+    strikerGoals: sanitized.strikerGoals,
+    strikerBestSpeed: sanitized.strikerBestSpeed,
+    refereeXp: sanitized.refereeXp,
+    refereeBestAcc: sanitized.refereeBestAcc,
+    sketchBestScore: sanitized.sketchBestScore,
+    sketchWins: sanitized.sketchWins,
+    hookshotParcels: sanitized.hookshotParcels,
+    hookshotBestSpeed: sanitized.hookshotBestSpeed,
+    autobahnKm: sanitized.autobahnKm,
+    autobahnBestSpeed: sanitized.autobahnBestSpeed,
+    batcaveBestScore: sanitized.batcaveBestScore,
+    blockblastBestScore: sanitized.blockblastBestScore,
+    blockblastLines: sanitized.blockblastLines,
+    brickblitzBestScore: sanitized.brickblitzBestScore,
+    brickblitzBricks: sanitized.brickblitzBricks,
+    dinorunnerBestScore: sanitized.dinorunnerBestScore,
+    dinorunnerDistance: sanitized.dinorunnerDistance,
+    casinoBestProfit: sanitized.casinoBestProfit,
+    casinoBestWin: sanitized.casinoBestWin,
+    casinoBestDay: sanitized.casinoBestDay,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existsOnLb) {
+      await updateDoc(lbRef, statFields);
+    } else {
+      await setDoc(lbRef, {
+        uid: cleanUid,
+        accountType: resolvedAccountType,
+        visibility: 'public',
+        ...statFields,
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, lbPath);
+  }
+
+  const overridePath = `statOverrides/${cleanUid}`;
+  try {
+    await setDoc(doc(db, 'statOverrides', cleanUid), {
+      uid: cleanUid,
+      overrideNonceMs: Date.now(),
+      updatedByUid: adminUser.uid,
+      ...statFields,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, overridePath);
+  }
+
+  upsertLeaderboardEntryInCache(sanitized);
+  void appendAdminAuditLog({
+    actorUser: adminUser,
+    action: 'STATS_OVERRIDE',
+    target: cleanUid.slice(0, 80),
+    detail: `Set stats for ${sanitized.nickname.slice(0, 28)} (XP ${sanitized.xp}, Chess ${sanitized.chessRating})`.slice(0, 220),
+  });
+  return sanitized;
+}
+
+export function subscribeToMyStatOverride(
+  uid: string,
+  onCommand: (cmd: PlayerStatOverrideRecord) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const cleanUid = uid.trim();
+  if (!cleanUid) {
+    return () => {};
+  }
+  const ref = doc(db, 'statOverrides', cleanUid);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() as Record<string, unknown>;
+      const n = (key: string, fallback = 0) => {
+        const v = Number(d[key]);
+        return Number.isFinite(v) ? Math.max(0, Math.round(v)) : fallback;
+      };
+      onCommand({
+        uid: String(d.uid ?? cleanUid),
+        overrideNonceMs: n('overrideNonceMs'),
+        updatedByUid: String(d.updatedByUid ?? ''),
+        nickname: typeof d.nickname === 'string' && d.nickname ? d.nickname : 'Player',
+        title: typeof d.title === 'string' ? d.title : '',
+        xp: n('xp'),
+        streakDays: Math.max(1, n('streakDays', 1)),
+        chessRating: n('chessRating'),
+        chessWins: n('chessWins'),
+        skiBestScore: n('skiBestScore'),
+        poolWins: n('poolWins'),
+        poolBallsPotted: n('poolBallsPotted'),
+        heistBestScore: n('heistBestScore'),
+        heistBestCash: n('heistBestCash'),
+        driftBestScore: n('driftBestScore'),
+        driftChampWins: n('driftChampWins'),
+        brawlWins: n('brawlWins'),
+        brawlTotalKos: n('brawlTotalKos'),
+        strikerGoals: n('strikerGoals'),
+        strikerBestSpeed: n('strikerBestSpeed'),
+        refereeXp: n('refereeXp'),
+        refereeBestAcc: n('refereeBestAcc'),
+        sketchBestScore: n('sketchBestScore'),
+        sketchWins: n('sketchWins'),
+        hookshotParcels: n('hookshotParcels'),
+        hookshotBestSpeed: n('hookshotBestSpeed'),
+        autobahnKm: n('autobahnKm'),
+        autobahnBestSpeed: n('autobahnBestSpeed'),
+        batcaveBestScore: n('batcaveBestScore'),
+        blockblastBestScore: n('blockblastBestScore'),
+        blockblastLines: n('blockblastLines'),
+        brickblitzBestScore: n('brickblitzBestScore'),
+        brickblitzBricks: n('brickblitzBricks'),
+        dinorunnerBestScore: n('dinorunnerBestScore'),
+        dinorunnerDistance: n('dinorunnerDistance'),
+        casinoBestProfit: n('casinoBestProfit'),
+        casinoBestWin: n('casinoBestWin'),
+        casinoBestDay: n('casinoBestDay'),
+        updatedAtMs: toTimestampMs(d.updatedAt),
+      });
+    },
+    (err) => {
+      onError?.(err);
+    }
+  );
+}
+
 

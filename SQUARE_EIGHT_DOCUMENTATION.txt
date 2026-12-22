@@ -144,13 +144,13 @@ Implemented across `src/components/GamesHub.tsx`, `src/types/arcade.ts`, and
 `src/utils/arcadeProgress.ts`.
 
 3.1 Hub Dashboard (`GamesHub.tsx`)
-- Displays launch cards for all 15 games with cover art, live per-game stats
-  pulled from `localStorage`, featured game carousel spotlight (configurable via
-  Admin Live-Ops `arcadeConfig.featuredGame`, with defensive fallback),
-  disabled-game maintenance gating (`disabledGames`), daily challenge cards,
-  bonus live-ops quest banner, promo code redemption box, and the cross-game
-  XP Locker. Note: `blockblast`, `brickblitz`, and `dinorunner` cards preserve
-  German descriptions.
+- Displays launch cards for all 16 games (Chess + 15 Arcade/Casino worlds) with
+  cover art, live per-game stats pulled from `localStorage`, featured game
+  spotlight switcher (configurable via Admin Live-Ops `arcadeConfig.featuredGame`,
+  with defensive fallback), disabled-game maintenance gating (`disabledGames`),
+  daily challenge cards, bonus live-ops quest banner, promo code redemption box,
+  and the cross-game XP Locker. Note: `blockblast`, `brickblitz`, and
+  `dinorunner` cards preserve German descriptions.
 
 3.2 Deterministic Daily Challenges & Live-Ops Bonus Quests (`arcadeProgress.ts`)
 - Uses `YYYY-MM-DD` date keys and deterministic FNV-1a seeding (`hashSeed`) to
@@ -541,9 +541,9 @@ Files: `src/components/AutobahnGameWorkspace.tsx`, `src/engine/autobahnEngine.ts
 15. ADMIN, LIVE-OPS, RBAC MODERATION, PMS & LIVE SPECTATING
 ================================================================================
 Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
-`src/components/AdminPanelModal.tsx`, `src/components/AdminLiveSpectatorView.tsx`,
-`src/components/PlayerPmModal.tsx`, `src/components/PlayerReportModal.tsx`,
-`src/hooks/useLiveArcadeReporter.ts`.
+`src/components/AdminPanelModal.tsx`, `src/components/AdminEditStatsModal.tsx`,
+`src/components/AdminLiveSpectatorView.tsx`, `src/components/PlayerPmModal.tsx`,
+`src/components/PlayerReportModal.tsx`, `src/hooks/useLiveArcadeReporter.ts`.
 
 - **10 Granular RBAC Permissions (`AdminPermissionKey`)**:
   `manageSiteControls`, `manageXpResets`, `viewOnlineUsers`, `moderateUsers`,
@@ -559,6 +559,28 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
   (`/bannedUsers`), targeted player alerts (`/playerAlerts`), feedback/abuse
   report inbox (`/feedbackReports`), two-way Admin↔Player PM threads
   (`/adminChats`), and full audit logs (`/adminAuditLogs`).
+- **Leaderboard Moderation, Pagination & Manual Player Stat Editor**:
+  * **Full Paginated Rankings (`leaderboardService.ts`, `LeaderboardWorkspace.tsx`)**:
+    `fetchLeaderboard` streams public `/leaderboards` entries across up to 20
+    cursor-based pages of 500 documents (`maxEntries = Infinity` by default),
+    powering the Top 3 Podium and `#4 to #N` table without a hard 200-entry
+    cap.
+  * **Entry Removal**: Players can hide/remove their own entry via `Leave Board`
+    in `LeaderboardWorkspace.tsx` (`removeLeaderboardEntry`, persisted via
+    `squareeight_leaderboard_hidden_v1` until `Sync & Save`). Admins with
+    `moderateUsers` can remove any player from `/leaderboards/{uid}` directly
+    from `LeaderboardWorkspace.tsx` (Podium & Rankings table) or `AdminPanelModal.tsx`
+    (Online Players rows, Public Leaderboard Entries moderation list, or direct
+    UID input), logging `LEADERBOARD_REMOVE` to `/adminAuditLogs`.
+  * **Manual Stat Editing (`AdminEditStatsModal.tsx`, `adminSetPlayerStats`)**:
+    Admins with `moderateUsers` can open the Stat Editor from any player row in
+    `LeaderboardWorkspace.tsx` or `AdminPanelModal.tsx` (or by pasting any UID)
+    to view, search, reset, and set `nickname`, `title`, and all 33 metrics across
+    all 16 games. Saving writes/updates `/leaderboards/{uid}` (preserving `uid`
+    and `accountType`), writes `/statOverrides/{uid}` (`overrideNonceMs`), logs
+    `STATS_OVERRIDE`, and synchronizes values directly to the target user's
+    `localStorage` + `arcadeState` via `subscribeToMyStatOverride` and
+    `applyManualStatsToLocalStorage` in `App.tsx`.
 - **Live Room Management & Spectating**:
   Monitor/preview/abort/delete multiplayer rooms across Chess, Pool, Drift, and
   SketchRush; live spectate solo Chess matches (`/singleplayerChessGames`) and
@@ -617,13 +639,15 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
   (`experimentalForceLongPolling: true` for iframe compatibility).
 - Deployment status: `firestore.rules` passes `npx eslint firestore.rules` cleanly
   and was deployed to `buoyant-totality-b5v9p` (including `/leaderboards/{userId}`
-  with `casinoBestProfit` and `guest -> google` `accountType` transitions) on
+  with `casinoBestProfit`, `guest -> google` `accountType` transitions, and
+  `moderateUsers` admin stat editing, plus `/statOverrides/{userId}`) on
   2026-12-22.
 - Root default-deny rule (`allow read, write: if false;`).
 - Complete Firestore Collections (`firestore.rules`):
   * Core, Leaderboards & Moderation:
     - `/users/{userId}`
     - `/leaderboards/{userId}`
+    - `/statOverrides/{userId}`
     - `/onlinePresence/{userId}`
     - `/bannedUsers/{userId}`
     - `/xpResets/{userId}`
@@ -681,10 +705,12 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - `squareeight_leaderboards_cache_v1`   -> Cached public leaderboard rankings
 - `squareeight_leaderboard_champions_v1`-> Cached category champions
 - `squareeight_leaderboard_cloud_backfill_v1` -> Per-UID historical cloud backfill guard
+- `squareeight_leaderboard_hidden_v1` -> Per-UID self-hide flags after Leave Board
 - `squareeight_online_nickname`       -> Player online nickname
 - `squareeight_nickname_saved_v1`     -> Initial nickname prompt completion flag
 - `sq8_applied_global_xp_epoch_v1`    -> Last applied global XP reset epoch
 - `sq8_applied_user_xp_nonce_v1`      -> Last applied user XP reset nonce
+- `sq8_applied_user_stat_override_nonce_v1` -> Last applied admin stat override nonce
 - `sq8_claimed_bonus_quests_v1`       -> Claimed Live-Ops bonus quest IDs
 - `sq8_redeemed_promos_v1`            -> Redeemed promo codes
 
@@ -742,23 +768,29 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - Pickers available in:
   * Preferences modal in `src/App.tsx` (accessible 4x2 `radiogroup` swatches).
   * Arcade Hub top utility bar in `src/components/GamesHub.tsx` (compact
-    popover `role="menu"` with `menuitemradio` items, outside-click & Escape).
+    popover `role="dialog"` with `role="radiogroup"` presets and close button,
+    synced with `App.tsx` via `accentColor` & `onChangeAccentColor`).
 
-21.2 Arcade Hub UI Refinement (`src/components/GamesHub.tsx`)
-- Borderless single-row utility bar (`SquareEight Arcade · 15 Games · Offline &
-  Online Ready`, plus Install, Accent swatch popover, Sound, Theme, Preferences,
-  Report, Admin).
-- Full-bleed cinematic featured banner (`min-h-[360px] sm:min-h-[420px]`) with
-  `animate-sq8-spotlight-in`, gradient scrims, subtle accent blur glow,
-  top-right prev/next carousel arrows, unboxed kicker, balanced headline, ONE
-  focal accent CTA, quiet `Browse all 15 games` link, bottom-right progress
-  indicator bars (`role="tablist"`), and defensive `activeSpotlight` fallback
-  (`spotlightGames[spotlightId] ?? spotlightGames.sketch`).
-- Open hairline 4-column stats strip (`border-y ... rounded-xl`).
-- Secondary worlds catalog expanded to a 3-column desktop grid
-  (`md:grid-cols-2 lg:grid-cols-3 gap-5`).
-- Uniform calmer tinted Play buttons across all 15 game cards
-  (`bg-stone-100 dark:bg-stone-800/80` shifting to accent fill on hover).
+21.2 Arcade Hub UI & Boot / PWA Caching Architecture
+- **Hub Header & Split Hero (`src/components/GamesHub.tsx`)**:
+  * Quiet utility bar featuring `PWAInstallButton`, Sound toggle, Dark/Light
+    toggle, inline Accent Color popover, Preferences, Leaderboards, Report, and
+    Admin shortcut, plus inline first-time player nickname setup banner.
+  * 2-column split hero (`grid-cols-1 lg:grid-cols-12`) with interactive
+    spotlight selector covering all 16 games, live preview panel, focal accent
+    Launch CTA, status bar (Rank/Level, equipped title, XP, streak, multiplier),
+    daily/bonus quests, promo redemption, XP Locker, and 16-world game grid.
+- **Boot Shell & Loop-Safe Service Worker (`index.html`, `src/main.tsx`, `vite.config.ts`)**:
+  * `index.html` sends `no-cache, no-store, must-revalidate` meta directives,
+    runs pre-paint theme/accent script + iOS zoom guards, and renders `.sq8-boot`
+    (`Loading arcade worlds…`) immediately before React hydration.
+  * `vite.config.ts` disables Workbox `navigateFallback` (`null`) and applies
+    `NetworkFirst` (`html-navigation-cache`, 3s timeout) for HTML navigations
+    with `devOptions.enabled: false`.
+  * `src/main.tsx` registers SW in production with `vite:preloadError` and
+    `controllerchange` loop-safe reloads (`sq8_sw_controller_reloaded_at` 5s
+    guard), `visibilitychange` / `online` update polling, and dev-mode cache
+    cleanup.
 
 
 ================================================================================
@@ -779,9 +811,9 @@ Entry & Core (`src/`):
 Hooks (`src/hooks/`):
   useFullscreen.ts, useLiveArcadeReporter.ts, useOnlineStatus.ts, usePWAInstall.ts
 
-Components (`src/components/` — 46 files):
-  AdminLiveSpectatorView.tsx, AdminPanelModal.tsx, ArchiveWorkspace.tsx,
-  AutobahnGameWorkspace.tsx, BatCaveGameWorkspace.tsx,
+Components (`src/components/` — 47 files):
+  AdminEditStatsModal.tsx, AdminLiveSpectatorView.tsx, AdminPanelModal.tsx,
+  ArchiveWorkspace.tsx, AutobahnGameWorkspace.tsx, BatCaveGameWorkspace.tsx,
   BlockBlastGameWorkspace.tsx, BrawlCanvasArena.tsx, BrawlFighterSpriteBadge.tsx,
   BrawlGameWorkspace.tsx, BrickBlitzGameWorkspace.tsx,
   BrilliantMontageOverlay.tsx, CasinoGameWorkspace.tsx, ChessBoard.tsx,

@@ -19,6 +19,7 @@ import {
   Moon,
   Mountain,
   Palette,
+  Pencil,
   Play,
   RefreshCw,
   Rocket,
@@ -27,15 +28,22 @@ import {
   Sparkles,
   Swords,
   Target,
+  Trash2,
   Trophy,
+  UserMinus,
+  X,
   Zap,
 } from 'lucide-react';
+import { AdminEditStatsModal } from './AdminEditStatsModal';
+import { adminRemoveFromLeaderboard } from '../engine/adminService';
 import {
   buildLocalLeaderboardEntry,
   fetchLeaderboard,
+  isLeaderboardSelfHidden,
   LEADERBOARD_CATEGORIES,
   LEADERBOARD_CATEGORY_MAP,
   loadSavedChampion,
+  removeLeaderboardEntry,
   syncMyLeaderboardEntry,
   type LeaderboardCategoryId,
   type LeaderboardChampionRecord,
@@ -48,6 +56,7 @@ interface LeaderboardWorkspaceProps {
   firebaseUser: User | null;
   playerNickname: string;
   initialCategory?: LeaderboardCategoryId;
+  canModerateLeaderboard?: boolean;
   onBackToHub: () => void;
   onLaunchGame: (game: ArcadeGameId) => void;
   onRequestGoogleSignIn?: () => void | Promise<void>;
@@ -93,10 +102,26 @@ function formatRelativeTime(ms: number): string {
   return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+function parseRemoveError(err: unknown): string {
+  if (err instanceof Error) {
+    try {
+      const parsed = JSON.parse(err.message) as { error?: string };
+      if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+        return parsed.error;
+      }
+    } catch {
+      // plain error message
+    }
+    if (err.message.trim()) return err.message;
+  }
+  return 'Unable to remove leaderboard entry.';
+}
+
 export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   firebaseUser,
   playerNickname,
   initialCategory = 'xp',
+  canModerateLeaderboard = false,
   onBackToHub,
   onLaunchGame,
   onRequestGoogleSignIn,
@@ -114,6 +139,13 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   const [lastUpdatedLabel, setLastUpdatedLabel] = useState<string>('');
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [syncedEntry, setSyncedEntry] = useState<LeaderboardEntry | null>(null);
+  const [selfHidden, setSelfHidden] = useState<boolean>(() =>
+    Boolean(firebaseUser?.uid && isLeaderboardSelfHidden(firebaseUser.uid))
+  );
+  const [confirmRemoveUid, setConfirmRemoveUid] = useState<string | null>(null);
+  const [removingUid, setRemovingUid] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+  const [editStatsTarget, setEditStatsTarget] = useState<LeaderboardEntry | null>(null);
 
   const meta = useMemo(
     () => LEADERBOARD_CATEGORY_MAP.get(selectedCategory) ?? LEADERBOARD_CATEGORIES[0],
@@ -132,6 +164,12 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
     return base;
   }, [firebaseUser, playerNickname, syncedEntry]);
 
+  useEffect(() => {
+    setSelfHidden(Boolean(firebaseUser?.uid && isLeaderboardSelfHidden(firebaseUser.uid)));
+    setConfirmRemoveUid(null);
+    setRemoveError(null);
+  }, [firebaseUser?.uid]);
+
   const loadCategory = useCallback(
     async (
       categoryId: LeaderboardCategoryId,
@@ -141,9 +179,11 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
     ) => {
       setLoading(true);
       try {
+        const effectiveMyEntry =
+          myOverride === undefined ? (selfHidden ? null : localEntry) : myOverride;
         const res = await fetchLeaderboard(categoryId, {
           forceRefresh,
-          myEntry: myOverride ?? localEntry,
+          myEntry: effectiveMyEntry,
         });
         setEntries(res.entries);
         setChampion(res.champion);
@@ -156,7 +196,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
         setLoading(false);
       }
     },
-    [localEntry]
+    [localEntry, selfHidden]
   );
 
   // Sync own scores & backfill old history first, then fetch rankings for the active category cleanly (no race)
@@ -174,6 +214,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
         return;
       }
 
+      const hiddenNow = isLeaderboardSelfHidden(firebaseUser.uid);
       if (lastSyncedIdentityRef.current !== identityKey) {
         setLoading(true);
         const { entry, syncedToCloud, errorKind } = await syncMyLeaderboardEntry({
@@ -185,9 +226,14 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
         if (entry) {
           setSyncedEntry(entry);
         }
-        await loadCategory(selectedCategory, syncedToCloud, entry ?? localEntry, errorKind);
+        await loadCategory(
+          selectedCategory,
+          syncedToCloud,
+          entry ?? (hiddenNow ? null : localEntry),
+          errorKind
+        );
       } else {
-        await loadCategory(selectedCategory, false, localEntry);
+        await loadCategory(selectedCategory, false, hiddenNow ? null : localEntry);
       }
     };
 
@@ -201,6 +247,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   const handleSyncAndRefresh = async () => {
     setSyncing(true);
     setSyncMessage(null);
+    setRemoveError(null);
     try {
       if (firebaseUser) {
         const { entry, syncedToCloud, errorKind } = await syncMyLeaderboardEntry({
@@ -208,6 +255,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           nickname: playerNickname,
           force: true,
         });
+        setSelfHidden(false);
         if (entry) {
           setSyncedEntry(entry);
         }
@@ -228,9 +276,45 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
     }
   };
 
+  const handleRemoveEntry = async (entry: LeaderboardEntry, mode: 'admin' | 'self') => {
+    setRemovingUid(entry.uid);
+    setRemoveError(null);
+    setSyncMessage(null);
+    try {
+      if (mode === 'admin' && entry.uid !== myUid) {
+        if (!firebaseUser || !canModerateLeaderboard) {
+          throw new Error('Moderator permission required.');
+        }
+        await adminRemoveFromLeaderboard({
+          adminUser: firebaseUser,
+          targetUid: entry.uid,
+          nickname: entry.nickname,
+        });
+      } else {
+        await removeLeaderboardEntry(entry.uid, { isSelf: entry.uid === myUid });
+        if (entry.uid === myUid) {
+          setSelfHidden(true);
+          setSyncedEntry(null);
+        }
+      }
+      setEntries((prev) => prev.filter((item) => item.uid !== entry.uid));
+      setChampion(loadSavedChampion(selectedCategory));
+      setConfirmRemoveUid(null);
+      setSyncMessage(
+        entry.uid === myUid
+          ? 'Removed your leaderboard entry. Click Sync & Save anytime to rejoin.'
+          : `Removed "${entry.nickname}" from public leaderboards.`
+      );
+    } catch (err) {
+      setRemoveError(parseRemoveError(err));
+    } finally {
+      setRemovingUid(null);
+    }
+  };
+
   useEffect(() => {
     if (!syncMessage) return;
-    const t = window.setTimeout(() => setSyncMessage(null), 4000);
+    const t = window.setTimeout(() => setSyncMessage(null), 4500);
     return () => window.clearTimeout(t);
   }, [syncMessage]);
 
@@ -344,6 +428,20 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         )}
 
+        {removeError && (
+          <div className="mt-3 rounded-xl border border-rose-300/70 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/30 px-3.5 py-2 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+            <span>{removeError}</span>
+            <button
+              type="button"
+              onClick={() => setRemoveError(null)}
+              aria-label="Dismiss error"
+              className="p-0.5 rounded hover:bg-rose-200/50 dark:hover:bg-rose-900/50"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {!loading && dataSource === 'saved' && cloudErrorKind !== 'none' && (
           <div className="mt-3 rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
             {cloudErrorKind === 'permission-denied' ? (
@@ -440,7 +538,11 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                       : 'text-emerald-700 dark:text-emerald-400'
                   }`}
                 >
-                  {myRanked?.rank === 1 ? 'Current #1 · Saved' : 'Your Standing'}
+                  {myRanked?.rank === 1
+                    ? 'Current #1 · Saved'
+                    : selfHidden && !myRanked
+                      ? 'Hidden from Rankings'
+                      : 'Your Standing'}
                 </span>
                 {localEntry.title && (
                   <span className="text-xs text-stone-500 dark:text-stone-400 truncate">
@@ -449,14 +551,52 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                 )}
               </div>
               <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
-                {myRanked !== null || myScoreValue > 0
-                  ? `${meta.formatPrimary(myScoreValue)} · ${mySecondaryText}`
-                  : `No ${meta.shortLabel} score posted yet — play to claim a spot!`}
+                {selfHidden && !myRanked
+                  ? 'You removed yourself from public rankings — click Sync & Save anytime to rejoin.'
+                  : myRanked !== null || myScoreValue > 0
+                    ? `${meta.formatPrimary(myScoreValue)} · ${mySecondaryText}`
+                    : `No ${meta.shortLabel} score posted yet — play to claim a spot!`}
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {myRanked && (
+              confirmRemoveUid === `self:${myUid}` ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={removingUid === myUid}
+                    onClick={() => void handleRemoveEntry(myRanked.entry, 'self')}
+                    className="inline-flex items-center gap-1 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-3 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+                  >
+                    {removingUid === myUid ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>Confirm Remove</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={removingUid === myUid}
+                    onClick={() => setConfirmRemoveUid(null)}
+                    className="inline-flex items-center rounded-xl border border-stone-200 dark:border-stone-700 px-2.5 py-2 text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemoveUid(`self:${myUid}`)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 dark:border-rose-900/70 bg-rose-50/50 dark:bg-rose-950/20 hover:bg-rose-100/70 dark:hover:bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 transition-colors whitespace-nowrap"
+                >
+                  <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Leave Board</span>
+                </button>
+              )
+            )}
             {selectedCategory !== 'xp' ? (
               <button
                 type="button"
@@ -572,6 +712,54 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                     </>
                   )}
                 </div>
+                {canModerateLeaderboard && (
+                  <div className="mt-3 pt-2.5 border-t border-stone-200/60 dark:border-stone-800/60 w-full flex items-center justify-center gap-1.5">
+                    {confirmRemoveUid === entry.uid ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={removingUid === entry.uid}
+                          onClick={() => void handleRemoveEntry(entry, isMe ? 'self' : 'admin')}
+                          className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors"
+                        >
+                          {removingUid === entry.uid ? (
+                            <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Trash2 className="w-3 h-3" aria-hidden="true" />
+                          )}
+                          <span>Confirm</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={removingUid === entry.uid}
+                          onClick={() => setConfirmRemoveUid(null)}
+                          className="rounded-lg border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setEditStatsTarget(entry)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRemoveUid(entry.uid)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 dark:border-rose-900/70 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                        >
+                          <UserMinus className="w-3 h-3" aria-hidden="true" />
+                          <span>Remove</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -682,7 +870,16 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                   <th className="py-2.5 pl-4 sm:pl-6 pr-2 w-14">Rank</th>
                   <th className="py-2.5 px-2">Player</th>
                   <th className="py-2.5 px-2 hidden sm:table-cell">Details</th>
-                  <th className="py-2.5 pl-2 pr-4 sm:pr-6 text-right">{meta.metricLabel}</th>
+                  <th
+                    className={`py-2.5 text-right ${
+                      canModerateLeaderboard ? 'px-2' : 'pl-2 pr-4 sm:pr-6'
+                    }`}
+                  >
+                    {meta.metricLabel}
+                  </th>
+                  {canModerateLeaderboard && (
+                    <th className="py-2.5 pl-2 pr-4 sm:pr-6 text-right w-44">Actions</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100 dark:divide-stone-800/60">
@@ -743,9 +940,61 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                           {entry.updatedAtMs > 0 ? ` · ${formatRelativeTime(entry.updatedAtMs)}` : ''}
                         </span>
                       </td>
-                      <td className="py-3 pl-2 pr-4 sm:pr-6 text-right font-mono text-sm font-semibold text-stone-900 dark:text-stone-100 tabular-nums whitespace-nowrap">
+                      <td
+                        className={`py-3 text-right font-mono text-sm font-semibold text-stone-900 dark:text-stone-100 tabular-nums whitespace-nowrap ${
+                          canModerateLeaderboard ? 'px-2' : 'pl-2 pr-4 sm:pr-6'
+                        }`}
+                      >
                         {meta.formatPrimary(entry[meta.metricField])}
                       </td>
+                      {canModerateLeaderboard && (
+                        <td className="py-3 pl-2 pr-4 sm:pr-6 text-right whitespace-nowrap">
+                          {confirmRemoveUid === entry.uid ? (
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                disabled={removingUid === entry.uid}
+                                onClick={() => void handleRemoveEntry(entry, isMe ? 'self' : 'admin')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 px-2 py-1 text-[11px] font-semibold text-white transition-colors"
+                              >
+                                {removingUid === entry.uid ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                                ) : (
+                                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                )}
+                                <span>Confirm</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={removingUid === entry.uid}
+                                onClick={() => setConfirmRemoveUid(null)}
+                                className="rounded-lg border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditStatsTarget(entry)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
+                              >
+                                <Pencil className="w-3 h-3" aria-hidden="true" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRemoveUid(entry.uid)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200/80 dark:border-rose-900/70 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+                              >
+                                <UserMinus className="w-3 h-3" aria-hidden="true" />
+                                <span>Remove</span>
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -754,6 +1003,27 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         )}
       </section>
+
+      <AdminEditStatsModal
+        open={Boolean(editStatsTarget)}
+        adminUser={firebaseUser}
+        targetUid={editStatsTarget?.uid ?? ''}
+        initialEntry={editStatsTarget}
+        initialNickname={editStatsTarget?.nickname ?? 'Player'}
+        onClose={() => setEditStatsTarget(null)}
+        onSaved={(updated) => {
+          setSyncMessage(`Updated stats for "${updated.nickname}".`);
+          if (updated.uid === myUid) {
+            setSyncedEntry(updated);
+            setSelfHidden(false);
+          }
+          void loadCategory(
+            selectedCategory,
+            true,
+            updated.uid === myUid ? updated : undefined
+          );
+        }}
+      />
     </div>
   );
 };

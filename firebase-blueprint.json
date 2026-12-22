@@ -1651,6 +1651,83 @@
         "casinoBestProfit", "casinoBestWin", "casinoBestDay",
         "updatedAt"
       ]
+    },
+    "StatOverrideCommand": {
+      "title": "StatOverrideCommand",
+      "description": "Administrator manual stat override command applied to a player's local progression and leaderboard entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "overrideNonceMs": { "type": "integer", "minimum": 1 },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "title": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "xp": { "type": "integer", "minimum": 0 },
+        "streakDays": { "type": "integer", "minimum": 1 },
+        "chessRating": { "type": "integer", "minimum": 0 },
+        "chessWins": { "type": "integer", "minimum": 0 },
+        "skiBestScore": { "type": "integer", "minimum": 0 },
+        "poolWins": { "type": "integer", "minimum": 0 },
+        "poolBallsPotted": { "type": "integer", "minimum": 0 },
+        "heistBestScore": { "type": "integer", "minimum": 0 },
+        "heistBestCash": { "type": "integer", "minimum": 0 },
+        "driftBestScore": { "type": "integer", "minimum": 0 },
+        "driftChampWins": { "type": "integer", "minimum": 0 },
+        "brawlWins": { "type": "integer", "minimum": 0 },
+        "brawlTotalKos": { "type": "integer", "minimum": 0 },
+        "strikerGoals": { "type": "integer", "minimum": 0 },
+        "strikerBestSpeed": { "type": "integer", "minimum": 0 },
+        "refereeXp": { "type": "integer", "minimum": 0 },
+        "refereeBestAcc": { "type": "integer", "minimum": 0 },
+        "sketchBestScore": { "type": "integer", "minimum": 0 },
+        "sketchWins": { "type": "integer", "minimum": 0 },
+        "hookshotParcels": { "type": "integer", "minimum": 0 },
+        "hookshotBestSpeed": { "type": "integer", "minimum": 0 },
+        "autobahnKm": { "type": "integer", "minimum": 0 },
+        "autobahnBestSpeed": { "type": "integer", "minimum": 0 },
+        "batcaveBestScore": { "type": "integer", "minimum": 0 },
+        "blockblastBestScore": { "type": "integer", "minimum": 0 },
+        "blockblastLines": { "type": "integer", "minimum": 0 },
+        "brickblitzBestScore": { "type": "integer", "minimum": 0 },
+        "brickblitzBricks": { "type": "integer", "minimum": 0 },
+        "dinorunnerBestScore": { "type": "integer", "minimum": 0 },
+        "dinorunnerDistance": { "type": "integer", "minimum": 0 },
+        "casinoBestProfit": { "type": "integer", "minimum": 0 },
+        "casinoBestWin": { "type": "integer", "minimum": 0 },
+        "casinoBestDay": { "type": "integer", "minimum": 0 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "overrideNonceMs", "updatedByUid", "nickname", "title",
+        "xp", "streakDays",
+        "chessRating", "chessWins",
+        "skiBestScore",
+        "poolWins", "poolBallsPotted",
+        "heistBestScore", "heistBestCash",
+        "driftBestScore", "driftChampWins",
+        "brawlWins", "brawlTotalKos",
+        "strikerGoals", "strikerBestSpeed",
+        "refereeXp", "refereeBestAcc",
+        "sketchBestScore", "sketchWins",
+        "hookshotParcels", "hookshotBestSpeed",
+        "autobahnKm", "autobahnBestSpeed",
+        "batcaveBestScore",
+        "blockblastBestScore", "blockblastLines",
+        "brickblitzBestScore", "brickblitzBricks",
+        "dinorunnerBestScore", "dinorunnerDistance",
+        "casinoBestProfit", "casinoBestWin", "casinoBestDay",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1797,6 +1874,12 @@
         "$ref": "#/entities/LeaderboardEntry"
       },
       "description": "Public non-PII arcade leaderboard entries storing lifetime XP and best scores across all 16 SquareEight games."
+    },
+    "/statOverrides/{userId}": {
+      "schema": {
+        "$ref": "#/entities/StatOverrideCommand"
+      },
+      "description": "Admin manual stat override commands targeted to an individual player."
     }
   }
 }

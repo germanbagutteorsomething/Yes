@@ -143,7 +143,12 @@ const StrikerGameWorkspace = lazy(() =>
 const LeaderboardWorkspace = lazy(() =>
   chunkLoaders.leaderboards().then((m) => ({ default: m.LeaderboardWorkspace }))
 );
-import { syncMyLeaderboardEntry } from './engine/leaderboardService';
+import {
+  applyManualStatsToLocalStorage,
+  clearLeaderboardCache,
+  removeLeaderboardEntryFromCache,
+  syncMyLeaderboardEntry,
+} from './engine/leaderboardService';
 import type { ArcadeGameId } from './types/arcade';
 import { OPENING_COACH_LINES, type OpeningCoachLine } from './data/openingCoach';
 import { detectOpening } from './data/openings';
@@ -162,6 +167,7 @@ import {
   subscribeToMyBanStatus,
   subscribeToMyPlayerAlerts,
   subscribeToMyPresenceReset,
+  subscribeToMyStatOverride,
   subscribeToMyXpReset,
   syncLiveSingleplayerMatch,
   type AdminUserStatus,
@@ -254,6 +260,7 @@ import {
   ARCADE_XP_CHANGED_EVENT,
   ARCADE_XP_TOAST_EVENT,
   getAppliedGlobalXpEpoch,
+  getAppliedUserStatOverrideNonce,
   getAppliedUserXpNonce,
   isItemUnlocked,
   loadArcadeState,
@@ -261,6 +268,7 @@ import {
   resetArcadeXp,
   setActiveXpMultiplier,
   setAppliedGlobalXpEpoch,
+  setAppliedUserStatOverrideNonce,
   setAppliedUserXpNonce,
   unlockArcadeItem,
 } from './utils/arcadeProgress';
@@ -522,6 +530,7 @@ export default function App() {
   const [updateRemainingSeconds, setUpdateRemainingSeconds] = useState<number | null>(null);
   const updateFallbackStartRef = useRef<{ key: string; startMs: number } | null>(null);
   const [myBanRecord, setMyBanRecord] = useState<BannedUserRecord | null>(null);
+  const myBanRecordRef = useRef<BannedUserRecord | null>(null);
   const [playerAlerts, setPlayerAlerts] = useState<PlayerAlertRecord[]>([]);
   const [myAdminPms, setMyAdminPms] = useState<AdminChatThreadRecord[]>([]);
   const [pmModalOpen, setPmModalOpen] = useState<boolean>(false);
@@ -926,12 +935,14 @@ export default function App() {
 
   useEffect(() => {
     if (!firebaseUser) {
+      myBanRecordRef.current = null;
       setMyBanRecord(null);
       setPlayerAlerts([]);
       setMyAdminPms([]);
       return;
     }
     const unsubBan = subscribeToMyBanStatus(firebaseUser.uid, (ban) => {
+      myBanRecordRef.current = ban;
       setMyBanRecord(ban);
     });
     const unsubAlerts = subscribeToMyPlayerAlerts(firebaseUser.uid, (alerts) => {
@@ -960,11 +971,37 @@ export default function App() {
           setAppliedUserXpNonce(cmd.resetNonceMs);
           const updated = resetArcadeXp({ alsoResetUnlocks: cmd.resetUnlocks });
           setArcadeState(updated);
+          removeLeaderboardEntryFromCache(firebaseUser.uid);
+          clearLeaderboardCache();
           if (cmd.resetUnlocks) {
             setBoardTheme((cur) =>
               cur === 'tournament' || cur === 'walnut' || cur === 'slate' ? cur : 'tournament'
             );
           }
+        }
+      },
+      () => {}
+    );
+    const unsubStatOverride = subscribeToMyStatOverride(
+      firebaseUser.uid,
+      (cmd) => {
+        if (cmd.overrideNonceMs > 0 && cmd.overrideNonceMs > getAppliedUserStatOverrideNonce()) {
+          setAppliedUserStatOverrideNonce(cmd.overrideNonceMs);
+          applyManualStatsToLocalStorage(cmd);
+          setArcadeState(loadArcadeState());
+          if (cmd.nickname && cmd.nickname !== onlineNicknameRef.current) {
+            setOnlineNickname(cmd.nickname);
+            setHasSavedNickname(true);
+            void saveUserNickname(firebaseUser, cmd.nickname, { markCustom: true }).catch(
+              () => {}
+            );
+          }
+          void syncMyLeaderboardEntry({
+            user: firebaseUser,
+            nickname: cmd.nickname || onlineNicknameRef.current,
+            force: true,
+            allowDecrease: true,
+          });
         }
       },
       () => {}
@@ -975,6 +1012,7 @@ export default function App() {
       unsubPms();
       unsubReset();
       unsubXpReset();
+      unsubStatOverride();
     };
   }, [firebaseUser]);
 
@@ -985,19 +1023,21 @@ export default function App() {
       setAppliedGlobalXpEpoch(epoch);
       const updated = resetArcadeXp({ alsoResetUnlocks: globalArcadeConfig.xpResetUnlocks });
       setArcadeState(updated);
+      removeLeaderboardEntryFromCache(firebaseUser?.uid ?? 'local');
+      clearLeaderboardCache();
       if (globalArcadeConfig.xpResetUnlocks) {
         setBoardTheme((cur) =>
           cur === 'tournament' || cur === 'walnut' || cur === 'slate' ? cur : 'tournament'
         );
       }
     }
-  }, [globalArcadeConfig.xpResetEpoch, globalArcadeConfig.xpResetUnlocks]);
+  }, [firebaseUser?.uid, globalArcadeConfig.xpResetEpoch, globalArcadeConfig.xpResetUnlocks]);
 
   // Keep arcadeState updated whenever XP changes locally and auto-sync leaderboard
   useEffect(() => {
     const handleXpChanged = () => {
       setArcadeState(loadArcadeState());
-      if (firebaseUser) {
+      if (firebaseUser && !(myBanRecordRef.current && isBanActive(myBanRecordRef.current, Date.now()))) {
         void syncMyLeaderboardEntry({
           user: firebaseUser,
           nickname: onlineNicknameRef.current,
@@ -1013,7 +1053,7 @@ export default function App() {
   // Publish lightweight live player heartbeat across all deployments for admin visibility
   useEffect(() => {
     if (!firebaseUser) return;
-    if (activeGame === 'hub') {
+    if (activeGame === 'hub' && !(myBanRecord && isBanActive(myBanRecord, Date.now()))) {
       void syncMyLeaderboardEntry({
         user: firebaseUser,
         nickname: onlineNickname,
@@ -5757,6 +5797,9 @@ export default function App() {
             <LeaderboardWorkspace
               firebaseUser={firebaseUser}
               playerNickname={onlineNickname}
+              canModerateLeaderboard={
+                adminStatus.isAdmin && Boolean(adminStatus.permissions?.moderateUsers)
+              }
               onBackToHub={handleSelectHub}
               onLaunchGame={handleLaunchArcadeGame}
               onRequestGoogleSignIn={async () => {
