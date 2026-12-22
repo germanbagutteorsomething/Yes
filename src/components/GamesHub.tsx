@@ -5,6 +5,7 @@ import {
   Award,
   Blocks,
   CarFront,
+  Check,
   CheckCircle2,
   CircleDot,
   ClipboardCheck,
@@ -93,6 +94,8 @@ import {
   loadSketchProgress,
   loadSkiProgress,
   loadStrikerProgress,
+  ACCENT_COLOR_PRESETS,
+  type AccentColor,
 } from '../utils/storage';
 import type { PrefetchableGameKey } from '../utils/lazyChunks';
 import { ProgressiveCoverImage } from './LoadingScreen';
@@ -133,6 +136,8 @@ interface GamesHubProps {
   onSelectCasino: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  accentColor?: AccentColor;
+  onChangeAccentColor?: (color: AccentColor) => void;
   soundEnabled: boolean;
   onToggleSound: () => void;
   onOpenSettings: () => void;
@@ -175,6 +180,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectCasino,
   darkMode,
   onToggleDarkMode,
+  accentColor = 'emerald',
+  onChangeAccentColor,
   soundEnabled,
   onToggleSound,
   onOpenSettings,
@@ -227,6 +234,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   const [nicknameSaving, setNicknameSaving] = useState<boolean>(false);
   const [nicknameSavedToast, setNicknameSavedToast] = useState<string | null>(null);
   const [nicknameError, setNicknameError] = useState<string | null>(null);
+  const [accentPickerOpen, setAccentPickerOpen] = useState<boolean>(false);
   const [bonusQuestStatus, setBonusQuestStatus] = useState<{
     current: number;
     completed: boolean;
@@ -745,6 +753,84 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 )}
                 <span>{darkMode ? 'Light Mode' : 'Dark Mode'}</span>
               </button>
+
+              {onChangeAccentColor && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setAccentPickerOpen((open) => !open)}
+                    aria-expanded={accentPickerOpen}
+                    aria-haspopup="dialog"
+                    aria-label="Choose accent color"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span
+                      className="inline-block h-3 w-3 rounded-full ring-1 ring-black/15 dark:ring-white/20 shrink-0"
+                      style={{
+                        backgroundColor:
+                          ACCENT_COLOR_PRESETS.find((p) => p.id === accentColor)?.swatchHex ??
+                          '#047857',
+                      }}
+                      aria-hidden="true"
+                    />
+                    <Palette className="w-3.5 h-3.5 text-stone-500 dark:text-stone-400" aria-hidden="true" />
+                    <span>{ACCENT_COLOR_PRESETS.find((p) => p.id === accentColor)?.label ?? 'Emerald'}</span>
+                  </button>
+
+                  {accentPickerOpen && (
+                    <div
+                      role="dialog"
+                      aria-label="Accent color theme"
+                      className="absolute right-0 top-full z-40 mt-2 w-64 rounded-2xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-[#1c1c19] p-3 shadow-xl"
+                    >
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                          Accent Color
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAccentPickerOpen(false)}
+                          aria-label="Close accent color picker"
+                          className="rounded-md p-0.5 text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-800 hover:text-stone-700 dark:hover:text-stone-200"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Accent color">
+                        {ACCENT_COLOR_PRESETS.map((preset) => {
+                          const active = accentColor === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => {
+                                onChangeAccentColor(preset.id);
+                                setAccentPickerOpen(false);
+                              }}
+                              className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                                active
+                                  ? 'border-emerald-700 dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
+                                  : 'border-stone-200 dark:border-stone-700/80 bg-stone-50 dark:bg-stone-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                              }`}
+                            >
+                              <span
+                                className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ring-1 ring-black/10 dark:ring-white/15"
+                                style={{ backgroundColor: preset.swatchHex }}
+                                aria-hidden="true"
+                              >
+                                {active && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
+                              </span>
+                              <span className="truncate">{preset.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"

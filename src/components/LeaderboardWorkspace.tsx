@@ -143,7 +143,6 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
       try {
         const res = await fetchLeaderboard(categoryId, {
           forceRefresh,
-          maxEntries: 200,
           myEntry: myOverride ?? localEntry,
         });
         setEntries(res.entries);
@@ -593,10 +592,18 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
               >
                 {CATEGORY_ICONS[selectedCategory]}
               </span>
-              <span>{meta.label} Rankings</span>
+              <span>
+                {meta.label} Rankings
+                {!loading && rankedEntries.length > 3 && !isSearching
+                  ? ` · #4 to #${rankedEntries.length}`
+                  : ''}
+              </span>
             </h2>
             <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
               {meta.description}
+              {!loading && rankedEntries.length > 0
+                ? ` · ${rankedEntries.length} ${rankedEntries.length === 1 ? 'player' : 'players'} ranked`
+                : ''}
               {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ''}
               {dataSource === 'saved' ? ' · Showing saved rankings' : ''}
             </p>
@@ -660,11 +667,11 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         ) : tableRows.length === 0 && showPodium ? (
           <div className="px-6 py-6 text-center text-xs text-stone-500 dark:text-stone-400 flex items-center justify-center gap-1.5">
-            <BookmarkCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+            <BookmarkCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
             <span>
               {podiumCount === 1
-                ? 'You hold the saved #1 record above. More players will appear below as they post scores.'
-                : `Showing top ${podiumCount} players above. Rankings update and save automatically.`}
+                ? `1 player ranked so far (shown on #1 above). Ranks #4 to last will appear here as more players post ${meta.shortLabel} scores.`
+                : `All ${podiumCount} ranked players are on the podium above. Ranks #4 to the last player will appear here once more players post ${meta.shortLabel} scores.`}
             </span>
           </div>
         ) : (

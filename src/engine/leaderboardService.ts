@@ -5,11 +5,15 @@ import {
   getDoc,
   getDocs,
   limit,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   where,
+  type DocumentData,
+  type Query,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
   type Timestamp,
 } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -701,6 +705,12 @@ interface CacheBucket {
   source: 'live' | 'saved';
 }
 
+interface RawPublicCache {
+  fetchedAtMs: number;
+  entries: LeaderboardEntry[];
+}
+
+let rawPublicCache: RawPublicCache | null = null;
 const categoryCache = new Map<LeaderboardCategoryId, CacheBucket>();
 
 function loadPersistedCache(): Partial<Record<LeaderboardCategoryId, CacheBucket>> {
@@ -1112,7 +1122,7 @@ function rankEntries(
     }
   }
 
-  return Array.from(byUid.values())
+  const sorted = Array.from(byUid.values())
     .filter((entry) => isEligibleForCategory(entry, categoryId))
     .sort((a, b) => {
       const diff = b[field] - a[field];
@@ -1121,8 +1131,8 @@ function rankEntries(
       if (secDiff !== 0) return secDiff;
       if (b.xp !== a.xp) return b.xp - a.xp;
       return a.updatedAtMs - b.updatedAtMs;
-    })
-    .slice(0, maxEntries);
+    });
+  return Number.isFinite(maxEntries) ? sorted.slice(0, maxEntries) : sorted;
 }
 
 let lastSyncedSig = '';
@@ -1152,6 +1162,7 @@ export async function syncMyLeaderboardEntry(params: {
 
   const accountType: 'guest' | 'google' = user.isAnonymous ? 'guest' : 'google';
   if (lastSyncedUid && lastSyncedUid !== user.uid) {
+    rawPublicCache = null;
     categoryCache.clear();
   }
 
@@ -1201,7 +1212,7 @@ export async function syncMyLeaderboardEntry(params: {
       const savedChamp = loadSavedChampion(cat.id);
       if (!savedChamp || score >= savedChamp.score || savedChamp.uid === entry.uid) {
         const cached = categoryCache.get(cat.id) ?? loadPersistedCache()[cat.id];
-        const mergedList = rankEntries([...(cached?.entries ?? []), entry], cat.id, 200, {
+        const mergedList = rankEntries([...(cached?.entries ?? []), entry], cat.id, Number.POSITIVE_INFINITY, {
           stripLocal: entry.uid !== 'local',
         });
         if (mergedList.length > 0) {
@@ -1276,6 +1287,7 @@ export async function syncMyLeaderboardEntry(params: {
     lastCloudSyncOk = true;
     lastCloudSyncError = 'none';
     remoteMergedUid = user.uid;
+    rawPublicCache = null;
     categoryCache.clear();
     return { entry, syncedToCloud: true, errorKind: 'none' };
   } catch (err) {
@@ -1338,13 +1350,14 @@ function parseEntryDoc(raw: Record<string, unknown>, id: string): LeaderboardEnt
 }
 
 export function clearLeaderboardCache(): void {
+  rawPublicCache = null;
   categoryCache.clear();
 }
 
 /**
- * Fetches rankings for a category and persists both the ranking list and #1 champion.
+ * Fetches rankings for a category (from #1 through the last ranked player) and persists both the ranking list and #1 champion.
  * Falls back gracefully to saved local rankings (including your live score) when offline
- * or before Firestore rules are deployed so #1 is always shown and preserved.
+ * or before Firestore rules are deployed so rankings are always shown and preserved.
  */
 export async function fetchLeaderboard(
   categoryId: LeaderboardCategoryId,
@@ -1354,12 +1367,35 @@ export async function fetchLeaderboard(
     myEntry?: LeaderboardEntry | null;
   }
 ): Promise<LeaderboardFetchResult> {
-  const maxEntries = options?.maxEntries ?? 200;
-  const meta = LEADERBOARD_CATEGORY_MAP.get(categoryId) ?? LEADERBOARD_CATEGORIES[0];
-  const field = meta.metricField;
+  const maxEntries = options?.maxEntries ?? Number.POSITIVE_INFINITY;
   const myEntry = options?.myEntry ?? null;
-
   const stripLocal = Boolean(myEntry && myEntry.uid !== 'local');
+
+  if (
+    !options?.forceRefresh &&
+    rawPublicCache &&
+    Date.now() - rawPublicCache.fetchedAtMs < CACHE_TTL_MS
+  ) {
+    const combined = rankEntries(
+      myEntry ? [...rawPublicCache.entries, myEntry] : rawPublicCache.entries,
+      categoryId,
+      maxEntries,
+      { stripLocal }
+    );
+    savePersistedCacheBucket(categoryId, {
+      fetchedAtMs: rawPublicCache.fetchedAtMs,
+      entries: combined,
+      source: 'live',
+    });
+    const champion = persistChampionIfTop(categoryId, combined[0] ?? null);
+    return {
+      entries: combined,
+      source: 'live',
+      champion,
+      syncedToCloud: true,
+      errorKind: 'none',
+    };
+  }
 
   const memCached = categoryCache.get(categoryId);
   if (
@@ -1388,40 +1424,36 @@ export async function fetchLeaderboard(
   let fetchErrorKind: LeaderboardSyncErrorKind = 'none';
 
   try {
-    const q = query(
-      colRef,
-      where('visibility', '==', 'public'),
-      orderBy(field, 'desc'),
-      limit(maxEntries)
-    );
-    const snap = await getDocs(q);
-    liveRows = snap.docs.map((d) => parseEntryDoc(d.data() as Record<string, unknown>, d.id));
-  } catch (err) {
-    const code = (err as { code?: string })?.code ?? '';
-    const msg = err instanceof Error ? err.message : String(err);
-    // Fallback when Firestore lacks a composite index for (visibility, metricField)
-    if (
-      code === 'failed-precondition' ||
-      code === 'invalid-argument' ||
-      msg.toLowerCase().includes('index')
-    ) {
-      try {
-        const fallbackQ = query(colRef, where('visibility', '==', 'public'), limit(500));
-        const fallbackSnap = await getDocs(fallbackQ);
-        liveRows = fallbackSnap.docs.map((d) =>
-          parseEntryDoc(d.data() as Record<string, unknown>, d.id)
-        );
-      } catch (fallbackErr) {
-        fetchErrorKind = classifyFirestoreError(fallbackErr);
-        liveRows = null;
+    const PAGE_SIZE = 500;
+    const MAX_PAGES = 20;
+    const collected: LeaderboardEntry[] = [];
+    let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const q: Query<DocumentData> = cursor
+        ? query(colRef, where('visibility', '==', 'public'), startAfter(cursor), limit(PAGE_SIZE))
+        : query(colRef, where('visibility', '==', 'public'), limit(PAGE_SIZE));
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      for (const d of snap.docs) {
+        collected.push(parseEntryDoc(d.data() as Record<string, unknown>, d.id));
       }
-    } else {
-      fetchErrorKind = classifyFirestoreError(err);
-      liveRows = null;
+      if (snap.docs.length < PAGE_SIZE) {
+        break;
+      }
+      cursor = snap.docs[snap.docs.length - 1];
     }
+    liveRows = collected;
+  } catch (err) {
+    fetchErrorKind = classifyFirestoreError(err);
+    liveRows = null;
   }
 
   if (liveRows !== null) {
+    const fetchedAtMs = Date.now();
+    rawPublicCache = {
+      fetchedAtMs,
+      entries: liveRows,
+    };
     const combined = rankEntries(
       myEntry ? [...liveRows, myEntry] : liveRows,
       categoryId,
@@ -1429,7 +1461,7 @@ export async function fetchLeaderboard(
       { stripLocal }
     );
     savePersistedCacheBucket(categoryId, {
-      fetchedAtMs: Date.now(),
+      fetchedAtMs,
       entries: combined,
       source: 'live',
     });
