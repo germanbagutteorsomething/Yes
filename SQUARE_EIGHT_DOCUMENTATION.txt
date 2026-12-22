@@ -30,7 +30,9 @@ TABLE OF CONTENTS
 17. PROCEDURAL WEB AUDIO ENGINE (10+ INDEPENDENT SYNTHS, ZERO EXTERNAL MP3S)
 18. FIREBASE AUTHENTICATION, FIRESTORE SCHEMAS & SECURITY RULES
 19. LOCALSTORAGE PERSISTENCE, FULLSCREEN, MOBILE & TOUCH SYSTEMS
-20. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
+20. GAME 12–15: BATCAVE, BLOCK BLAST, BRICK BLITZ & DINO RUNNER
+21. ACCENT COLOR THEME SYSTEM & ARCADE HUB UI ARCHITECTURE
+22. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
 
 
 ================================================================================
@@ -40,37 +42,45 @@ SquareEight is a modular single-page React + TypeScript PWA mounted via
 `src/main.tsx` -> `src/components/ErrorBoundary.tsx` -> `src/App.tsx`.
 
 Top-level navigation switches seamlessly between the Arcade Hub (`GamesHub.tsx`),
-the Admin/Spectator overlays, and all 11 playable game modules (`ArcadeGameId`):
-  1.  `chess`    -> Integrated in `src/App.tsx` (Play, Puzzles, Learn, Endgames,
-                    Archive, Opening Coach, Live Coach, Online)
-  2.  `ski`      -> `src/components/SkiGameWorkspace.tsx`      + `src/ski/*`
-  3.  `pool`     -> `src/components/PoolGameWorkspace.tsx`     + `onlinePoolService.ts`
-  4.  `heist`    -> `src/components/HeistGameWorkspace.tsx`    + `src/heist/*`
-  5.  `drift`    -> `src/components/DriftGameWorkspace.tsx`    + `src/drift/*` + `onlineDriftService.ts`
-  6.  `brawl`    -> `src/components/BrawlGameWorkspace.tsx`    + `BrawlCanvasArena.tsx` + `src/data/brawlData.ts`
-  7.  `striker`  -> `src/components/StrikerGameWorkspace.tsx`  + `src/striker/*`
-  8.  `referee`  -> `src/components/RefereeGameWorkspace.tsx`  + `src/referee/*`
-  9.  `sketch`   -> `src/components/SketchGameWorkspace.tsx`   + `SketchCanvasBoard.tsx` + `onlineSketchService.ts`
-  10. `hookshot` -> `src/components/HookshotGameWorkspace.tsx` + `src/engine/hookshot*.ts` + `src/data/hookshotLevels.ts`
-  11. `autobahn` -> `src/components/AutobahnGameWorkspace.tsx` + `src/engine/autobahn*.ts`
+the unified Leaderboards view (`LeaderboardWorkspace.tsx`), the Admin/Spectator
+overlays, and all 16 playable game modules (`ArcadeGameId`):
+  1.  `chess`      -> Integrated in `src/App.tsx` (Play, Puzzles, Learn, Endgames,
+                      Archive, Opening Coach, Live Coach, Online)
+  2.  `ski`        -> `src/components/SkiGameWorkspace.tsx`        + `src/ski/*`
+  3.  `pool`       -> `src/components/PoolGameWorkspace.tsx`       + `onlinePoolService.ts`
+  4.  `heist`      -> `src/components/HeistGameWorkspace.tsx`      + `src/heist/*`
+  5.  `drift`      -> `src/components/DriftGameWorkspace.tsx`      + `src/drift/*` + `onlineDriftService.ts`
+  6.  `brawl`      -> `src/components/BrawlGameWorkspace.tsx`      + `BrawlCanvasArena.tsx` + `src/data/brawlData.ts`
+  7.  `striker`    -> `src/components/StrikerGameWorkspace.tsx`    + `src/striker/*`
+  8.  `referee`    -> `src/components/RefereeGameWorkspace.tsx`    + `src/referee/*`
+  9.  `sketch`     -> `src/components/SketchGameWorkspace.tsx`     + `SketchCanvasBoard.tsx` + `onlineSketchService.ts`
+  10. `hookshot`   -> `src/components/HookshotGameWorkspace.tsx`   + `src/engine/hookshot*.ts` + `src/data/hookshotLevels.ts`
+  11. `autobahn`   -> `src/components/AutobahnGameWorkspace.tsx`   + `src/engine/autobahn*.ts`
+  12. `batcave`    -> `src/components/BatCaveGameWorkspace.tsx`    + `src/types/batcave.ts`
+  13. `blockblast` -> `src/components/BlockBlastGameWorkspace.tsx` + `src/types/blockblast.ts`
+  14. `brickblitz` -> `src/components/BrickBlitzGameWorkspace.tsx` + `src/types/brickblitz.ts`
+  15. `dinorunner` -> `src/components/DinoRunnerGameWorkspace.tsx` + `src/types/dinorunner.ts`
+  16. `casino`     -> `src/components/CasinoGameWorkspace.tsx`     + `src/types/casino.ts`
+                      + `public/assets/aistudio/grand-salon-casino_2_2765cee7.html`
 
 Core Architectural Principles:
 - Client-side first & offline-capable: Stockfish 19 WASM, all 2D/3D engines,
   physics loops, bots, and procedural audio run locally in the browser with no
   backend required for solo or pass-and-play modes.
 - Cloud-backed realtime multiplayer & Live-Ops: Online Chess, Pool 2.0, Drift,
-  SketchRush, live solo spectating, player presence, bans, PMs, alerts, feedback
-  reports, and admin RBAC run on Firebase Auth + Cloud Firestore protected by
-  strict declarative rules (`firestore.rules`).
+  SketchRush, unified cross-player Leaderboards (`/leaderboards/{userId}`),
+  live solo spectating, player presence, bans, PMs, alerts, feedback reports,
+  and admin RBAC run on Firebase Auth + Cloud Firestore protected by strict
+  declarative rules (`firestore.rules`).
 - Lazy code splitting: `src/utils/lazyChunks.ts` and `vite.config.ts`
   `manualChunks` split heavy vendor libraries (`vendor-three`, `vendor-firebase`,
   `vendor-chess`, `vendor-react`, `vendor-icons`) and game workspaces.
 - Strict separation of concerns:
-  * `src/types/`      -> TypeScript contracts, specs, catalogs (12 files)
+  * `src/types/`      -> TypeScript contracts, specs, catalogs (17 files)
   * `src/data/`       -> Static courses, lessons, puzzles, words, tracks (11 files)
-  * `src/engine/`     -> Headless engines, Stockfish/AI, Firestore APIs (14 files)
-  * `src/utils/`      -> Storage, XP/dailies, Elo, variants, explainers, audio (18 files)
-  * `src/components/` -> Workspace UIs, HUDs, lobbies, admin modals (39 files)
+  * `src/engine/`     -> Headless engines, Stockfish/AI, Firestore APIs (15 files)
+  * `src/utils/`      -> Storage, XP/dailies, Elo, variants, explainers, audio (22 files)
+  * `src/components/` -> Workspace UIs, HUDs, lobbies, admin modals (46 files)
   * `src/ski/`, `src/heist/`, `src/drift/`, `src/striker/`, `src/referee/` -> Viewports & models
   * `src/hooks/`      -> Fullscreen, live spectator reporting, online status, PWA install (4 files)
 
@@ -109,7 +119,11 @@ and `index.html`:
     `public/stockfish/stockfish-19-lite-single.js` and `.wasm` for offline AI/analysis.
   * `navigateFallbackDenylist` excludes `/sitemap.xml` and `/robots.txt`.
   * Runtime `CacheFirst` caches Google Fonts for 365 days.
-  * `devOptions.enabled: true` (`type: 'module'`).
+  * `devOptions.enabled: false` (disabled in dev so sandboxed previews are never
+    blocked by `dev-dist/sw.js` or `vite-plugin-pwa:register-dev-sw` HMR hooks
+    when `DISABLE_HMR=true`). `src/main.tsx` registers the SW and reload
+    listener only in `import.meta.env.PROD`, and in dev unregisters any stale
+    service workers and deletes `workbox`/`precache` caches.
 - Manual Vendor Chunks (`vite.config.ts`):
   * `three` -> `vendor-three`
   * `firebase` -> `vendor-firebase`
@@ -130,21 +144,26 @@ Implemented across `src/components/GamesHub.tsx`, `src/types/arcade.ts`, and
 `src/utils/arcadeProgress.ts`.
 
 3.1 Hub Dashboard (`GamesHub.tsx`)
-- Displays launch cards for all 11 games with cover art, live per-game stats
-  pulled from `localStorage`, featured game spotlight (configurable via Admin
-  Live-Ops `arcadeConfig.featuredGame`), disabled-game maintenance gating
-  (`disabledGames`), daily challenge cards, bonus live-ops quest banner, promo
-  code redemption box, and the cross-game XP Locker.
+- Displays launch cards for all 15 games with cover art, live per-game stats
+  pulled from `localStorage`, featured game carousel spotlight (configurable via
+  Admin Live-Ops `arcadeConfig.featuredGame`, with defensive fallback),
+  disabled-game maintenance gating (`disabledGames`), daily challenge cards,
+  bonus live-ops quest banner, promo code redemption box, and the cross-game
+  XP Locker. Note: `blockblast`, `brickblitz`, and `dinorunner` cards preserve
+  German descriptions.
 
 3.2 Deterministic Daily Challenges & Live-Ops Bonus Quests (`arcadeProgress.ts`)
 - Uses `YYYY-MM-DD` date keys and deterministic FNV-1a seeding (`hashSeed`) to
-  select daily goals across all 11 games.
-- Tracks 22 distinct `DailyChallengeMetric` counters:
+  select daily goals across all 15 games.
+- Tracks 30 distinct `DailyChallengeMetric` counters:
   `puzzlesSolved`, `chessWins`, `skiRuns`, `skiBestScore`, `poolWins`,
   `poolBallsPotted`, `heistRuns`, `heistBestScore`, `driftRaces`,
   `driftBestScore`, `brawlWins`, `brawlKos`, `strikerGoals`, `strikerWins`,
   `refereeMatches`, `refereeAccurateCalls`, `sketchGuesses`, `sketchWins`,
-  `hookshotDeliveries`, `hookshotMedals`, `autobahnKm`, `autobahnQuests`.
+  `hookshotDeliveries`, `hookshotMedals`, `autobahnKm`, `autobahnQuests`,
+  `batcaveRuns`, `batcaveBestScore`, `blockblastLines`, `blockblastBestScore`,
+  `brickblitzBricks`, `brickblitzBestScore`, `dinorunnerRuns`,
+  `dinorunnerBestScore`.
 - Supports Admin Live-Ops **XP Multiplier**, **Bonus Quest**, **Promo Codes**,
   **Individual XP Reset**, and **Global XP/Unlock Reset** epochs tracked via:
   * `sq8_applied_global_xp_epoch_v1`
@@ -576,6 +595,10 @@ reused noise buffers (100% offline compatible, zero MP3/WAV fetches):
 - `src/utils/strikerAudio.ts`     -> Kick thump, post ping, net swish, crowd roar
 - `src/utils/refereeAudio.ts`     -> Whistle blasts, card pull, crowd reactions, VAR
 - `src/utils/sketchAudio.ts`      -> Brush tick, guess ding, timer warning, round win
+- `src/utils/batCaveAudio.ts`     -> Cave flight, flap/boost, obstacle, pickup SFX
+- `src/utils/blockBlastAudio.ts`  -> Block snap, line clear combos, game over SFX
+- `src/utils/brickBlitzAudio.ts`  -> Paddle bounce, brick break, power-up SFX
+- `src/utils/dinoRunnerAudio.ts`  -> Jump, duck, milestone chime, collision SFX
 - `src/engine/hookshotAudio.ts`   -> Hook launch, latch clank, wind whoosh, delivery
 - `src/engine/autobahnAudio.ts`   -> Engine voices (`i4`/`i6`/`tdi`/`flat6`/`v10`),
                                      independent compressed radio bus, Martinshorn
@@ -589,12 +612,18 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 `firestore.rules`, `firestore.rules.test.ts`, `eslint.config.mjs`.
 
 - Auth: Anonymous Guest or Google OAuth.
+- Project: `buoyant-totality-b5v9p`
 - Database: `ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`
   (`experimentalForceLongPolling: true` for iframe compatibility).
+- Deployment status: `firestore.rules` passes `npx eslint firestore.rules` cleanly
+  and was deployed to `buoyant-totality-b5v9p` (including `/leaderboards/{userId}`
+  with `casinoBestProfit` and `guest -> google` `accountType` transitions) on
+  2026-12-22.
 - Root default-deny rule (`allow read, write: if false;`).
 - Complete Firestore Collections (`firestore.rules`):
-  * Core & Moderation:
+  * Core, Leaderboards & Moderation:
     - `/users/{userId}`
+    - `/leaderboards/{userId}`
     - `/onlinePresence/{userId}`
     - `/bannedUsers/{userId}`
     - `/xpResets/{userId}`
@@ -628,8 +657,9 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - `squareeight_puzzles_v1`            -> Solved puzzle IDs, streak, best streak
 - `squareeight_endgames_v1`           -> Completed endgame drill IDs
 - `squareeight_learn_v1`              -> Completed Learn lessons & vision streaks
-- `squareeight_prefs_v1`              -> Theme, sound, board/piece sets, anim speed,
-                                         victory FX, montage style, title, ski physics
+- `squareeight_prefs_v1`              -> Theme, accentColor (8 presets), sound,
+                                         board/piece sets, anim speed, victory FX,
+                                         montage style, title, ski physics
 - `squareeight_ski_progress_v1`       -> Slopes, suits, altitude cap, medals, ghosts
 - `squareeight_heist_progress_v1`     -> Wallet cash, upgrades, starter cars, PBs
 - `squareeight_drift_v1`              -> Tracks, liveries, best times/scores, ghosts
@@ -641,6 +671,18 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - `squareeight_autobahn_v1`           -> Cash, owned/selected car, transmission, time,
                                          radio, trafficDensity (default 90), mobile
                                          controls, graphics quality, driving stats
+- `squareeight_batcave_v1`            -> BatCave progress, runs, best scores
+- `squareeight_blockblast_v1`         -> Block Blast progress, lines, best scores
+- `squareeight_brickblitz_v1`         -> Brick Blitz progress, bricks, best scores
+- `squareeight_dinorunner_v1`         -> Dino Runner progress, runs, best scores
+- `squareeight_casino_v1`             -> Grand Salon Casino progress & peak stats
+- `grand_salon_casino_v3`             -> Embedded Grand Salon Casino bankroll & state
+- `squareeight_my_leaderboard_v1`       -> Cached local leaderboard snapshot
+- `squareeight_leaderboards_cache_v1`   -> Cached public leaderboard rankings
+- `squareeight_leaderboard_champions_v1`-> Cached category champions
+- `squareeight_leaderboard_cloud_backfill_v1` -> Per-UID historical cloud backfill guard
+- `squareeight_online_nickname`       -> Player online nickname
+- `squareeight_nickname_saved_v1`     -> Initial nickname prompt completion flag
 - `sq8_applied_global_xp_epoch_v1`    -> Last applied global XP reset epoch
 - `sq8_applied_user_xp_nonce_v1`      -> Last applied user XP reset nonce
 - `sq8_claimed_bonus_quests_v1`       -> Claimed Live-Ops bonus quest IDs
@@ -655,7 +697,72 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 
 
 ================================================================================
-20. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
+20. GAMES 12–15: BATCAVE, BLOCK BLAST, BRICK BLITZ & DINO RUNNER
+================================================================================
+- `batcave` (BatCave):
+  * `src/components/BatCaveGameWorkspace.tsx`, `src/types/batcave.ts`,
+    `src/utils/batCaveAudio.ts`, storage `squareeight_batcave_v1`.
+  * Daily metrics: `batcaveRuns`, `batcaveBestScore`.
+- `blockblast` (Block Blast):
+  * `src/components/BlockBlastGameWorkspace.tsx`, `src/types/blockblast.ts`,
+    `src/utils/blockBlastAudio.ts`, storage `squareeight_blockblast_v1`.
+  * Daily metrics: `blockblastLines`, `blockblastBestScore`.
+  * Hub card copy preserved in German.
+- `brickblitz` (Brick Blitz):
+  * `src/components/BrickBlitzGameWorkspace.tsx`, `src/types/brickblitz.ts`,
+    `src/utils/brickBlitzAudio.ts`, storage `squareeight_brickblitz_v1`.
+  * Daily metrics: `brickblitzBricks`, `brickblitzBestScore`.
+  * Hub card copy preserved in German.
+- `dinorunner` (Dino Runner):
+  * `src/components/DinoRunnerGameWorkspace.tsx`, `src/types/dinorunner.ts`,
+    `src/utils/dinoRunnerAudio.ts`, storage `squareeight_dinorunner_v1`.
+  * Daily metrics: `dinorunnerRuns`, `dinorunnerBestScore`.
+  * Hub card copy preserved in German.
+
+
+================================================================================
+21. ACCENT COLOR THEME SYSTEM & ARCADE HUB UI ARCHITECTURE
+================================================================================
+21.1 Persistent Accent Color System
+- Files: `src/utils/storage.ts`, `src/index.css`, `index.html`, `src/App.tsx`,
+  `src/components/GamesHub.tsx`.
+- 8 curated presets (`ACCENT_COLOR_PRESETS`):
+  `emerald` (#047857, default), `sky` (#0369a1), `indigo` (#4338ca),
+  `violet` (#6d28d9), `rose` (#be123c), `orange` / Sunset (#c2410c),
+  `amber` / Gold (#a16207), `slate` (#334155).
+- `loadPreferences()` validates against `VALID_ACCENT_COLORS` and normalizes
+  legacy color names via `LEGACY_ACCENT_MAP`.
+- Pre-paint `<script>` in `index.html` reads `squareeight_prefs_v1.accentColor`
+  and sets `<html data-accent="...">` before React mounts (zero FOUC).
+- `src/index.css` overrides Tailwind v4 CSS variables `--color-emerald-50`
+  through `--color-emerald-950` per `:root[data-accent="..."]` and drives
+  `button:focus-visible, a:focus-visible` outlines from `var(--color-emerald-700)`
+  (dark mode `var(--color-emerald-400)`), updating buttons, active tabs, borders,
+  links, and progress indicators globally.
+- Pickers available in:
+  * Preferences modal in `src/App.tsx` (accessible 4x2 `radiogroup` swatches).
+  * Arcade Hub top utility bar in `src/components/GamesHub.tsx` (compact
+    popover `role="menu"` with `menuitemradio` items, outside-click & Escape).
+
+21.2 Arcade Hub UI Refinement (`src/components/GamesHub.tsx`)
+- Borderless single-row utility bar (`SquareEight Arcade · 15 Games · Offline &
+  Online Ready`, plus Install, Accent swatch popover, Sound, Theme, Preferences,
+  Report, Admin).
+- Full-bleed cinematic featured banner (`min-h-[360px] sm:min-h-[420px]`) with
+  `animate-sq8-spotlight-in`, gradient scrims, subtle accent blur glow,
+  top-right prev/next carousel arrows, unboxed kicker, balanced headline, ONE
+  focal accent CTA, quiet `Browse all 15 games` link, bottom-right progress
+  indicator bars (`role="tablist"`), and defensive `activeSpotlight` fallback
+  (`spotlightGames[spotlightId] ?? spotlightGames.sketch`).
+- Open hairline 4-column stats strip (`border-y ... rounded-xl`).
+- Secondary worlds catalog expanded to a 3-column desktop grid
+  (`md:grid-cols-2 lg:grid-cols-3 gap-5`).
+- Uniform calmer tinted Play buttons across all 15 game cards
+  (`bg-stone-100 dark:bg-stone-800/80` shifting to accent fill on hover).
+
+
+================================================================================
+22. COMPLETE FILE-BY-FILE REPOSITORY INVENTORY
 ================================================================================
 Root:
   AGENTS.md, README.md, SECURITY.md, security_spec.md, SQUARE_EIGHT_DOCUMENTATION.txt
@@ -672,13 +779,16 @@ Entry & Core (`src/`):
 Hooks (`src/hooks/`):
   useFullscreen.ts, useLiveArcadeReporter.ts, useOnlineStatus.ts, usePWAInstall.ts
 
-Components (`src/components/` — 39 files):
+Components (`src/components/` — 46 files):
   AdminLiveSpectatorView.tsx, AdminPanelModal.tsx, ArchiveWorkspace.tsx,
-  AutobahnGameWorkspace.tsx, BrawlCanvasArena.tsx, BrawlFighterSpriteBadge.tsx,
-  BrawlGameWorkspace.tsx, BrilliantMontageOverlay.tsx, ChessBoard.tsx,
+  AutobahnGameWorkspace.tsx, BatCaveGameWorkspace.tsx,
+  BlockBlastGameWorkspace.tsx, BrawlCanvasArena.tsx, BrawlFighterSpriteBadge.tsx,
+  BrawlGameWorkspace.tsx, BrickBlitzGameWorkspace.tsx,
+  BrilliantMontageOverlay.tsx, CasinoGameWorkspace.tsx, ChessBoard.tsx,
   ChessPieceSvg.tsx, ChessStartScreen.tsx, CrazyhousePocketBar.tsx,
-  DriftGameWorkspace.tsx, EndgamesWorkspace.tsx, ErrorBoundary.tsx, EvalBar.tsx,
-  GamesHub.tsx, HeistGameWorkspace.tsx, HookshotGameWorkspace.tsx,
+  DinoRunnerGameWorkspace.tsx, DriftGameWorkspace.tsx, EndgamesWorkspace.tsx,
+  ErrorBoundary.tsx, EvalBar.tsx, GamesHub.tsx, HeistGameWorkspace.tsx,
+  HookshotGameWorkspace.tsx, JumpscareOverlay.tsx, LeaderboardWorkspace.tsx,
   LearnWorkspace.tsx, LiveCoachPanel.tsx, LoadingScreen.tsx,
   MatchAnalysisPanel.tsx, MoveHistoryPanel.tsx, OfflineIndicator.tsx,
   OnlineChessChatPanel.tsx, OnlineChessPanel.tsx, OpeningCoachPanel.tsx,
@@ -695,24 +805,26 @@ Components (`src/components/` — 39 files):
   src/ski/      -> SkiViewport.tsx, skierModel.ts
   src/striker/  -> StrikerViewport.tsx, strikerModels.ts
 
-Engines & Services (`src/engine/` — 14 files):
+Engines & Services (`src/engine/` — 15 files):
   adminService.ts, autobahnAudio.ts, autobahnEngine.ts, autobahnModels.ts,
   autobahnWorld.ts, botService.ts, hookshotAudio.ts, hookshotEngine.ts,
-  onlineChessService.ts, onlineDriftService.ts, onlinePoolService.ts,
-  onlineSketchService.ts, stockfishService.ts, variantAi.ts
+  leaderboardService.ts, onlineChessService.ts, onlineDriftService.ts,
+  onlinePoolService.ts, onlineSketchService.ts, stockfishService.ts, variantAi.ts
 
 Data Catalogs (`src/data/` — 11 files):
   brawlData.ts, driftTracks.ts, endgames.ts, hookshotLevels.ts, learnLessons.ts,
   openingCoach.ts, openings.ts, poolTrickShots.ts, puzzles.ts, sketchWords.ts,
   skiMaps.ts
 
-Types (`src/types/` — 12 files):
-  admin.ts, arcade.ts, autobahn.ts, brawl.ts, chess.ts, drift.ts, heist.ts,
+Types (`src/types/` — 17 files):
+  admin.ts, arcade.ts, autobahn.ts, batcave.ts, blockblast.ts, brawl.ts,
+  brickblitz.ts, casino.ts, chess.ts, dinorunner.ts, drift.ts, heist.ts,
   hookshot.ts, referee.ts, sketch.ts, ski.ts, striker.ts
 
-Utilities (`src/utils/` — 18 files):
-  arcadeProgress.ts, bombChess.ts, brawlAudio.ts, chessMoveExplainer.ts,
-  crazyhouse.ts, driftAudio.ts, elo.ts, heistAudio.ts, lazyChunks.ts,
+Utilities (`src/utils/` — 22 files):
+  arcadeProgress.ts, batCaveAudio.ts, blockBlastAudio.ts, bombChess.ts,
+  brawlAudio.ts, brickBlitzAudio.ts, chessMoveExplainer.ts, crazyhouse.ts,
+  dinoRunnerAudio.ts, driftAudio.ts, elo.ts, heistAudio.ts, lazyChunks.ts,
   liveCoachEngine.ts, poolAudio.ts, refereeAudio.ts, sketchAudio.ts,
   skiAudio.ts, sound.ts, storage.ts, strikerAudio.ts, variants.ts
 

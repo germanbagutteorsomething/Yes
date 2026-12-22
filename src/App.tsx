@@ -9,6 +9,7 @@ import {
   Blocks,
   BookOpen,
   CarFront,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -284,6 +285,7 @@ import {
 } from './utils/liveCoachEngine';
 import { playChessSound, stopBrilliantEditMusic } from './utils/sound';
 import {
+  ACCENT_COLOR_PRESETS,
   clearSavedMatches,
   deleteSavedMatch,
   loadChessElo,
@@ -297,6 +299,7 @@ import {
   saveMatchToHistory,
   savePreferences,
   updateMatchAnalysisInHistory,
+  type AccentColor,
 } from './utils/storage';
 import {
   computeFogVisibleSquares,
@@ -480,6 +483,9 @@ export default function App() {
 
   // Preferences (persisted)
   const [darkMode, setDarkMode] = useState<boolean>(initialPrefs.darkMode);
+  const [accentColor, setAccentColor] = useState<AccentColor>(
+    initialPrefs.accentColor ?? 'emerald'
+  );
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initialPrefs.soundEnabled);
   const [boardTheme, setBoardTheme] = useState<BoardTheme>(initialPrefs.boardTheme);
   const [pieceSet, setPieceSet] = useState<PieceSet>(initialPrefs.pieceSet);
@@ -1757,23 +1763,25 @@ export default function App() {
         ? false
         : darkMode;
 
-  // Persist UI preferences & sync <html>.dark
+  // Persist UI preferences & sync <html>.dark + data-accent
   useEffect(() => {
     const root = document.documentElement;
     if (effectiveDarkMode) root.classList.add('dark');
     else root.classList.remove('dark');
+    root.setAttribute('data-accent', accentColor);
 
     const prevPrefs = loadPreferences();
     savePreferences({
       ...prevPrefs,
       darkMode,
+      accentColor,
       soundEnabled,
       boardTheme,
       pieceSet,
       skiLegacyPhysics,
       animationSpeed,
     });
-  }, [animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
+  }, [accentColor, animationSpeed, boardTheme, darkMode, effectiveDarkMode, pieceSet, skiLegacyPhysics, soundEnabled]);
 
   // Listen for global +XP toast notifications
   useEffect(() => {
@@ -5708,6 +5716,8 @@ export default function App() {
             onSelectCasino={handleSelectCasino}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={() => setDarkMode((d) => !d)}
+            accentColor={accentColor}
+            onChangeAccentColor={setAccentColor}
             soundEnabled={soundEnabled}
             onToggleSound={() => setSoundEnabled((s) => !s)}
             onOpenSettings={() => setSettingsOpen(true)}
@@ -7504,6 +7514,45 @@ export default function App() {
                   >
                     {darkMode ? 'Dark' : 'Light'}
                   </button>
+                </div>
+
+                <div className="space-y-2.5 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-stone-800 dark:text-stone-200">
+                      Accent Color
+                    </span>
+                    <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                      {ACCENT_COLOR_PRESETS.find((p) => p.id === accentColor)?.label ?? 'Emerald'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Accent color">
+                    {ACCENT_COLOR_PRESETS.map((preset) => {
+                      const active = accentColor === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setAccentColor(preset.id)}
+                          className={`flex items-center gap-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            active
+                              ? 'border-emerald-700 dark:border-emerald-400 bg-emerald-50 dark:bg-emerald-950/35 text-emerald-900 dark:text-emerald-200'
+                              : 'border-stone-200 dark:border-stone-700/80 bg-stone-50 dark:bg-stone-900/70 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
+                          }`}
+                        >
+                          <span
+                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ring-1 ring-black/10 dark:ring-white/15"
+                            style={{ backgroundColor: preset.swatchHex }}
+                            aria-hidden="true"
+                          >
+                            {active && <Check className="w-2.5 h-2.5 text-white stroke-[3]" />}
+                          </span>
+                          <span className="truncate">{preset.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

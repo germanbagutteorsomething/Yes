@@ -14,13 +14,13 @@ For full feature-by-feature prose documentation, see [`SQUARE_EIGHT_DOCUMENTATIO
 
 | Layer | Technology & Key Files |
 | --- | --- |
-| UI & Styling | React 19.0.1, Tailwind CSS v4.3.3 (`@import "tailwindcss";` in `src/index.css`), `lucide-react`, `motion` |
-| Build & PWA | Vite 8.3.0 (`base: './'`), `vite-plugin-pwa` (Workbox precache limit 8 MB), `vite.config.ts` |
+| UI & Styling | React 19.0.1, Tailwind CSS v4.3.3 (`@import "tailwindcss";` in `src/index.css`), `lucide-react`, `motion`, 8-preset CSS-variable Accent Color system (`:root[data-accent="*"]`) |
+| Build & PWA | Vite 8.3.0 (`base: './'`), `vite-plugin-pwa` (Workbox precache limit 8 MB, `devOptions.enabled: false`), `vite.config.ts` |
 | TypeScript | TS 7.0.2 (`noEmit`, `isolatedModules`, `allowImportingTsExtensions: true`, `@/*` -> repo root `./*`) |
 | 3D / Engines | `three` 0.187.0 (Autobahn, Ski, Heist, Drift, Striker), `chess.js` 1.4.0, `stockfish` 19 (`public/stockfish/*`) |
 | Backend / Live | Firebase 13.4.0 (`src/firebase.ts`, `firestore.rules`, `firebase-blueprint.json`) |
 | Local State | `localStorage` (`src/utils/storage.ts` & `src/utils/arcadeProgress.ts`) |
-| Audio | 11 procedural Web Audio API synthesizers (zero external audio files) |
+| Audio | 15 procedural Web Audio API synthesizers + embedded HTML audio in Casino |
 
 **Dev Server**: Managed externally on port `3000` (`npm run dev` runs `vite --port=3000 --host=0.0.0.0`; HMR respects `DISABLE_HMR`). **Never** spawn long-running dev servers or watch processes directly.
 
@@ -66,7 +66,7 @@ Important config details:
     ├── firebase.ts                  # Firebase Auth + Firestore init (experimentalForceLongPolling: true)
     ├── index.css                    # Tailwind v4 entry, touch-action rules, keyframes
     ├── hooks/                       # useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall
-    ├── components/ (45 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin & PM modals
+    ├── components/ (46 files)       # Game workspaces, Chess panels, GamesHub, LeaderboardWorkspace, Admin & PM modals
     ├── drift/                       # DriftViewport.tsx, driftModels.ts
     ├── heist/                       # HeistViewport.tsx, cityLayout.ts, heistModels.ts
     ├── referee/                     # RefereePitchCanvas.tsx, VarReplayModal.tsx, referee{Models,Poses,Simulation}.ts
@@ -133,10 +133,9 @@ Project ID: `buoyant-totality-b5v9p`
 Database ID: `ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`
 Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for sandboxed iframe stability.
 
-### Pending Firebase Rules Deployment (Agent Handoff)
-- **`firestore.rules`**, **`DRAFT_firestore.rules`**, **`firebase-blueprint.json`**, **`security_spec.md`**, and **`firestore.rules.test.ts`** are already updated, synchronized, and pass `npx eslint firestore.rules`, `npm run lint`, and `npm run build` for the `leaderboards/{userId}` collection (including `casinoBestProfit` and `guest -> google` `accountType` transitions).
-- **Action needed by a Firebase-connected agent**: Deploy **`firestore.rules`** to Firebase project **`buoyant-totality-b5v9p`** (database **`ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`**) via `DeployRules` / `firebase deploy --only firestore:rules` (ensure `firebase.json` targets that database ID if deploying via CLI). Earlier AI Studio `DeployRules` attempts failed only due to missing caller IAM on `buoyant-totality-b5v9p`.
-- Status note: Until `firestore.rules` is deployed on `buoyant-totality-b5v9p`, `/leaderboards/{userId}` reads/writes return `permission-denied` and `LeaderboardWorkspace.tsx` falls back to device-saved rankings.
+### Firebase Rules Deployment Status
+- **`firestore.rules`**, **`DRAFT_firestore.rules`**, **`firebase-blueprint.json`**, **`security_spec.md`**, and **`firestore.rules.test.ts`** are synchronized for the `leaderboards/{userId}` collection (including `casinoBestProfit` and `guest -> google` `accountType` transitions).
+- **Deployed**: `firestore.rules` passed `npx eslint firestore.rules` with zero errors and was deployed to Firebase project **`buoyant-totality-b5v9p`** (database **`ai-studio-squareeight-a949b75b-1288-4d22-bc98-920d59c3f707`**) via `DeployRules` on 2026-12-22.
 
 ### Complete Collection Map (`firestore.rules` & `firebase-blueprint.json`)
 - **Users, Leaderboards & Safety**: `users/{userId}`, `leaderboards/{userId}`, `onlinePresence/{userId}`, `bannedUsers/{userId}`, `xpResets/{userId}`
@@ -204,12 +203,22 @@ Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for s
 - **Keybindings**: `W/S`/`↑/↓` Gas/Brake · `A/D`/`←/→` Steer · `E`/`Shift` Shift Up · `Q`/`CtrlLeft` Shift Down · `T` Auto/Manual · `L` Headlights · `H` Horn · `Z`/`[` & `X`/`]` Blinkers · `U` Enter Polizei / Toggle Lights · `G` Pull Over · `N` Request Call · `Enter` Take Exit · `P`/`Esc` Pause · `F` Fullscreen · `M` Next Radio Station.
 - **HUD sync rule**: Whenever changing `AutobahnHudSnapshot` in `src/types/autobahn.ts`, update both `emitHud()` (`autobahnEngine.ts`) and `DEFAULT_HUD` (`AutobahnGameWorkspace.tsx`).
 
+### 7.4 Accent Color System & Dev SW Guard
+- **Accent Color Theme System** (`src/utils/storage.ts`, `src/index.css`, `index.html`, `src/App.tsx`, `src/components/GamesHub.tsx`):
+  - `AccentColor` union (`'emerald' | 'sky' | 'indigo' | 'violet' | 'rose' | 'orange' | 'amber' | 'slate'`) and `ACCENT_COLOR_PRESETS` (with `LEGACY_ACCENT_MAP` normalization in `loadPreferences()`).
+  - Pre-paint `<script>` in `index.html` reads `squareeight_prefs_v1.accentColor` and sets `document.documentElement.setAttribute('data-accent', accent)` before first paint (default `'emerald'`).
+  - `src/index.css` overrides `--color-emerald-50` through `--color-emerald-950` per `:root[data-accent="..."]`. Pickers live in both `App.tsx` Preferences and `GamesHub.tsx`.
+- **Preview Loading Stability (`vite.config.ts`, `src/main.tsx`)**:
+  - `VitePWA` uses `devOptions: { enabled: false }` and `src/main.tsx` registers SW only in `import.meta.env.PROD` while cleaning stale dev SW/caches.
+
 ---
 
-## 8. Editing Checklist
+## 8. Editing Checklist & Mandatory Doc Sync
 
-1. Inspect only the target files/lines (`grep` first on large files).
-2. Keep types, `DEFAULT_HUD` defaults, `storage.ts`, and `arcadeProgress.ts` in sync.
-3. If editing `firestore.rules`, check `firebase-blueprint.json` and run `npx eslint firestore.rules`.
-4. Run `npm run lint` and `npm run build` together before finishing (both must exit `0`).
-5. Keep user-facing summaries concise (2–3 plain-language sentences unless technical detail is requested).
+1. **Always read `AGENTS.md` and `SQUARE_EIGHT_DOCUMENTATION.txt` before starting work** to catch external changes and stay aligned with current architecture.
+2. Inspect only the target files/lines (`grep` first on large files).
+3. Keep types, `DEFAULT_HUD` defaults, `storage.ts`, and `arcadeProgress.ts` in sync.
+4. If editing `firestore.rules`, check `firebase-blueprint.json` and run `npx eslint firestore.rules` and deploy rules.
+5. Run `npm run lint` and `npm run build` together before finishing (both must exit `0`).
+6. **Always update both `AGENTS.md` and `SQUARE_EIGHT_DOCUMENTATION.txt` after finishing changes.**
+7. Keep user-facing summaries concise (2–3 plain-language sentences unless technical detail is requested).

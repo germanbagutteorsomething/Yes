@@ -60,7 +60,7 @@
       rel="stylesheet"
     />
     <script>
-      // Apply saved dark/light theme before first paint to prevent theme flash
+      // Apply saved dark/light theme and accent color before first paint to prevent flash
       (function() {
         try {
           var raw = window.localStorage.getItem('squareeight_prefs_v1');
@@ -70,6 +70,11 @@
           } else {
             document.documentElement.classList.remove('dark');
           }
+          var allowed = { emerald: 1, sky: 1, indigo: 1, violet: 1, rose: 1, orange: 1, amber: 1, slate: 1 };
+          var accent = prefs && typeof prefs.accentColor === 'string' && allowed[prefs.accentColor]
+            ? prefs.accentColor
+            : 'emerald';
+          document.documentElement.setAttribute('data-accent', accent);
         } catch (e) {}
       })();
     </script>
