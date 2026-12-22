@@ -442,6 +442,20 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         )}
 
+        {removeError && (
+          <div className="mt-3 rounded-xl border border-rose-300/70 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/30 px-3.5 py-2 text-xs text-rose-800 dark:text-rose-200 flex items-center justify-between gap-2">
+            <span>{removeError}</span>
+            <button
+              type="button"
+              onClick={() => setRemoveError(null)}
+              aria-label="Dismiss error"
+              className="p-0.5 rounded hover:bg-rose-200/50 dark:hover:bg-rose-900/50"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {!loading && dataSource === 'saved' && cloudErrorKind !== 'none' && (
           <div className="mt-3 rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
             {cloudErrorKind === 'permission-denied' ? (

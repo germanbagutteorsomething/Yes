@@ -2082,3 +2082,562 @@ export function applyManualStatsToLocalStorage(
   window.dispatchEvent(new CustomEvent(ARCADE_XP_CHANGED_EVENT));
 }
 
+
+export function removeLeaderboardEntryFromCache(uid: string): void {
+  const cleanUid = uid.trim();
+  if (!cleanUid) return;
+
+  if (rawPublicCache) {
+    rawPublicCache = {
+      ...rawPublicCache,
+      entries: rawPublicCache.entries.filter((e) => e.uid !== cleanUid),
+    };
+  }
+  for (const [catId, bucket] of categoryCache.entries()) {
+    categoryCache.set(catId, {
+      ...bucket,
+      entries: bucket.entries.filter((e) => e.uid !== cleanUid),
+    });
+  }
+
+  const persisted = loadPersistedCache();
+  let persistedChanged = false;
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    const bucket = persisted[cat.id];
+    if (bucket && bucket.entries.some((e) => e.uid === cleanUid)) {
+      persisted[cat.id] = {
+        ...bucket,
+        entries: bucket.entries.filter((e) => e.uid !== cleanUid),
+      };
+      persistedChanged = true;
+    }
+  }
+  if (persistedChanged) {
+    safeWriteStorage(CACHE_STORAGE_KEY, persisted);
+  }
+
+  const savedChampAll = safeReadStorage<Partial<Record<LeaderboardCategoryId, LeaderboardChampionRecord>>>(
+    CHAMPIONS_STORAGE_KEY,
+    {}
+  );
+  let champChanged = false;
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    const ch = savedChampAll[cat.id];
+    if (ch && ch.uid === cleanUid) {
+      delete savedChampAll[cat.id];
+      const remaining = persisted[cat.id]?.entries?.[0] ?? null;
+      if (remaining) {
+        const score = remaining[cat.metricField];
+        if (score > 0) {
+          savedChampAll[cat.id] = {
+            uid: remaining.uid,
+            nickname: remaining.nickname,
+            title: remaining.title,
+            score,
+            secondary: cat.formatSecondary(remaining),
+            crownedAtMs: Date.now(),
+            updatedAtMs: Date.now(),
+          };
+        }
+      }
+      champChanged = true;
+    }
+  }
+  if (champChanged) {
+    safeWriteStorage(CHAMPIONS_STORAGE_KEY, savedChampAll);
+  }
+
+  const savedMine = safeReadStorage<LeaderboardEntry | null>(MY_ENTRY_STORAGE_KEY, null);
+  if (savedMine && savedMine.uid === cleanUid && typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(MY_ENTRY_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  if (lastSyncedUid === cleanUid) {
+    lastSyncedSig = '';
+    remoteMergedUid = '';
+  }
+}
+
+export function upsertLeaderboardEntryInCache(entry: LeaderboardEntry): void {
+  if (!entry?.uid) return;
+  setLeaderboardSelfHidden(entry.uid, false);
+
+  if (rawPublicCache) {
+    const exists = rawPublicCache.entries.some((e) => e.uid === entry.uid);
+    rawPublicCache = {
+      ...rawPublicCache,
+      entries: exists
+        ? rawPublicCache.entries.map((e) => (e.uid === entry.uid ? entry : e))
+        : [entry, ...rawPublicCache.entries],
+    };
+  }
+  categoryCache.clear();
+
+  const persisted = loadPersistedCache();
+  let changed = false;
+  for (const cat of LEADERBOARD_CATEGORIES) {
+    const bucket = persisted[cat.id];
+    if (!bucket) continue;
+    const merged = rankEntries(
+      [...bucket.entries.filter((e) => e.uid !== entry.uid), entry],
+      cat.id,
+      Number.POSITIVE_INFINITY,
+      { stripLocal: entry.uid !== 'local' }
+    );
+    persisted[cat.id] = { ...bucket, entries: merged };
+    changed = true;
+  }
+  if (changed) {
+    safeWriteStorage(CACHE_STORAGE_KEY, persisted);
+  }
+
+  const savedMine = safeReadStorage<LeaderboardEntry | null>(MY_ENTRY_STORAGE_KEY, null);
+  if (savedMine && savedMine.uid === entry.uid) {
+    saveMyEntryLocally(entry);
+  }
+  if (lastSyncedUid === entry.uid) {
+    lastSyncedSig = getEntrySignature(entry);
+  }
+}
+
+export async function removeLeaderboardEntry(
+  uid: string,
+  options?: { isSelf?: boolean }
+): Promise<void> {
+  const cleanUid = uid.trim();
+  if (!cleanUid) throw new Error('Target UID is required.');
+
+  if (cleanUid !== 'local') {
+    await deleteDoc(doc(db, 'leaderboards', cleanUid));
+  }
+  if (options?.isSelf) {
+    setLeaderboardSelfHidden(cleanUid, true);
+  }
+  removeLeaderboardEntryFromCache(cleanUid);
+}
+
+export async function fetchLeaderboardEntryByUid(uid: string): Promise<LeaderboardEntry | null> {
+  const cleanUid = uid.trim();
+  if (!cleanUid || cleanUid === 'local') return null;
+  try {
+    const snap = await getDoc(doc(db, 'leaderboards', cleanUid));
+    if (!snap.exists()) return null;
+    return parseEntryDoc(snap.data() as Record<string, unknown>, snap.id);
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAllLeaderboardEntriesForModeration(
+  maxEntries = 200
+): Promise<LeaderboardEntry[]> {
+  const colRef = collection(db, 'leaderboards');
+  const q = query(colRef, where('visibility', '==', 'public'), limit(maxEntries));
+  const snap = await getDocs(q);
+  const rows = snap.docs.map((d) => parseEntryDoc(d.data() as Record<string, unknown>, d.id));
+  rawPublicCache = {
+    fetchedAtMs: Date.now(),
+    entries: rows,
+  };
+  return rows.sort((a, b) => b.xp - a.xp || b.updatedAtMs - a.updatedAtMs);
+}
+
+export type LeaderboardNumericField = Exclude<
+  keyof LeaderboardEntry,
+  'uid' | 'nickname' | 'title' | 'accountType' | 'visibility' | 'updatedAtMs'
+>;
+
+export interface LeaderboardStatFieldDef {
+  field: LeaderboardNumericField;
+  label: string;
+  group: string;
+  min: number;
+  max: number;
+}
+
+export const LEADERBOARD_STAT_FIELD_DEFS: LeaderboardStatFieldDef[] = [
+  { field: 'xp', label: 'Lifetime XP', group: 'Arcade Core', min: 0, max: 10_000_000 },
+  { field: 'streakDays', label: 'Daily Streak (days)', group: 'Arcade Core', min: 1, max: 36_500 },
+  { field: 'chessRating', label: 'Chess Elo Rating', group: 'Chess', min: 0, max: 4_000 },
+  { field: 'chessWins', label: 'Chess Wins', group: 'Chess', min: 0, max: 1_000_000 },
+  { field: 'driftBestScore', label: 'Best Drift Score', group: 'Apex Drift', min: 0, max: 50_000_000 },
+  { field: 'driftChampWins', label: 'Drift Championship Wins', group: 'Apex Drift', min: 0, max: 100_000 },
+  { field: 'skiBestScore', label: 'Ski Best Score', group: 'Cork7 Ski', min: 0, max: 50_000_000 },
+  { field: 'poolWins', label: 'Pool Match Wins', group: 'Pool 2.0', min: 0, max: 1_000_000 },
+  { field: 'poolBallsPotted', label: 'Balls Potted', group: 'Pool 2.0', min: 0, max: 10_000_000 },
+  { field: 'heistBestScore', label: 'Heist High Score', group: 'Metro Heist', min: 0, max: 100_000_000 },
+  { field: 'heistBestCash', label: 'Heist Best Cash ($)', group: 'Metro Heist', min: 0, max: 100_000_000 },
+  { field: 'brawlWins', label: 'Brawl Wins', group: 'Skybound Brawl', min: 0, max: 1_000_000 },
+  { field: 'brawlTotalKos', label: 'Brawl Total KOs', group: 'Skybound Brawl', min: 0, max: 10_000_000 },
+  { field: 'strikerGoals', label: 'Striker Total Goals', group: 'Striker 3D', min: 0, max: 1_000_000 },
+  { field: 'strikerBestSpeed', label: 'Fastest Shot (km/h)', group: 'Striker 3D', min: 0, max: 400 },
+  { field: 'refereeXp', label: 'Referee Official Pts', group: 'Referee Sim', min: 0, max: 10_000_000 },
+  { field: 'refereeBestAcc', label: 'Best Accuracy (%)', group: 'Referee Sim', min: 0, max: 100 },
+  { field: 'sketchBestScore', label: 'SketchRush Best Score', group: 'SketchRush', min: 0, max: 1_000_000 },
+  { field: 'sketchWins', label: 'SketchRush Wins', group: 'SketchRush', min: 0, max: 1_000_000 },
+  { field: 'hookshotParcels', label: 'Parcels Delivered', group: 'Hookshot Courier', min: 0, max: 1_000_000 },
+  { field: 'hookshotBestSpeed', label: 'Hookshot Top Speed (km/h)', group: 'Hookshot Courier', min: 0, max: 500 },
+  { field: 'autobahnKm', label: 'Autobahn Distance (km)', group: 'Autobahn Sim', min: 0, max: 10_000_000 },
+  { field: 'autobahnBestSpeed', label: 'Autobahn Top Speed (km/h)', group: 'Autobahn Sim', min: 0, max: 600 },
+  { field: 'batcaveBestScore', label: 'Bat Cave Best Score', group: 'Bat Cave', min: 0, max: 100_000_000 },
+  { field: 'blockblastBestScore', label: 'Block Blast High Score', group: 'Block Blast', min: 0, max: 100_000_000 },
+  { field: 'blockblastLines', label: 'Block Blast Lines', group: 'Block Blast', min: 0, max: 10_000_000 },
+  { field: 'brickblitzBestScore', label: 'Brick Blitz High Score', group: 'Brick Blitz', min: 0, max: 100_000_000 },
+  { field: 'brickblitzBricks', label: 'Bricks Broken', group: 'Brick Blitz', min: 0, max: 100_000_000 },
+  { field: 'dinorunnerBestScore', label: 'Dino Runner High Score', group: 'Dino Runner', min: 0, max: 100_000_000 },
+  { field: 'dinorunnerDistance', label: 'Dino Total Distance (m)', group: 'Dino Runner', min: 0, max: 100_000_000 },
+  { field: 'casinoBestProfit', label: 'Peak Net Profit (€)', group: 'Grand Salon Casino', min: 0, max: 1_000_000_000 },
+  { field: 'casinoBestWin', label: 'Best Single Win (€)', group: 'Grand Salon Casino', min: 0, max: 1_000_000_000 },
+  { field: 'casinoBestDay', label: 'Best Day Reached', group: 'Grand Salon Casino', min: 0, max: 100_000 },
+];
+
+export function createDefaultLeaderboardEntry(
+  uid: string,
+  nickname = 'Player',
+  accountType: 'guest' | 'google' = 'guest'
+): LeaderboardEntry {
+  return {
+    uid,
+    nickname: sanitizeNickname(nickname),
+    title: '',
+    accountType,
+    visibility: 'public',
+    xp: 0,
+    streakDays: 1,
+    chessRating: 0,
+    chessWins: 0,
+    skiBestScore: 0,
+    poolWins: 0,
+    poolBallsPotted: 0,
+    heistBestScore: 0,
+    heistBestCash: 0,
+    driftBestScore: 0,
+    driftChampWins: 0,
+    brawlWins: 0,
+    brawlTotalKos: 0,
+    strikerGoals: 0,
+    strikerBestSpeed: 0,
+    refereeXp: 0,
+    refereeBestAcc: 0,
+    sketchBestScore: 0,
+    sketchWins: 0,
+    hookshotParcels: 0,
+    hookshotBestSpeed: 0,
+    autobahnKm: 0,
+    autobahnBestSpeed: 0,
+    batcaveBestScore: 0,
+    blockblastBestScore: 0,
+    blockblastLines: 0,
+    brickblitzBestScore: 0,
+    brickblitzBricks: 0,
+    dinorunnerBestScore: 0,
+    dinorunnerDistance: 0,
+    casinoBestProfit: 0,
+    casinoBestWin: 0,
+    casinoBestDay: 0,
+    updatedAtMs: Date.now(),
+  };
+}
+
+export function sanitizeLeaderboardStats(
+  input: Partial<LeaderboardEntry> & { uid: string; accountType?: 'guest' | 'google' }
+): LeaderboardEntry {
+  const base = createDefaultLeaderboardEntry(
+    input.uid,
+    typeof input.nickname === 'string' ? input.nickname : 'Player',
+    input.accountType === 'google' ? 'google' : 'guest'
+  );
+  const merged: LeaderboardEntry = {
+    ...base,
+    title: sanitizeTitle(typeof input.title === 'string' ? input.title : ''),
+    updatedAtMs: Date.now(),
+  };
+  for (const def of LEADERBOARD_STAT_FIELD_DEFS) {
+    merged[def.field] = clampInt(input[def.field], def.max, def.min);
+  }
+  return merged;
+}
+
+export function applyManualStatsToLocalStorage(
+  rawStats: Partial<LeaderboardEntry> & { uid: string }
+): void {
+  if (typeof window === 'undefined') return;
+  const stats = sanitizeLeaderboardStats(rawStats);
+
+  // 1. Arcade Core & Counters (`squareeight_arcade_v1`)
+  const arcade = loadArcadeState();
+  const nextArcade = {
+    ...arcade,
+    xp: stats.xp,
+    lifetimeXp: stats.xp,
+    streakDays: stats.streakDays,
+    bestStreakDays: Math.max(stats.streakDays, Math.min(arcade.bestStreakDays, stats.streakDays)),
+    equippedTitleId: stats.title,
+    poolStats: {
+      ...arcade.poolStats,
+      wins: stats.poolWins,
+      ballsPotted: stats.poolBallsPotted,
+      gamesPlayed: Math.max(arcade.poolStats?.gamesPlayed ?? 0, stats.poolWins),
+    },
+    dailyCounters: {
+      ...arcade.dailyCounters,
+      chessWins: Math.min(arcade.dailyCounters?.chessWins ?? 0, stats.chessWins),
+      skiBestScore: Math.min(arcade.dailyCounters?.skiBestScore ?? 0, stats.skiBestScore),
+      poolWins: Math.min(arcade.dailyCounters?.poolWins ?? 0, stats.poolWins),
+      poolBallsPotted: Math.min(arcade.dailyCounters?.poolBallsPotted ?? 0, stats.poolBallsPotted),
+      heistBestScore: Math.min(arcade.dailyCounters?.heistBestScore ?? 0, stats.heistBestScore),
+      driftBestScore: Math.min(arcade.dailyCounters?.driftBestScore ?? 0, stats.driftBestScore),
+      brawlWins: Math.min(arcade.dailyCounters?.brawlWins ?? 0, stats.brawlWins),
+      brawlKos: Math.min(arcade.dailyCounters?.brawlKos ?? 0, stats.brawlTotalKos),
+      strikerGoals: Math.min(arcade.dailyCounters?.strikerGoals ?? 0, stats.strikerGoals),
+      sketchWins: Math.min(arcade.dailyCounters?.sketchWins ?? 0, stats.sketchWins),
+      hookshotDeliveries: Math.min(arcade.dailyCounters?.hookshotDeliveries ?? 0, stats.hookshotParcels),
+      autobahnKm: Math.min(arcade.dailyCounters?.autobahnKm ?? 0, stats.autobahnKm),
+      batcaveBestScore: Math.min(arcade.dailyCounters?.batcaveBestScore ?? 0, stats.batcaveBestScore),
+      blockblastBestScore: Math.min(arcade.dailyCounters?.blockblastBestScore ?? 0, stats.blockblastBestScore),
+      blockblastLines: Math.min(arcade.dailyCounters?.blockblastLines ?? 0, stats.blockblastLines),
+      brickblitzBestScore: Math.min(arcade.dailyCounters?.brickblitzBestScore ?? 0, stats.brickblitzBestScore),
+      brickblitzBricks: Math.min(arcade.dailyCounters?.brickblitzBricks ?? 0, stats.brickblitzBricks),
+      dinorunnerBestScore: Math.min(arcade.dailyCounters?.dinorunnerBestScore ?? 0, stats.dinorunnerBestScore),
+      casinoBestWin: Math.min(arcade.dailyCounters?.casinoBestWin ?? 0, stats.casinoBestWin),
+    },
+    lifetimeCounters: {
+      ...arcade.lifetimeCounters,
+      chessWins: Math.min(arcade.lifetimeCounters?.chessWins ?? 0, stats.chessWins),
+      poolWins: Math.min(arcade.lifetimeCounters?.poolWins ?? 0, stats.poolWins),
+      heistBestCash: Math.min(arcade.lifetimeCounters?.heistBestCash ?? 0, stats.heistBestCash),
+      driftBestScore: Math.min(arcade.lifetimeCounters?.driftBestScore ?? 0, stats.driftBestScore),
+      brawlKos: Math.min(arcade.lifetimeCounters?.brawlKos ?? 0, stats.brawlTotalKos),
+      strikerGoals: Math.min(arcade.lifetimeCounters?.strikerGoals ?? 0, stats.strikerGoals),
+      hookshotDeliveries: Math.min(arcade.lifetimeCounters?.hookshotDeliveries ?? 0, stats.hookshotParcels),
+      batcaveBestScore: Math.min(arcade.lifetimeCounters?.batcaveBestScore ?? 0, stats.batcaveBestScore),
+      blockblastLines: Math.min(arcade.lifetimeCounters?.blockblastLines ?? 0, stats.blockblastLines),
+      brickblitzBricks: Math.min(arcade.lifetimeCounters?.brickblitzBricks ?? 0, stats.brickblitzBricks),
+      dinorunnerBestScore: Math.min(arcade.lifetimeCounters?.dinorunnerBestScore ?? 0, stats.dinorunnerBestScore),
+      casinoBestWin: Math.min(arcade.lifetimeCounters?.casinoBestWin ?? 0, stats.casinoBestWin),
+    },
+  };
+  safeWriteStorage('squareeight_arcade_v1', nextArcade);
+
+  // 2. Chess Elo & Wins
+  const chess = loadChessElo();
+  safeWriteStorage('squareeight_chess_elo_v1', {
+    ...chess,
+    rating: stats.chessRating > 0 ? stats.chessRating : 1200,
+    peakRating: Math.max(
+      stats.chessRating > 0 ? stats.chessRating : 1200,
+      Math.min(chess.peakRating, stats.chessRating || 1200)
+    ),
+    gamesRated: stats.chessRating > 0 ? Math.max(chess.gamesRated, stats.chessWins, 1) : 0,
+    wins: stats.chessWins,
+  });
+
+  // 3. Ski
+  const ski = loadSkiProgress();
+  const nextSkiRecords: typeof ski.records = { ...ski.records };
+  for (const [k, rec] of Object.entries(nextSkiRecords)) {
+    if (!rec) continue;
+    nextSkiRecords[k as keyof typeof nextSkiRecords] = {
+      ...rec,
+      bestScore: Math.min(rec.bestScore ?? 0, stats.skiBestScore),
+      bestTrickPoints: Math.min(rec.bestTrickPoints ?? 0, stats.skiBestScore),
+    };
+  }
+  const existingYard = nextSkiRecords['the-yard'] ?? {
+    bestScore: 0,
+    bestTrickName: '',
+    bestTrickPoints: 0,
+    runsCompleted: 0,
+  };
+  nextSkiRecords['the-yard'] = { ...existingYard, bestScore: stats.skiBestScore };
+  safeWriteStorage('squareeight_ski_progress_v1', { ...ski, records: nextSkiRecords });
+
+  // 4. Heist
+  const heist = loadHeistProgress();
+  safeWriteStorage('squareeight_heist_progress_v1', {
+    ...heist,
+    bestScore: stats.heistBestScore,
+    bestCash: stats.heistBestCash,
+  });
+
+  // 5. Drift
+  const drift = loadDriftProgress();
+  const nextDriftRecords: typeof drift.records = { ...drift.records };
+  for (const [k, rec] of Object.entries(nextDriftRecords)) {
+    if (!rec) continue;
+    nextDriftRecords[k as keyof typeof nextDriftRecords] = {
+      ...rec,
+      bestDriftScore: Math.min(rec.bestDriftScore ?? 0, stats.driftBestScore),
+    };
+  }
+  const coastal = nextDriftRecords['coastal-twilight'] ?? {
+    bestLapMs: 0,
+    bestRaceMs: 0,
+    bestDriftScore: 0,
+    runsCompleted: 0,
+    bestGhost: [],
+  };
+  nextDriftRecords['coastal-twilight'] = { ...coastal, bestDriftScore: stats.driftBestScore };
+  safeWriteStorage('squareeight_drift_v1', {
+    ...drift,
+    championshipWins: stats.driftChampWins,
+    records: nextDriftRecords,
+  });
+
+  // 6. Brawl
+  const brawl = loadBrawlProgress();
+  const nextMastery: typeof brawl.fighterMastery = { ...(brawl.fighterMastery ?? {}) };
+  let remWins = stats.brawlWins;
+  for (const [k, m] of Object.entries(nextMastery)) {
+    if (!m) continue;
+    const capped = Math.min(m.wins ?? 0, remWins);
+    remWins = Math.max(0, remWins - capped);
+    nextMastery[k as keyof typeof nextMastery] = { ...m, wins: capped };
+  }
+  safeWriteStorage('squareeight_brawl_progress_v1', {
+    ...brawl,
+    wins: stats.brawlWins,
+    totalKos: stats.brawlTotalKos,
+    fighterMastery: nextMastery,
+  });
+
+  // 7. Striker
+  const striker = loadStrikerProgress();
+  safeWriteStorage('squareeight_striker_v1', {
+    ...striker,
+    goalsScored: stats.strikerGoals,
+    bestShotSpeedKmh: stats.strikerBestSpeed,
+  });
+
+  // 8. Referee
+  const referee = loadRefereeProgress();
+  safeWriteStorage('squareeight_referee_v1', {
+    ...referee,
+    xpPoints: stats.refereeXp,
+    bestAccuracyPct: stats.refereeBestAcc,
+  });
+
+  // 9. Sketch
+  const sketch = loadSketchProgress();
+  safeWriteStorage('squareeight_sketch_v1', {
+    ...sketch,
+    bestScore: stats.sketchBestScore,
+    wins: stats.sketchWins,
+  });
+
+  // 10. Hookshot
+  const hookshot = loadHookshotProgress();
+  const nextHookRecords: typeof hookshot.records = { ...(hookshot.records ?? {}) };
+  let remParcels = stats.hookshotParcels;
+  for (const [k, r] of Object.entries(nextHookRecords)) {
+    if (!r) continue;
+    const capped = Math.min(r.bestParcels ?? 0, remParcels);
+    remParcels = Math.max(0, remParcels - capped);
+    nextHookRecords[k as keyof typeof nextHookRecords] = { ...r, bestParcels: capped };
+  }
+  safeWriteStorage('squareeight_hookshot_v1', {
+    ...hookshot,
+    totalParcels: stats.hookshotParcels,
+    deliveriesCompleted: Math.min(hookshot.deliveriesCompleted, stats.hookshotParcels),
+    bestSpeedKmh: stats.hookshotBestSpeed,
+    records: nextHookRecords,
+  });
+
+  // 11. Autobahn
+  const autobahn = loadAutobahnProgress();
+  safeWriteStorage('squareeight_autobahn_v1', {
+    ...autobahn,
+    totalDistanceKm: stats.autobahnKm,
+    bestSpeedKmh: stats.autobahnBestSpeed,
+  });
+
+  // 12. Bat Cave
+  const batcave = loadBatCaveProgress();
+  safeWriteStorage('squareeight_batcave_v1', {
+    ...batcave,
+    bestScore: stats.batcaveBestScore,
+  });
+
+  // 13. Block Blast
+  const blockblast = loadBlockBlastProgress();
+  safeWriteStorage('squareeight_blockblast_v1', {
+    ...blockblast,
+    bestScore: stats.blockblastBestScore,
+    totalLinesCleared: stats.blockblastLines,
+  });
+
+  // 14. Brick Blitz
+  const brickblitz = loadBrickBlitzProgress();
+  safeWriteStorage('squareeight_brickblitz_v1', {
+    ...brickblitz,
+    bestScore: stats.brickblitzBestScore,
+    totalBricksBroken: stats.brickblitzBricks,
+  });
+
+  // 15. Dino Runner
+  const dinorunner = loadDinoRunnerProgress();
+  safeWriteStorage('squareeight_dinorunner_v1', {
+    ...dinorunner,
+    bestScore: stats.dinorunnerBestScore,
+    totalDistance: stats.dinorunnerDistance,
+  });
+
+  // 16. Grand Salon Casino
+  const casino = loadCasinoProgress();
+  safeWriteStorage('squareeight_casino_v1', {
+    ...casino,
+    bestProfit: stats.casinoBestProfit,
+    bestWin: stats.casinoBestWin,
+    bestDay: Math.max(1, stats.casinoBestDay),
+  });
+  const embedCasino = safeReadStorage<Record<string, unknown>>('grand_salon_casino_v3', {});
+  if (embedCasino && typeof embedCasino === 'object' && Object.keys(embedCasino).length > 0) {
+    const prevStats =
+      embedCasino.stats && typeof embedCasino.stats === 'object'
+        ? (embedCasino.stats as Record<string, unknown>)
+        : {};
+    safeWriteStorage('grand_salon_casino_v3', {
+      ...embedCasino,
+      balance: 500 + stats.casinoBestProfit,
+      day: Math.max(1, stats.casinoBestDay),
+      bestDay: Math.max(1, stats.casinoBestDay),
+      allTimeBestWin: stats.casinoBestWin,
+      stats: {
+        ...prevStats,
+        net: stats.casinoBestProfit,
+        best: stats.casinoBestWin,
+      },
+    });
+  }
+
+  // Align cloud backfill & saved local leaderboard cache so lowered stats are not re-inflated
+  if (stats.uid && stats.uid !== 'local') {
+    const allBackfill = safeReadStorage<Record<string, CloudBackfillRecord>>(
+      CLOUD_BACKFILL_STORAGE_KEY,
+      {}
+    );
+    allBackfill[stats.uid] = {
+      uid: stats.uid,
+      completedAtMs: Date.now(),
+      chessGames: Math.max(stats.chessWins, 1),
+      chessWins: stats.chessWins,
+      poolWins: stats.poolWins,
+      driftWins: stats.driftChampWins,
+      driftBestScore: stats.driftBestScore,
+      sketchWins: stats.sketchWins,
+      sketchBestScore: stats.sketchBestScore,
+    };
+    safeWriteStorage(CLOUD_BACKFILL_STORAGE_KEY, allBackfill);
+  }
+
+  setLeaderboardSelfHidden(stats.uid, false);
+  saveMyEntryLocally(stats);
+  upsertLeaderboardEntryInCache(stats);
+  lastSyncedSig = '';
+  remoteMergedUid = '';
+  window.dispatchEvent(new CustomEvent(ARCADE_XP_CHANGED_EVENT));
+}
+
