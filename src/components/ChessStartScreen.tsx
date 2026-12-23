@@ -14,10 +14,18 @@ import {
   Lock,
   Palette,
   Play,
+  ShieldCheck,
   Sliders,
+  Swords,
   Users,
 } from 'lucide-react';
+import type { StoredLichessAuth } from '../engine/lichessService';
 import type { OnlineChessGame, OnlineVisibility } from '../engine/onlineChessService';
+import type {
+  LichessChallenge,
+  LichessGameState,
+  LichessNowPlayingGame,
+} from '../types/lichess';
 import type { BannedUserRecord } from '../types/admin';
 import { ARCADE_UNLOCKABLES, type StoredArcadeState } from '../types/arcade';
 import {
@@ -43,9 +51,16 @@ import {
 } from '../types/chess';
 import { isItemUnlocked } from '../utils/arcadeProgress';
 import { getChessRankTitle } from '../utils/elo';
+import { LichessPanel } from './LichessPanel';
 import { OnlineChessPanel } from './OnlineChessPanel';
 
-export type SetupOpponentChoice = 'coach' | 'stockfish' | 'bot' | 'two-player' | 'online';
+export type SetupOpponentChoice =
+  | 'coach'
+  | 'stockfish'
+  | 'bot'
+  | 'two-player'
+  | 'online'
+  | 'lichess';
 
 const BOARD_SWATCHES: { id: BoardTheme; label: string; light: string; dark: string }[] = [
   { id: 'tournament', label: 'Green', light: '#EEEED2', dark: '#769656' },
@@ -136,6 +151,52 @@ interface ChessStartScreenProps {
   multiplayerFrozen?: boolean;
   activeBan?: BannedUserRecord | null;
   featuredChessVariant?: string;
+
+  // Lichess Live integration
+  lichessAuth: StoredLichessAuth | null;
+  lichessAuthBusy: boolean;
+  lichessError: string | null;
+  canLichessPkce: boolean;
+  onClearLichessError: () => void;
+  onStartLichessPkce: () => Promise<void>;
+  onConnectLichessToken: (token: string) => Promise<void>;
+  onDisconnectLichess: () => Promise<void>;
+  onRefreshLichessLobby: () => Promise<void>;
+  activeLichessGame: LichessGameState | null;
+  lichessOngoingGames: LichessNowPlayingGame[];
+  lichessChallenges: LichessChallenge[];
+  isLichessSeeking: boolean;
+  lichessSeekWaitSec: number;
+  lichessBusy: boolean;
+  lichessMyColor: 'w' | 'b' | null;
+  onStartLichessSeek: (params: {
+    rated: boolean;
+    timeMin: number;
+    incrementSec: number;
+    color: 'random' | 'white' | 'black';
+  }) => void;
+  onCancelLichessSeek: () => void;
+  onChallengeLichessUser: (params: {
+    username: string;
+    rated: boolean;
+    clockLimitSec: number;
+    clockIncrementSec: number;
+    color: 'random' | 'white' | 'black';
+  }) => Promise<void>;
+  onChallengeLichessAi: (params: {
+    level: number;
+    clockLimitSec: number;
+    clockIncrementSec: number;
+    color: 'random' | 'white' | 'black';
+  }) => Promise<void>;
+  onAcceptLichessChallenge: (challengeId: string) => Promise<void>;
+  onDeclineLichessChallenge: (challengeId: string) => Promise<void>;
+  onCancelLichessChallenge: (challengeId: string) => Promise<void>;
+  onOpenLichessGame: (gameId: string) => void;
+  onLeaveActiveLichessGame: () => void;
+  onAcceptLichessDraw: () => Promise<void>;
+  onDeclineLichessDraw: () => Promise<void>;
+  onClaimLichessVictory: () => Promise<void>;
 }
 
 export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
@@ -203,6 +264,34 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
   multiplayerFrozen = false,
   activeBan = null,
   featuredChessVariant = 'none',
+  lichessAuth,
+  lichessAuthBusy,
+  lichessError,
+  canLichessPkce,
+  onClearLichessError,
+  onStartLichessPkce,
+  onConnectLichessToken,
+  onDisconnectLichess,
+  onRefreshLichessLobby,
+  activeLichessGame,
+  lichessOngoingGames,
+  lichessChallenges,
+  isLichessSeeking,
+  lichessSeekWaitSec,
+  lichessBusy,
+  lichessMyColor,
+  onStartLichessSeek,
+  onCancelLichessSeek,
+  onChallengeLichessUser,
+  onChallengeLichessAi,
+  onAcceptLichessChallenge,
+  onDeclineLichessChallenge,
+  onCancelLichessChallenge,
+  onOpenLichessGame,
+  onLeaveActiveLichessGame,
+  onAcceptLichessDraw,
+  onDeclineLichessDraw,
+  onClaimLichessVictory,
 }) => {
   const activeVariantMeta = GAME_VARIANTS.find((v) => v.id === variant) ?? GAME_VARIANTS[0];
   const [variantTab, setVariantTab] = useState<VariantCategory>(activeVariantMeta.category);
@@ -210,15 +299,17 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
   const [showAppearance, setShowAppearance] = useState<boolean>(false);
 
   const activeChoice: SetupOpponentChoice =
-    gameMode === 'online'
-      ? 'online'
-      : gameMode === 'two-player'
-        ? 'two-player'
-        : opponentKind === 'coach'
-          ? 'coach'
-          : opponentKind === 'bot'
-            ? 'bot'
-            : 'stockfish';
+    gameMode === 'lichess'
+      ? 'lichess'
+      : gameMode === 'online'
+        ? 'online'
+        : gameMode === 'two-player'
+          ? 'two-player'
+          : opponentKind === 'coach'
+            ? 'coach'
+            : opponentKind === 'bot'
+              ? 'bot'
+              : 'stockfish';
 
   const selectedLevel =
     STOCKFISH_LEVELS.find((l) => l.level === stockfishLevel) ?? STOCKFISH_LEVELS[3];
@@ -248,7 +339,11 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
           ? `${selectedBot.name} (${selectedBot.eloLabel})`
           : activeChoice === 'two-player'
             ? 'Pass & Play (Local)'
-            : 'Online Match';
+            : activeChoice === 'lichess'
+              ? lichessAuth
+                ? `Lichess · @${lichessAuth.account.username}`
+                : 'Lichess.org Live'
+              : 'Online Match';
 
   return (
     <div className="mx-auto max-w-[1080px] space-y-6">
@@ -301,8 +396,8 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
             </span>
           </div>
 
-          {/* 5-Way Opponent Mode Selector */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {/* 6-Way Opponent Mode Selector */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
             {(
               [
                 {
@@ -334,6 +429,12 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
                   label: 'Online 1v1',
                   sub: 'Friends & Lobby',
                   icon: <Globe className="w-4 h-4" aria-hidden="true" />,
+                },
+                {
+                  id: 'lichess',
+                  label: 'Lichess Live',
+                  sub: 'Real Account',
+                  icon: <Swords className="w-4 h-4" aria-hidden="true" />,
                 },
               ] as {
                 id: SetupOpponentChoice;
@@ -644,10 +745,87 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
               />
             </div>
           )}
+
+          {activeChoice === 'lichess' && (
+            <div className="pt-1">
+              <LichessPanel
+                auth={lichessAuth}
+                authBusy={lichessAuthBusy}
+                errorMsg={lichessError}
+                canPkceLogin={canLichessPkce}
+                onClearError={onClearLichessError}
+                onStartPkceLogin={onStartLichessPkce}
+                onConnectToken={onConnectLichessToken}
+                onDisconnect={onDisconnectLichess}
+                onRefreshLobby={onRefreshLichessLobby}
+                activeGame={activeLichessGame}
+                ongoingGames={lichessOngoingGames}
+                challenges={lichessChallenges}
+                isSeeking={isLichessSeeking}
+                seekWaitSec={lichessSeekWaitSec}
+                busy={lichessBusy}
+                myColor={lichessMyColor}
+                onStartSeek={onStartLichessSeek}
+                onCancelSeek={onCancelLichessSeek}
+                onChallengeUser={onChallengeLichessUser}
+                onChallengeAi={onChallengeLichessAi}
+                onAcceptChallenge={onAcceptLichessChallenge}
+                onDeclineChallenge={onDeclineLichessChallenge}
+                onCancelChallenge={onCancelLichessChallenge}
+                onOpenGame={onOpenLichessGame}
+                onLeaveActiveGame={onLeaveActiveLichessGame}
+                onAcceptDraw={onAcceptLichessDraw}
+                onDeclineDraw={onDeclineLichessDraw}
+                onClaimVictory={onClaimLichessVictory}
+              />
+            </div>
+          )}
         </section>
 
         {/* Right Column: Step 2 — Variant, Rules, Side, Time Control & Primary Start CTA */}
         <section className="lg:col-span-5 rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-5 sm:p-6 space-y-5">
+          {activeChoice === 'lichess' ? (
+            <>
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
+                  2. Board look &amp; fair play
+                </h2>
+                <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">
+                  Standard Rules
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/75 dark:bg-stone-900/50 p-4 space-y-2.5 text-xs text-stone-600 dark:text-stone-300">
+                <div className="font-semibold text-stone-900 dark:text-stone-100">
+                  How Lichess Live works on SquareEight
+                </div>
+                <ul className="space-y-1.5 list-disc pl-4 leading-relaxed text-[11px]">
+                  <li>
+                    Your Lichess rating, clocks, moves, and player chat sync live with{' '}
+                    <strong>Lichess.org</strong> servers.
+                  </li>
+                  <li>
+                    Use <strong>Quick Match</strong> for Rapid &amp; Classical pool games, or{' '}
+                    <strong>Bots &amp; AI / Challenge</strong> for 3+2 &amp; 5+0 Blitz.
+                  </li>
+                  <li>
+                    SquareEight&apos;s own internal Elo stays untouched — official rating changes happen on your Lichess account.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                <div className="space-y-1 text-[11px] leading-relaxed">
+                  <div className="font-semibold">Fair-Play Mode Active During Games</div>
+                  <p>
+                    Stockfish Eval Bar, Move Hints, Undo, Live Coach, and Plan Line lock automatically during live Lichess games. Post-game Stockfish Analysis unlocks once the match ends.
+                  </p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
               2. Choose variant &amp; clock
@@ -850,6 +1028,8 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
               ))}
             </div>
           </div>
+            </>
+          )}
 
           {/* Collapsible Board & Piece Appearance */}
           <div className="border-t border-stone-200/80 dark:border-stone-800/80 pt-3">
@@ -948,7 +1128,27 @@ export const ChessStartScreen: React.FC<ChessStartScreenProps> = ({
           </div>
 
           {/* Single Primary Focal Launch CTA */}
-          {activeChoice !== 'online' ? (
+          {activeChoice === 'lichess' ? (
+            activeLichessGame ? (
+              <button
+                type="button"
+                onClick={() => onOpenLichessGame(activeLichessGame.gameId)}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 py-3.5 px-5 text-sm font-semibold text-white shadow-xs transition-colors whitespace-nowrap"
+              >
+                <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                <span>Open Active Lichess Game</span>
+              </button>
+            ) : (
+              <div className="rounded-xl border border-stone-200/80 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-900/50 p-3.5 flex items-center gap-2.5 text-xs text-stone-600 dark:text-stone-300">
+                <Sliders className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                <span>
+                  {lichessAuth
+                    ? 'Use Quick Match, Bots & AI, or Challenge a friend on the left to launch a live Lichess board.'
+                    : 'Connect your Lichess account or follow the 3-step guide on the left to get started.'}
+                </span>
+              </div>
+            )
+          ) : activeChoice !== 'online' ? (
             <button
               type="button"
               onClick={onStartMatch}

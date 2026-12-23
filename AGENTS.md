@@ -71,19 +71,19 @@ Important config details:
     ├── firebase.ts                  # Firebase Auth + Firestore init (experimentalForceLongPolling: true)
     ├── index.css                    # Tailwind v4 entry, touch-action rules, keyframes
     ├── hooks/                       # useAndroidBackButton, useFullscreen, useLiveArcadeReporter, useOnlineStatus, usePWAInstall, useStaffBadges
-    ├── components/ (50 files)       # Game workspaces (incl. Pixelpfad & MetroDash), Chess panels, GamesHub, LeaderboardWorkspace, Admin, EditStats, PM & StaffBadge UI
+    ├── components/ (52 files)       # Game workspaces (incl. Pixelpfad & MetroDash), Chess/Lichess panels, GamesHub, LeaderboardWorkspace, Admin, EditStats, PM & StaffBadge UI
     ├── drift/                       # DriftViewport.tsx, driftModels.ts
     ├── heist/                       # HeistViewport.tsx, cityLayout.ts, heistModels.ts
     ├── metrodash/                   # metroEngine.ts, metroModels.ts
     ├── referee/                     # RefereePitchCanvas.tsx, VarReplayModal.tsx, referee{Models,Poses,Simulation}.ts
     ├── ski/                         # SkiViewport.tsx, skierModel.ts
     ├── striker/                     # StrikerViewport.tsx, strikerModels.ts
-    ├── engine/ (16 files)           # autobahn*, hookshot*, pixelpfadEngine, leaderboardService, stockfishService, botService,
-    │                                # variantAi, online{Chess,Drift,Pool,Sketch}Service, adminService
+    ├── engine/ (17 files)           # autobahn*, hookshot*, pixelpfadEngine, lichessService, leaderboardService, stockfishService,
+    │                                # botService, variantAi, online{Chess,Drift,Pool,Sketch}Service, adminService
     ├── data/ (12 files)             # brawlData, driftTracks, endgames, hookshotLevels, learnLessons,
     │                                # openingCoach, openings, pixelpfadLevels, poolTrickShots, puzzles, sketchWords, skiMaps
-    ├── types/ (19 files)            # admin, arcade, autobahn, batcave, blockblast, brawl, brickblitz, casino,
-    │                                # chess, dinorunner, drift, heist, hookshot, metrodash, pixelpfad, referee, sketch, ski, striker
+    ├── types/ (20 files)            # admin, arcade, autobahn, batcave, blockblast, brawl, brickblitz, casino,
+    │                                # chess, dinorunner, drift, heist, hookshot, lichess, metrodash, pixelpfad, referee, sketch, ski, striker
     └── utils/ (29 files)            # appUrl, haptics, mobilePerf, storage, arcadeProgress, lazyChunks, elo, variants, crazyhouse,
                                      # bombChess, chessAbuseMonitor, chessMoveExplainer, liveCoachEngine, metroDashAudio, pixelpfad{Audio,Sprites}, *Audio.ts
 ```
@@ -96,7 +96,7 @@ Important config details:
 
 | ID | Title | Entry / Engine Files | Storage Key | Audio |
 | --- | --- | --- | --- | --- |
-| `chess` | SquareEight Chess | `App.tsx`, `stockfishService.ts`, `botService.ts`, `variantAi.ts`, `onlineChessService.ts` | `squareeight_matches_v1`, `squareeight_chess_elo_v1`, `squareeight_defeated_bots_v1`, `squareeight_defeated_sf_v1`, `squareeight_puzzles_v1`, `squareeight_endgames_v1`, `squareeight_learn_v1`, `squareeight_prefs_v1` | `src/utils/sound.ts` |
+| `chess` | SquareEight Chess | `App.tsx`, `stockfishService.ts`, `botService.ts`, `variantAi.ts`, `onlineChessService.ts`, `lichessService.ts` | `squareeight_matches_v1`, `squareeight_chess_elo_v1`, `squareeight_defeated_bots_v1`, `squareeight_defeated_sf_v1`, `squareeight_puzzles_v1`, `squareeight_endgames_v1`, `squareeight_learn_v1`, `squareeight_prefs_v1`, `squareeight_lichess_auth_v1`, `squareeight_lichess_pkce_v1` | `src/utils/sound.ts` |
 | `ski` | Cork7 Alpine Ski | `SkiGameWorkspace.tsx`, `src/ski/*`, `src/data/skiMaps.ts` | `squareeight_ski_progress_v1` | `src/utils/skiAudio.ts` |
 | `pool` | Pool 2.0 Billiards | `PoolGameWorkspace.tsx`, `onlinePoolService.ts`, `src/data/poolTrickShots.ts` | `squareeight_arcade_v1` | `src/utils/poolAudio.ts` |
 | `heist` | Metro Heist 3D | `HeistGameWorkspace.tsx`, `src/heist/*` | `squareeight_heist_progress_v1` | `src/utils/heistAudio.ts` |
@@ -191,6 +191,10 @@ Client init uses `experimentalForceLongPolling: true` in `src/firebase.ts` for s
 - **Content counts**: 74 puzzles (`puzzles.ts`), 26 lessons (`learnLessons.ts`), 18 opening coach lines (`openingCoach.ts`), 11 endgames (`endgames.ts`).
 - **Stockfish lifecycle**: Always serialize worker searches via `requestStopAndDrain()` before starting a new evaluation so `bestmove` callbacks never bleed across positions.
 - **Validation & Auto-Abuse Guard (`chessAbuseMonitor.ts`, `onlineChessService.ts`, `variants.ts`, `crazyhouse.ts`, `bombChess.ts`)**: Bomb Chess counts threefold repetition from move FEN history (since castling repair calls `chess.load()`), Racing Kings simulation and Fog of War FEN loads fail safely, Crazyhouse replay rejects out-of-pocket/illegal drops, online `submitOnlineMove` validates legality/FEN/results/clock monotonicity, `finishOnlineGame` enforces own-side resignation, active opponent draw offer, and server-elapsed timeout checks, `handleUndo` is blocked online, and repeated exploit attempts auto-file `[AUTO-ABUSE]` reports to `/feedbackReports` (highlighted in rose inside `AdminPanelModal.tsx` Inbox).
+- **Lichess Live Play (`lichessService.ts`, `LichessPanel.tsx`, `LichessChatPanel.tsx`, `src/types/lichess.ts`)**:
+  - Supports `GameMode = 'lichess'` via 1-click OAuth 2.0 PKCE (top-level web) or Personal API Token (`board:play`, `challenge:read`, `challenge:write` — works in iframes and Capacitor APK) with a built-in 3-step guide for new players.
+  - Streams `/api/stream/event` and `/api/board/game/stream/{id}` NDJSON endpoints, supports Rapid/Classical public seeks, Maia/Lichess AI 1–8, direct friend challenges, draw offers, abort/resign, claim victory on disconnect, and player chat.
+  - **Fair-Play Lockout**: Eval bar, Hints, Undo, Plan Line, Live/Opening Coach arrows, silent Stockfish checks, and live Match Analysis are disabled while a Lichess game is active (`gameMode === 'lichess' && !gameResult`), unlocking Match Analysis after game end. Internal `chessElo` is untouched.
 
 ### 7.2 3D Viewport Performance Pattern (`Ski`, `Heist`, `Drift`, `Striker`, `Autobahn`)
 - Detect software GL (`SwiftShader`, `llvmpipe`, `softpipe`, `Software`) and low-end mobile devices: disable `antialias`, `shadowMap`, and post-processing bloom; cap `pixelRatio` to `1`.

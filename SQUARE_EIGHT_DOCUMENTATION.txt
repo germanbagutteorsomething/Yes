@@ -82,13 +82,13 @@ Core Architectural Principles:
   `manualChunks` split heavy vendor libraries (`vendor-three`, `vendor-firebase`,
   `vendor-chess`, `vendor-react`, `vendor-icons`) and game workspaces.
 - Strict separation of concerns:
-  * `src/types/`      -> TypeScript contracts, specs, catalogs (17 files)
-  * `src/data/`       -> Static courses, lessons, puzzles, words, tracks (11 files)
-  * `src/engine/`     -> Headless engines, Stockfish/AI, Firestore APIs (15 files)
-  * `src/utils/`      -> Storage, XP/dailies, Elo, variants, anti-abuse, explainers, audio (28 files)
-  * `src/components/` -> Workspace UIs, HUDs, lobbies, admin modals (46 files)
-  * `src/ski/`, `src/heist/`, `src/drift/`, `src/striker/`, `src/referee/` -> Viewports & models
-  * `src/hooks/`      -> Fullscreen, live spectator reporting, online status, PWA install (4 files)
+  * `src/types/`      -> TypeScript contracts, specs, catalogs (20 files)
+  * `src/data/`       -> Static courses, lessons, puzzles, words, tracks (12 files)
+  * `src/engine/`     -> Headless engines, Stockfish/AI, Firestore/Lichess APIs (17 files)
+  * `src/utils/`      -> Storage, XP/dailies, Elo, variants, anti-abuse, explainers, audio (29 files)
+  * `src/components/` -> Workspace UIs, HUDs, lobbies, admin modals (52 files)
+  * `src/ski/`, `src/heist/`, `src/drift/`, `src/striker/`, `src/referee/`, `src/metrodash/` -> Viewports & models
+  * `src/hooks/`      -> Android back button, fullscreen, live spectator, online status, PWA install, staff badges (6 files)
 
 
 ================================================================================
@@ -192,16 +192,19 @@ Striker, Referee, Brawl, Sketch, Heist, and Hookshot:
 ================================================================================
 4. GAME 1: SQUAREEIGHT CHESS
 ================================================================================
-Files: `src/App.tsx`, `src/types/chess.ts`, `src/engine/stockfishService.ts`,
-`src/engine/botService.ts`, `src/engine/variantAi.ts`, `src/engine/onlineChessService.ts`,
-`src/utils/elo.ts`, `src/utils/variants.ts`, `src/utils/crazyhouse.ts`,
-`src/utils/bombChess.ts`, `src/utils/chessMoveExplainer.ts`,
-`src/utils/liveCoachEngine.ts`, and components `ChessBoard.tsx`,
-`ChessPieceSvg.tsx`, `ChessStartScreen.tsx`, `PlayerBar.tsx`, `EvalBar.tsx`,
-`MoveHistoryPanel.tsx`, `CrazyhousePocketBar.tsx`, `OpeningCoachPanel.tsx`,
-`LiveCoachPanel.tsx`, `MatchAnalysisPanel.tsx`, `BrilliantMontageOverlay.tsx`,
-`PuzzlesWorkspace.tsx`, `LearnWorkspace.tsx`, `EndgamesWorkspace.tsx`,
-`ArchiveWorkspace.tsx`, `OnlineChessPanel.tsx`, `OnlineChessChatPanel.tsx`.
+Files: `src/App.tsx`, `src/types/chess.ts`, `src/types/lichess.ts`,
+`src/engine/stockfishService.ts`, `src/engine/botService.ts`,
+`src/engine/variantAi.ts`, `src/engine/onlineChessService.ts`,
+`src/engine/lichessService.ts`, `src/utils/elo.ts`, `src/utils/variants.ts`,
+`src/utils/crazyhouse.ts`, `src/utils/bombChess.ts`,
+`src/utils/chessMoveExplainer.ts`, `src/utils/liveCoachEngine.ts`, and
+components `ChessBoard.tsx`, `ChessPieceSvg.tsx`, `ChessStartScreen.tsx`,
+`PlayerBar.tsx`, `EvalBar.tsx`, `MoveHistoryPanel.tsx`,
+`CrazyhousePocketBar.tsx`, `OpeningCoachPanel.tsx`, `LiveCoachPanel.tsx`,
+`MatchAnalysisPanel.tsx`, `BrilliantMontageOverlay.tsx`, `PuzzlesWorkspace.tsx`,
+`LearnWorkspace.tsx`, `EndgamesWorkspace.tsx`, `ArchiveWorkspace.tsx`,
+`OnlineChessPanel.tsx`, `OnlineChessChatPanel.tsx`, `LichessPanel.tsx`,
+`LichessChatPanel.tsx`.
 
 4.1 Interactive Board & Visual Customization
 - Drag-and-drop & click-to-move, legal move dots, check highlights, promotion
@@ -278,6 +281,18 @@ Files: `src/App.tsx`, `src/types/chess.ts`, `src/engine/stockfishService.ts`,
   timeouts (retrying cleanly on local clock drift). Repeated exploit attempts
   automatically submit `[AUTO-ABUSE]` reports to `/feedbackReports` (highlighted
   in `AdminPanelModal.tsx` Inbox with a 5-minute cooldown per UID/exploit type).
+
+4.7 Lichess Live Play (`lichessService.ts`, `LichessPanel.tsx`, `LichessChatPanel.tsx`, `src/types/lichess.ts`)
+- **Account Authentication (Zero-Backend)**:
+  * **1-Click OAuth 2.0 PKCE** for top-level browser contexts (`canUseLichessPkceRedirect()`).
+  * **Personal API Token** (`board:play`, `challenge:read`, `challenge:write`) working across all contexts including embedded iframes and the Capacitor Android APK.
+  * Includes an expanded-by-default **3-step beginner guide** (`https://lichess.org/signup` + pre-scoped token creation link + Fair-Play overview) for players without a Lichess account.
+- **Matchmaking & Real-Time Gameplay**:
+  * Streams `/api/stream/event` and `/api/board/game/stream/{gameId}` via NDJSON.
+  * Quick Match public seeks for Rapid & Classical controls (`10+0`, `10+5`, `15+10`, `30+0`, `30+20` per Board API rules), Maia neural bots (`maia1`, `maia5`, `maia9`), Lichess Stockfish AI Levels 1–8, direct username challenges (Blitz + Rapid), incoming/outgoing challenge actions, and resume support for ongoing standard games.
+  * Synchronizes server clocks (countdown starts after ply 2 with server-authoritative timeout), move submission with optimistic rollback on error, Draw offer/accept/decline, Abort/Resign, Claim Victory on opponent disconnect, and player-room Lichess Chat.
+- **Strict Fair-Play Lockout**:
+  * Eval Bar, Best-Move Hints, Undo, Plan Line, Live Coach, Opening Coach hint arrows, background rook-sac Stockfish checks, and live Match Analysis are locked while `gameMode === 'lichess' && !gameResult`, unlocking Match Analysis once the game terminates. Internal SquareEight Elo is never altered by Lichess matches.
 
 
 ================================================================================
@@ -758,6 +773,8 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - `squareeight_prefs_v1`              -> Theme, accentColor (8 presets), sound,
                                          board/piece sets, anim speed, victory FX,
                                          montage style, title, ski physics
+- `squareeight_lichess_auth_v1`       -> Lichess API token, method, and cached account profile
+- `squareeight_lichess_pkce_v1`       -> Transient Lichess OAuth 2.0 PKCE code verifier & state
 - `squareeight_ski_progress_v1`       -> Slopes, suits, altitude cap, medals, ghosts
 - `squareeight_heist_progress_v1`     -> Wallet cash, upgrades, starter cars, PBs
 - `squareeight_drift_v1`              -> Tracks, liveries, best times/scores, ghosts

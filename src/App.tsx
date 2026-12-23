@@ -64,6 +64,8 @@ import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
 import { EvalBar, formatEvalLabel } from './components/EvalBar';
 import { GamesHub } from './components/GamesHub';
 import { LiveCoachPanel } from './components/LiveCoachPanel';
+import { LichessChatPanel } from './components/LichessChatPanel';
+import { LichessPanel } from './components/LichessPanel';
 import { GameLoadingScreen, ModalLoadingScreen } from './components/LoadingScreen';
 import { MatchAnalysisPanel } from './components/MatchAnalysisPanel';
 import { MoveHistoryPanel } from './components/MoveHistoryPanel';
@@ -217,6 +219,38 @@ import {
   stockfishService,
 } from './engine/stockfishService';
 
+import {
+  abortLichessGame,
+  acceptLichessChallenge,
+  cancelLichessChallenge,
+  canUseLichessPkceRedirect,
+  challengeLichessAi,
+  challengeLichessUser,
+  claimLichessVictory,
+  createLichessSeek,
+  declineLichessChallenge,
+  fetchLichessAccount,
+  fetchOngoingLichessGames,
+  handleLichessDraw,
+  handleLichessOAuthCallbackOnBoot,
+  loadStoredLichessAuth,
+  resignLichessGame,
+  revokeLichessToken,
+  saveStoredLichessAuth,
+  sendLichessChat,
+  sendLichessMove,
+  startLichessPkceLogin,
+  subscribeLichessEvents,
+  subscribeLichessGame,
+  verifyAndSaveLichessToken,
+  type StoredLichessAuth,
+} from './engine/lichessService';
+import type {
+  LichessChallenge,
+  LichessChatMessage,
+  LichessGameState,
+  LichessNowPlayingGame,
+} from './types/lichess';
 import { getVariantEngineMove, getVariantHintMove } from './engine/variantAi';
 import {
   BOT_PROFILES,
@@ -767,6 +801,55 @@ export default function App() {
     status: string;
   }>({ id: '', ply: -1, fen: '', status: '' });
   const timeoutSubmittedForRoomRef = useRef<string | null>(null);
+
+  // Lichess Board API Live Play State
+  const [lichessAuth, setLichessAuth] = useState<StoredLichessAuth | null>(() =>
+    loadStoredLichessAuth()
+  );
+  const [lichessAuthBusy, setLichessAuthBusy] = useState<boolean>(false);
+  const [lichessError, setLichessError] = useState<string | null>(null);
+  const canLichessPkce = useMemo(() => canUseLichessPkceRedirect(), []);
+  const [lichessOngoingGames, setLichessOngoingGames] = useState<LichessNowPlayingGame[]>([]);
+  const [lichessChallenges, setLichessChallenges] = useState<LichessChallenge[]>([]);
+  const [activeLichessGameId, setActiveLichessGameId] = useState<string | null>(null);
+  const [activeLichessGame, setActiveLichessGame] = useState<LichessGameState | null>(null);
+  const activeLichessGameRef = useRef<LichessGameState | null>(activeLichessGame);
+  activeLichessGameRef.current = activeLichessGame;
+  const [lichessChatMessages, setLichessChatMessages] = useState<LichessChatMessage[]>([]);
+  const [isLichessSeeking, setIsLichessSeeking] = useState<boolean>(false);
+  const [lichessSeekWaitSec, setLichessSeekWaitSec] = useState<number>(0);
+  const [lichessBusy, setLichessBusy] = useState<boolean>(false);
+  const [isLichessMoveSubmitting, setIsLichessMoveSubmitting] = useState<boolean>(false);
+  const isLichessMoveSubmittingRef = useRef<boolean>(false);
+  const lichessSeekAbortRef = useRef<AbortController | null>(null);
+  const lichessExpectingAutoOpenRef = useRef<boolean>(false);
+  const lichessEventStreamStartRef = useRef<number>(0);
+  const lastFlippedLichessGameRef = useRef<string | null>(null);
+  const lastAppliedLichessRef = useRef<{ id: string; moves: string; status: string }>({
+    id: '',
+    moves: '',
+    status: '',
+  });
+  const lastSeenLichessChatCountRef = useRef<number>(0);
+
+  const lichessMyColor = useMemo<PlayerColor | null>(() => {
+    if (!activeLichessGame || !lichessAuth) return null;
+    const myId = lichessAuth.account.id.toLowerCase();
+    const myName = lichessAuth.account.username.toLowerCase();
+    if (
+      activeLichessGame.white.id.toLowerCase() === myId ||
+      activeLichessGame.white.name.toLowerCase() === myName
+    ) {
+      return 'w';
+    }
+    if (
+      activeLichessGame.black.id.toLowerCase() === myId ||
+      activeLichessGame.black.name.toLowerCase() === myName
+    ) {
+      return 'b';
+    }
+    return null;
+  }, [activeLichessGame, lichessAuth]);
 
   useEffect(() => {
     let mounted = true;
@@ -1381,11 +1464,390 @@ export default function App() {
   useEffect(() => {
     if (sidebarTab === 'chat') {
       lastSeenChatCountRef.current = onlineChatMessages.length;
+      lastSeenLichessChatCountRef.current = lichessChatMessages.length;
       setUnreadChatCount(0);
-    } else if (gameMode !== 'online' && sidebarTab !== 'moves' && sidebarTab !== 'coach' && sidebarTab !== 'analysis') {
+    } else if (
+      gameMode !== 'online' &&
+      gameMode !== 'lichess' &&
+      sidebarTab !== 'moves' &&
+      sidebarTab !== 'coach' &&
+      sidebarTab !== 'analysis'
+    ) {
       setSidebarTab('moves');
     }
-  }, [gameMode, onlineChatMessages.length, sidebarTab]);
+  }, [gameMode, lichessChatMessages.length, onlineChatMessages.length, sidebarTab]);
+
+  // Lichess OAuth PKCE callback & boot account refresh
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      const callbackRes = await handleLichessOAuthCallbackOnBoot();
+      if (!mounted) return;
+      if (callbackRes.handled) {
+        if (callbackRes.auth) {
+          setLichessAuth(callbackRes.auth);
+          setLichessError(null);
+        } else if (callbackRes.error) {
+          setLichessError(callbackRes.error);
+        }
+        setGameMode('lichess');
+        setActiveGame('chess');
+        setActiveView('play');
+        setChessPlayPhase('setup');
+        return;
+      }
+      const existing = loadStoredLichessAuth();
+      if (existing) {
+        try {
+          const freshAccount = await fetchLichessAccount(existing.token);
+          if (!mounted) return;
+          setLichessAuth(saveStoredLichessAuth(existing.token, freshAccount));
+        } catch (err) {
+          if (!mounted) return;
+          const msg = err instanceof Error ? err.message : '';
+          if (/401|unauthorized|invalid/i.test(msg)) {
+            setLichessAuth(null);
+          }
+        }
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Lichess global event stream + ongoing games
+  useEffect(() => {
+    const token = lichessAuth?.token;
+    if (!token) {
+      setLichessOngoingGames([]);
+      setLichessChallenges([]);
+      setActiveLichessGameId(null);
+      setActiveLichessGame(null);
+      setIsLichessSeeking(false);
+      lichessSeekAbortRef.current?.abort();
+      return;
+    }
+
+    let cancelled = false;
+    lichessEventStreamStartRef.current = Date.now();
+
+    void fetchOngoingLichessGames(token)
+      .then((games) => {
+        if (!cancelled) setLichessOngoingGames(games);
+      })
+      .catch(() => {});
+
+    const unsub = subscribeLichessEvents(token, {
+      onGameStart: (g) => {
+        if (cancelled) return;
+        setLichessOngoingGames((prev) => {
+          const filtered = prev.filter((item) => item.gameId !== g.gameId);
+          return [g, ...filtered];
+        });
+        void fetchOngoingLichessGames(token)
+          .then((games) => {
+            if (!cancelled) setLichessOngoingGames(games);
+          })
+          .catch(() => {});
+
+        const shouldAutoOpen =
+          lichessExpectingAutoOpenRef.current ||
+          Date.now() - lichessEventStreamStartRef.current > 2000;
+        if (shouldAutoOpen) {
+          lichessExpectingAutoOpenRef.current = false;
+          lichessSeekAbortRef.current?.abort();
+          setIsLichessSeeking(false);
+          setActiveLichessGameId(g.gameId);
+          setGameMode('lichess');
+          setActiveGame('chess');
+          setActiveView('play');
+          setChessPlayPhase('playing');
+          setSidebarTab('moves');
+        }
+      },
+      onGameFinish: (finishedId) => {
+        if (cancelled) return;
+        setLichessOngoingGames((prev) => prev.filter((g) => g.gameId !== finishedId));
+        void fetchOngoingLichessGames(token)
+          .then((games) => {
+            if (!cancelled) setLichessOngoingGames(games);
+          })
+          .catch(() => {});
+      },
+      onChallenge: (ch) => {
+        if (cancelled) return;
+        setLichessChallenges((prev) => [ch, ...prev.filter((c) => c.id !== ch.id)]);
+      },
+      onChallengeCanceled: (chId) => {
+        if (cancelled) return;
+        setLichessChallenges((prev) => prev.filter((c) => c.id !== chId));
+      },
+      onChallengeDeclined: (chId) => {
+        if (cancelled) return;
+        setLichessChallenges((prev) => prev.filter((c) => c.id !== chId));
+      },
+      onError: (err) => {
+        if (!cancelled && /401|unauthorized|invalid/i.test(err.message)) {
+          setLichessError(err.message);
+        }
+      },
+    });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [lichessAuth?.token]);
+
+  // Lichess seek timer
+  useEffect(() => {
+    if (!isLichessSeeking) {
+      setLichessSeekWaitSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setLichessSeekWaitSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLichessSeeking]);
+
+  // Subscribe to active Lichess game stream
+  useEffect(() => {
+    const token = lichessAuth?.token;
+    if (!token || !activeLichessGameId) {
+      setActiveLichessGame(null);
+      setLichessChatMessages([]);
+      lastSeenLichessChatCountRef.current = 0;
+      return;
+    }
+    setLichessChatMessages([]);
+    lastSeenLichessChatCountRef.current = 0;
+    lastAppliedLichessRef.current = { id: '', moves: '', status: '' };
+
+    const unsub = subscribeLichessGame(token, activeLichessGameId, {
+      onUpdate: (state) => {
+        setActiveLichessGame(state);
+      },
+      onChat: (msg) => {
+        setLichessChatMessages((prev) => [...prev, msg]);
+      },
+      onError: (err) => {
+        setLichessError(err.message);
+      },
+    });
+
+    return () => {
+      unsub();
+    };
+  }, [activeLichessGameId, lichessAuth?.token]);
+
+  // Track unread Lichess chat messages
+  useEffect(() => {
+    if (gameMode !== 'lichess' || !activeLichessGame) return;
+    const playerMsgs = lichessChatMessages.filter((m) => m.room === 'player');
+    if (sidebarTab === 'chat') {
+      lastSeenLichessChatCountRef.current = playerMsgs.length;
+      setUnreadChatCount(0);
+    } else if (playerMsgs.length > lastSeenLichessChatCountRef.current) {
+      const myName = lichessAuth?.account.username.toLowerCase() ?? '';
+      const added = playerMsgs
+        .slice(lastSeenLichessChatCountRef.current)
+        .filter((m) => m.username.toLowerCase() !== myName && m.username.toLowerCase() !== 'lichess')
+        .length;
+      if (added > 0) setUnreadChatCount((c) => c + added);
+      lastSeenLichessChatCountRef.current = playerMsgs.length;
+    }
+  }, [activeLichessGame, gameMode, lichessAuth?.account.username, lichessChatMessages, sidebarTab]);
+
+  // Apply authoritative Lichess game state to SquareEight board
+  useEffect(() => {
+    if (gameMode !== 'lichess' || !activeLichessGame) return;
+    const g = activeLichessGame;
+
+    if (variant !== 'standard') setVariant('standard');
+    setVariantNote(g.variantKey !== 'standard' ? `${g.variantName} (Open on Lichess)` : null);
+    if (startFen !== g.initialFen) setStartFen(g.initialFen);
+
+    const mySide: PlayerColor = lichessMyColor ?? 'w';
+    setHumanColor(mySide);
+    const flipKey = `${g.gameId}:${mySide}`;
+    if (lastFlippedLichessGameRef.current !== flipKey) {
+      lastFlippedLichessGameRef.current = flipKey;
+      setFlipped(mySide === 'b');
+    }
+
+    setClocksMs({
+      w: Math.max(0, Math.round(g.wtime)),
+      b: Math.max(0, Math.round(g.btime)),
+    });
+
+    const prevApplied = lastAppliedLichessRef.current;
+    const isSameGame = prevApplied.id === g.gameId;
+    const boardChanged =
+      !isSameGame || prevApplied.moves !== g.moves || prevApplied.status !== g.status;
+
+    if (boardChanged) {
+      const prevPlyCount = isSameGame
+        ? prevApplied.moves.trim().split(/\s+/).filter(Boolean).length
+        : 0;
+      const uciList = g.moves.trim().split(/\s+/).filter(Boolean);
+      const replay = new Chess();
+      try {
+        replay.load(g.initialFen);
+      } catch {
+        try {
+          replay.load(g.initialFen, { skipValidation: true });
+        } catch {
+          replay.reset();
+        }
+      }
+
+      const rebuiltMoves: MoveRecord[] = [];
+      for (const uci of uciList) {
+        if (uci.length < 4) continue;
+        try {
+          const executed = replay.move({
+            from: uci.slice(0, 2) as Square,
+            to: uci.slice(2, 4) as Square,
+            promotion: uci.length > 4 ? (uci[4] as PromotionPiece) : undefined,
+          });
+          rebuiltMoves.push({
+            ply: rebuiltMoves.length + 1,
+            san: executed.san,
+            lan: executed.lan,
+            from: executed.from,
+            to: executed.to,
+            fen: replay.fen(),
+            color: executed.color,
+            isCheck: safeIsCheck(replay),
+            isCheckmate: replay.isCheckmate(),
+            isCapture: executed.isCapture(),
+            isCastle: executed.isKingsideCastle() || executed.isQueensideCastle(),
+            isPromotion: executed.isPromotion(),
+          });
+        } catch {
+          break;
+        }
+      }
+
+      if (!isSameGame) {
+        currentMatchIdRef.current = null;
+        isLoadedArchiveRef.current = false;
+      }
+
+      chessRef.current = replay;
+      setFen(replay.fen());
+      setMoves(rebuiltMoves);
+      setTurn(replay.turn());
+      setIsCheck(safeIsCheck(replay));
+      setPendingPromotion(null);
+      setSelectedDropPiece(null);
+      setPremove(null);
+      setHintArrow(null);
+      setHintDrop(null);
+      setCoachPlanArrow(null);
+      setIsPlanningMode(false);
+      setViewIndex(null);
+
+      // Sound on incoming remote opponent move
+      if (isSameGame && rebuiltMoves.length > prevPlyCount) {
+        const lastRec = rebuiltMoves[rebuiltMoves.length - 1];
+        if (lastRec && lastRec.color !== mySide) {
+          if (g.status !== 'started' && g.status !== 'created') {
+            playChessSound(g.winner ? 'gameover' : 'draw', soundEnabled);
+          } else if (lastRec.isCheck) {
+            playChessSound('check', soundEnabled);
+          } else if (lastRec.isPromotion) {
+            playChessSound('promote', soundEnabled);
+          } else if (lastRec.isCastle) {
+            playChessSound('castle', soundEnabled);
+          } else if (lastRec.isCapture) {
+            playChessSound('capture', soundEnabled);
+          } else {
+            playChessSound('move', soundEnabled);
+          }
+        }
+      }
+
+      lastAppliedLichessRef.current = {
+        id: g.gameId,
+        moves: g.moves,
+        status: g.status,
+      };
+    }
+
+    if (g.status === 'started' || g.status === 'created') {
+      setGameResult(null);
+    } else {
+      const winner: PlayerColor | 'draw' =
+        g.winner === 'white' ? 'w' : g.winner === 'black' ? 'b' : 'draw';
+      const winnerName = winner === 'w' ? 'White' : winner === 'b' ? 'Black' : 'Draw';
+      const statusResultMap: Record<
+        string,
+        { reason: GameResult['reason']; headline: string; detail: string }
+      > = {
+        mate: {
+          reason: 'checkmate',
+          headline: `${winnerName} wins by Checkmate`,
+          detail: 'Checkmate recorded on Lichess.',
+        },
+        resign: {
+          reason: 'resignation',
+          headline: `${winnerName} wins by Resignation`,
+          detail: 'Opponent resigned on Lichess.',
+        },
+        stalemate: {
+          reason: 'stalemate',
+          headline: 'Draw by Stalemate',
+          detail: 'The side to move has no legal moves.',
+        },
+        outoftime: {
+          reason: 'timeout',
+          headline:
+            winner === 'draw' ? 'Draw by Timeout' : `${winnerName} wins on Time`,
+          detail: 'Clock flagged on Lichess server.',
+        },
+        timeout: {
+          reason: 'timeout',
+          headline:
+            winner === 'draw' ? 'Draw by Timeout' : `${winnerName} wins on Time`,
+          detail: 'Game timed out on Lichess.',
+        },
+        aborted: {
+          reason: 'agreement',
+          headline: 'Game Aborted',
+          detail: 'The Lichess game was aborted.',
+        },
+        noStart: {
+          reason: 'agreement',
+          headline: 'Game Aborted',
+          detail: 'First moves were not played in time.',
+        },
+        draw: {
+          reason: 'agreement',
+          headline: 'Draw on Lichess',
+          detail: 'Ended in a draw on Lichess.',
+        },
+        cheat: {
+          reason: 'resignation',
+          headline: 'Game Ended (Fair Play)',
+          detail: 'Lichess ended this game due to a Fair-Play check.',
+        },
+      };
+      const mapped = statusResultMap[g.status] ?? {
+        reason: 'agreement' as const,
+        headline: winner === 'draw' ? 'Lichess Game Drawn' : `${winnerName} wins on Lichess`,
+        detail: `Finished (${g.status}).`,
+      };
+      setGameResult({
+        winner,
+        reason: mapped.reason,
+        headline: mapped.headline,
+        detail: mapped.detail,
+      });
+    }
+  }, [activeLichessGame, gameMode, lichessMyColor, soundEnabled, startFen, variant]);
 
   useEffect(() => {
     if (!firebaseUser || !activeOnlineGame || activeOnlineGame.status !== 'finished') {
@@ -1826,6 +2288,246 @@ export default function App() {
     }
   };
 
+  // Lichess Live Handlers
+  const handleStartLichessPkce = async () => {
+    setLichessAuthBusy(true);
+    setLichessError(null);
+    try {
+      await startLichessPkceLogin();
+    } catch (err) {
+      setLichessAuthBusy(false);
+      setLichessError(err instanceof Error ? err.message : 'Failed to open Lichess login.');
+    }
+  };
+
+  const handleConnectLichessToken = async (rawToken: string) => {
+    setLichessAuthBusy(true);
+    setLichessError(null);
+    try {
+      const saved = await verifyAndSaveLichessToken(rawToken);
+      setLichessAuth(saved);
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Invalid Lichess token.');
+    } finally {
+      setLichessAuthBusy(false);
+    }
+  };
+
+  const handleDisconnectLichess = async () => {
+    const tok = lichessAuth?.token;
+    lichessSeekAbortRef.current?.abort();
+    setIsLichessSeeking(false);
+    setActiveLichessGameId(null);
+    setActiveLichessGame(null);
+    setLichessOngoingGames([]);
+    setLichessChallenges([]);
+    setLichessError(null);
+    setLichessAuth(null);
+    if (tok) {
+      await revokeLichessToken(tok);
+    }
+  };
+
+  const handleRefreshLichessLobby = async () => {
+    if (!lichessAuth?.token) return;
+    setLichessBusy(true);
+    setLichessError(null);
+    try {
+      const games = await fetchOngoingLichessGames(lichessAuth.token);
+      setLichessOngoingGames(games);
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Unable to refresh Lichess lobby.');
+    } finally {
+      setLichessBusy(false);
+    }
+  };
+
+  const handleStartLichessSeek = (params: {
+    rated: boolean;
+    timeMin: number;
+    incrementSec: number;
+    color: 'random' | 'white' | 'black';
+  }) => {
+    if (!lichessAuth?.token) return;
+    lichessSeekAbortRef.current?.abort();
+    const controller = new AbortController();
+    lichessSeekAbortRef.current = controller;
+    lichessExpectingAutoOpenRef.current = true;
+    setIsLichessSeeking(true);
+    setLichessError(null);
+
+    void createLichessSeek(lichessAuth.token, { ...params, variant: 'standard' }, controller.signal)
+      .then(() => {
+        if (!controller.signal.aborted) {
+          setIsLichessSeeking(false);
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setIsLichessSeeking(false);
+        lichessExpectingAutoOpenRef.current = false;
+        setLichessError(err instanceof Error ? err.message : 'Lichess seek failed.');
+      });
+  };
+
+  const handleCancelLichessSeek = () => {
+    lichessSeekAbortRef.current?.abort();
+    lichessSeekAbortRef.current = null;
+    lichessExpectingAutoOpenRef.current = false;
+    setIsLichessSeeking(false);
+  };
+
+  const handleChallengeLichessUser = async (params: {
+    username: string;
+    rated: boolean;
+    clockLimitSec: number;
+    clockIncrementSec: number;
+    color: 'random' | 'white' | 'black';
+  }) => {
+    if (!lichessAuth?.token) return;
+    setLichessBusy(true);
+    setLichessError(null);
+    lichessExpectingAutoOpenRef.current = true;
+    try {
+      const ch = await challengeLichessUser(lichessAuth.token, params.username, {
+        rated: params.rated,
+        clockLimitSec: params.clockLimitSec,
+        clockIncrementSec: params.clockIncrementSec,
+        color: params.color,
+      });
+      if (ch && ch.id) {
+        setLichessChallenges((prev) => [ch, ...prev.filter((item) => item.id !== ch.id)]);
+      }
+    } catch (err) {
+      lichessExpectingAutoOpenRef.current = false;
+      setLichessError(err instanceof Error ? err.message : 'Failed to send challenge.');
+    } finally {
+      setLichessBusy(false);
+    }
+  };
+
+  const handleChallengeLichessAi = async (params: {
+    level: number;
+    clockLimitSec: number;
+    clockIncrementSec: number;
+    color: 'random' | 'white' | 'black';
+  }) => {
+    if (!lichessAuth?.token) return;
+    setLichessBusy(true);
+    setLichessError(null);
+    lichessExpectingAutoOpenRef.current = true;
+    try {
+      const res = await challengeLichessAi(lichessAuth.token, params);
+      if (res.id) {
+        setActiveLichessGameId(res.id);
+        setGameMode('lichess');
+        setActiveGame('chess');
+        setActiveView('play');
+        setChessPlayPhase('playing');
+        setSidebarTab('moves');
+      }
+    } catch (err) {
+      lichessExpectingAutoOpenRef.current = false;
+      setLichessError(err instanceof Error ? err.message : 'Failed to challenge Lichess AI.');
+    } finally {
+      setLichessBusy(false);
+    }
+  };
+
+  const handleAcceptLichessChallenge = async (challengeId: string) => {
+    if (!lichessAuth?.token) return;
+    setLichessBusy(true);
+    setLichessError(null);
+    lichessExpectingAutoOpenRef.current = true;
+    try {
+      await acceptLichessChallenge(lichessAuth.token, challengeId);
+      setLichessChallenges((prev) => prev.filter((c) => c.id !== challengeId));
+      setActiveLichessGameId(challengeId);
+      setGameMode('lichess');
+      setActiveGame('chess');
+      setActiveView('play');
+      setChessPlayPhase('playing');
+      setSidebarTab('moves');
+    } catch (err) {
+      lichessExpectingAutoOpenRef.current = false;
+      setLichessError(err instanceof Error ? err.message : 'Could not accept Lichess challenge.');
+    } finally {
+      setLichessBusy(false);
+    }
+  };
+
+  const handleDeclineLichessChallenge = async (challengeId: string) => {
+    if (!lichessAuth?.token) return;
+    setLichessBusy(true);
+    try {
+      await declineLichessChallenge(lichessAuth.token, challengeId);
+      setLichessChallenges((prev) => prev.filter((c) => c.id !== challengeId));
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Could not decline challenge.');
+    } finally {
+      setLichessBusy(false);
+    }
+  };
+
+  const handleCancelLichessChallenge = async (challengeId: string) => {
+    if (!lichessAuth?.token) return;
+    setLichessBusy(true);
+    try {
+      await cancelLichessChallenge(lichessAuth.token, challengeId);
+      setLichessChallenges((prev) => prev.filter((c) => c.id !== challengeId));
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Could not cancel challenge.');
+    } finally {
+      setLichessBusy(false);
+    }
+  };
+
+  const handleOpenLichessGame = (gameId: string) => {
+    setLichessError(null);
+    setActiveLichessGameId(gameId);
+    setGameMode('lichess');
+    setActiveGame('chess');
+    setActiveView('play');
+    setChessPlayPhase('playing');
+    setSidebarTab('moves');
+  };
+
+  const handleLeaveActiveLichessGame = () => {
+    setChessPlayPhase('setup');
+  };
+
+  const handleOfferLichessDraw = async () => {
+    if (!lichessAuth?.token || !activeLichessGame) return;
+    try {
+      await handleLichessDraw(lichessAuth.token, activeLichessGame.gameId, true);
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Could not offer draw on Lichess.');
+    }
+  };
+
+  const handleDeclineLichessDraw = async () => {
+    if (!lichessAuth?.token || !activeLichessGame) return;
+    try {
+      await handleLichessDraw(lichessAuth.token, activeLichessGame.gameId, false);
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Could not decline draw.');
+    }
+  };
+
+  const handleClaimLichessVictory = async () => {
+    if (!lichessAuth?.token || !activeLichessGame) return;
+    try {
+      await claimLichessVictory(lichessAuth.token, activeLichessGame.gameId);
+    } catch (err) {
+      setLichessError(err instanceof Error ? err.message : 'Cannot claim victory yet.');
+    }
+  };
+
+  const handleSendLichessChat = async (text: string) => {
+    if (!lichessAuth?.token || !activeLichessGame) return;
+    await sendLichessChat(lichessAuth.token, activeLichessGame.gameId, text, 'player');
+  };
+
   // Archive & progress persistence
   const [savedMatches, setSavedMatches] = useState<SavedMatch[]>(() => loadSavedMatches());
   const [defeatedBots, setDefeatedBots] = useState<BotId[]>(() => loadDefeatedBots());
@@ -2044,16 +2746,25 @@ export default function App() {
           : activeOnlineGame.hostName || 'Online Opponent'
         : 'Online Opponent';
 
+    const lichessOpponentName =
+      activeLichessGame && lichessMyColor
+        ? lichessMyColor === 'w'
+          ? activeLichessGame.black.name
+          : activeLichessGame.white.name
+        : 'Lichess Opponent';
+
     const opponentLabel =
       gameMode === 'two-player'
         ? '2-Player Local'
         : gameMode === 'online'
           ? onlineOpponentName
-          : opponentKind === 'coach'
-            ? `${currentCoach.name} (Coach ${currentCoach.eloLabel})`
-            : opponentKind === 'bot'
-              ? `${currentBot.name} (${currentBot.eloLabel})`
-              : `Stockfish Lv ${currentLevelConfig.level} · ${currentLevelConfig.name}`;
+          : gameMode === 'lichess'
+            ? `${lichessOpponentName} (Lichess)`
+            : opponentKind === 'coach'
+              ? `${currentCoach.name} (Coach ${currentCoach.eloLabel})`
+              : opponentKind === 'bot'
+                ? `${currentBot.name} (${currentBot.eloLabel})`
+                : `Stockfish Lv ${currentLevelConfig.level} · ${currentLevelConfig.name}`;
 
     let eloDelta: number | undefined;
     let eloAfter: number | undefined;
@@ -2136,7 +2847,7 @@ export default function App() {
         nickname: onlineNickname,
       });
     }
-    if (firebaseUser && gameMode !== 'online') {
+    if (firebaseUser && gameMode !== 'online' && gameMode !== 'lichess') {
       void publishSingleplayerMatch(firebaseUser, {
         ...record,
         nickname: onlineNickname,
@@ -2161,6 +2872,7 @@ export default function App() {
       setArcadeState(recordDailyProgress({ addChessWins: 1, bonusXp: 40 }));
     }
   }, [
+    activeLichessGame,
     activeOnlineGame,
     crazyhouseSetup,
     currentBot.eloLabel,
@@ -2176,6 +2888,7 @@ export default function App() {
     gameMode,
     gameResult,
     humanColor,
+    lichessMyColor,
     moves,
     onlineNickname,
     openingInfo,
@@ -2188,7 +2901,7 @@ export default function App() {
   useEffect(() => {
     if (!firebaseUser) return;
     if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
-    if (gameMode === 'online' || isLoadedArchiveRef.current || gameResult) return;
+    if (gameMode === 'online' || gameMode === 'lichess' || isLoadedArchiveRef.current || gameResult) return;
     if (moves.length === 0) return;
 
     if (!singleplayerSessionIdRef.current) {
@@ -2243,7 +2956,19 @@ export default function App() {
   useEffect(() => {
     if (activeGame !== 'chess' || activeView !== 'play' || chessPlayPhase !== 'playing') return;
     if (gameMode === 'online' && activeOnlineGame?.status !== 'active') return;
-    const onlineHasClock = gameMode === 'online' && activeOnlineGame ? activeOnlineGame.baseMs > 0 : currentTimeControl.id !== 'none';
+    if (gameMode === 'lichess') {
+      if (!activeLichessGame || activeLichessGame.status !== 'started' || activeLichessGame.clockInitialMs <= 0) {
+        return;
+      }
+      // Lichess clock starts only once both sides have moved
+      if (moves.length < 2) return;
+    }
+    const onlineHasClock =
+      gameMode === 'lichess'
+        ? Boolean(activeLichessGame && activeLichessGame.clockInitialMs > 0)
+        : gameMode === 'online' && activeOnlineGame
+          ? activeOnlineGame.baseMs > 0
+          : currentTimeControl.id !== 'none';
     if (!onlineHasClock) return;
     if (gameResult) return;
     if (moves.length === 0) return;
@@ -2257,6 +2982,10 @@ export default function App() {
 
       setClocksMs((prev) => {
         const nextRemaining = Math.max(0, Math.round(prev[turn] - delta));
+        if (gameMode === 'lichess') {
+          // Lichess server authoritatively announces timeouts via stream
+          return { ...prev, [turn]: nextRemaining };
+        }
         if (nextRemaining === 0 && prev[turn] > 0) {
           const opponent: PlayerColor = turn === 'w' ? 'b' : 'w';
           const opponentCanWin = hasSufficientMaterialForTimeout(
@@ -2348,7 +3077,7 @@ export default function App() {
     }, 100);
 
     return () => window.clearInterval(interval);
-  }, [activeGame, activeOnlineGame, activeView, chessPlayPhase, currentTimeControl.id, firebaseUser?.uid, gameMode, gameResult, handleSyncOnlineRoomNow, moves.length, soundEnabled, turn, variant]);
+  }, [activeGame, activeLichessGame, activeOnlineGame, activeView, chessPlayPhase, currentTimeControl.id, firebaseUser?.uid, gameMode, gameResult, handleSyncOnlineRoomNow, moves.length, soundEnabled, turn, variant]);
 
   const startNewGame = useCallback(
     (overrides?: {
@@ -2387,6 +3116,11 @@ export default function App() {
         setPendingInviteGame(null);
         setOnlineChatMessages([]);
         setUnreadChatCount(0);
+      }
+      if (nextMode !== 'lichess') {
+        setActiveLichessGameId(null);
+        setActiveLichessGame(null);
+        setLichessChatMessages([]);
       }
 
       if (overrides?.mode !== undefined) setGameMode(overrides.mode);
@@ -2467,6 +3201,7 @@ export default function App() {
         b: Math.min(3600000, Math.max(0, Math.round(prev.b))),
       };
       if (hasGameEnded) return safePrev;
+      if (gameMode === 'lichess') return safePrev;
       if (gameMode === 'online' && activeOnlineGame) {
         if (activeOnlineGame.baseMs <= 0) return safePrev;
         if (activeOnlineGame.perMove) {
@@ -2560,6 +3295,7 @@ export default function App() {
 
         if (
           !(gameMode === 'stockfish' && opponentKind === 'coach') &&
+          gameMode !== 'lichess' &&
           variant !== 'crazyhouse' &&
           variant !== 'bomb' &&
           variant !== 'fog-of-war'
@@ -2641,6 +3377,23 @@ export default function App() {
               ? 'b'
               : null;
         if (!myColor || chess.turn() !== myColor) {
+          if (!silentOnIllegal) playChessSound('illegal', soundEnabled);
+          return false;
+        }
+      }
+      if (gameMode === 'lichess') {
+        if (
+          !lichessAuth ||
+          !activeLichessGame ||
+          (activeLichessGame.status !== 'started' && activeLichessGame.status !== 'created') ||
+          activeLichessGame.variantKey !== 'standard'
+        ) {
+          return false;
+        }
+        if (isLichessMoveSubmittingRef.current) {
+          return false;
+        }
+        if (!lichessMyColor || chess.turn() !== lichessMyColor) {
           if (!silentOnIllegal) playChessSound('illegal', soundEnabled);
           return false;
         }
@@ -2734,6 +3487,28 @@ export default function App() {
             });
         }
 
+        if (gameMode === 'lichess' && activeLichessGame && lichessAuth) {
+          const snapshotGame = activeLichessGame;
+          isLichessMoveSubmittingRef.current = true;
+          setIsLichessMoveSubmitting(true);
+          setLichessError(null);
+
+          void sendLichessMove(lichessAuth.token, snapshotGame.gameId, record.lan)
+            .then(() => {
+              isLichessMoveSubmittingRef.current = false;
+              setIsLichessMoveSubmitting(false);
+            })
+            .catch((err) => {
+              isLichessMoveSubmittingRef.current = false;
+              setIsLichessMoveSubmitting(false);
+              setLichessError(
+                err instanceof Error ? err.message : 'Lichess rejected that move — restoring board.'
+              );
+              lastAppliedLichessRef.current = { id: '', moves: '', status: '' };
+              setActiveLichessGame({ ...snapshotGame });
+            });
+        }
+
         return true;
       } catch {
         if (!silentOnIllegal) {
@@ -2743,11 +3518,14 @@ export default function App() {
       }
     },
     [
+      activeLichessGame,
       activeOnlineGame,
       computeNextClocks,
       crazyhouseSetup,
       firebaseUser,
       gameMode,
+      lichessAuth,
+      lichessMyColor,
       moves,
       rollbackAndResyncOnlineRoom,
       soundEnabled,
@@ -2880,6 +3658,17 @@ export default function App() {
           !activeOnlineGame ||
           activeOnlineGame.status !== 'active' ||
           isOnlineMoveSubmittingRef.current ||
+          turn !== humanColor
+        ) {
+          return false;
+        }
+      }
+      if (gameMode === 'lichess') {
+        if (
+          !activeLichessGame ||
+          (activeLichessGame.status !== 'started' && activeLichessGame.status !== 'created') ||
+          activeLichessGame.variantKey !== 'standard' ||
+          isLichessMoveSubmittingRef.current ||
           turn !== humanColor
         ) {
           return false;
@@ -3480,7 +4269,12 @@ export default function App() {
         (gameMode === 'two-player' ||
           (turn === humanColor &&
             (gameMode !== 'online' ||
-              (activeOnlineGame?.status === 'active' && !isOnlineMoveSubmitting))))));
+              (activeOnlineGame?.status === 'active' && !isOnlineMoveSubmitting)) &&
+            (gameMode !== 'lichess' ||
+              ((activeLichessGame?.status === 'started' ||
+                activeLichessGame?.status === 'created') &&
+                activeLichessGame?.variantKey === 'standard' &&
+                !isLichessMoveSubmitting))))));
 
   // Execute queued premove as soon as human's turn returns
   useEffect(() => {
@@ -3562,10 +4356,18 @@ export default function App() {
   );
 
   const handleStartAnalysis = useCallback(() => {
-    if (moves.length === 0 || isAnalyzing || variant === 'crazyhouse' || variant === 'bomb') return;
+    if (
+      moves.length === 0 ||
+      isAnalyzing ||
+      variant === 'crazyhouse' ||
+      variant === 'bomb' ||
+      (gameMode === 'lichess' && !gameResult)
+    ) {
+      return;
+    }
     const bookPlies = startFen === INITIAL_FEN ? (openingInfo?.matchedPlies ?? 0) : 0;
     runMatchAnalysis(moves, startFen, bookPlies, currentMatchIdRef.current);
-  }, [isAnalyzing, moves, openingInfo?.matchedPlies, runMatchAnalysis, startFen, variant]);
+  }, [gameMode, gameResult, isAnalyzing, moves, openingInfo?.matchedPlies, runMatchAnalysis, startFen, variant]);
 
   const handleCancelAnalysis = useCallback(() => {
     analysisAbortRef.current?.abort();
@@ -3625,8 +4427,8 @@ export default function App() {
   ]);
 
   const handleUndo = useCallback(() => {
-    if (gameMode === 'online') {
-      if (activeOnlineGameRef.current?.status === 'active' && firebaseUser) {
+    if (gameMode === 'online' || gameMode === 'lichess') {
+      if (gameMode === 'online' && activeOnlineGameRef.current?.status === 'active' && firebaseUser) {
         recordChessBugAbuseAttempt({
           code: 'online-undo-attempt',
           reportedUid: firebaseUser.uid,
@@ -3842,6 +4644,24 @@ export default function App() {
       return;
     }
 
+    if (gameMode === 'lichess') {
+      const lGame = activeLichessGameRef.current ?? activeLichessGame;
+      if (!lGame || !lichessAuth?.token) return;
+      if (lGame.status !== 'started' && lGame.status !== 'created') return;
+      const actionPromise =
+        moves.length < 2
+          ? abortLichessGame(lichessAuth.token, lGame.gameId)
+          : resignLichessGame(lichessAuth.token, lGame.gameId);
+      void actionPromise
+        .then(() => {
+          playChessSound('gameover', soundEnabled);
+        })
+        .catch((err) => {
+          setLichessError(err instanceof Error ? err.message : 'Unable to send resign/abort to Lichess.');
+        });
+      return;
+    }
+
     const losingSide: PlayerColor = gameMode === 'stockfish' ? humanColor : turn;
     const winner: PlayerColor = losingSide === 'w' ? 'b' : 'w';
     const winnerName = winner === 'w' ? 'White' : 'Black';
@@ -3854,7 +4674,7 @@ export default function App() {
       detail: `${loserName} resigned the game.`,
     });
     playChessSound('gameover', soundEnabled);
-  }, [activeOnlineGame, firebaseUser, gameMode, gameResult, humanColor, soundEnabled, turn]);
+  }, [activeLichessGame, activeOnlineGame, firebaseUser, gameMode, gameResult, humanColor, lichessAuth?.token, moves.length, soundEnabled, turn]);
 
   const handleMutualDraw = useCallback(() => {
     if (gameResult || gameMode !== 'two-player') return;
@@ -4389,6 +5209,7 @@ export default function App() {
 
   const enterPlanningMode = useCallback(
     (overridePlyIndex?: number) => {
+      if (gameMode === 'lichess' && !gameResult) return;
       let anchorFen = displayFen;
       let label = 'Live Position';
 
@@ -4433,7 +5254,7 @@ export default function App() {
       setIsPlanningMode(true);
       playChessSound('select', soundEnabled);
     },
-    [displayFen, moves, soundEnabled, startFen, viewIndex]
+    [displayFen, gameMode, gameResult, moves, soundEnabled, startFen, viewIndex]
   );
 
   const exitPlanningMode = useCallback(() => {
@@ -4453,6 +5274,7 @@ export default function App() {
 
   const canUndo =
     gameMode !== 'online' &&
+    gameMode !== 'lichess' &&
     !gameResult &&
     !isAnalyzing &&
     moves.length > 0 &&
@@ -4514,7 +5336,8 @@ export default function App() {
     variant !== 'crazyhouse' &&
     variant !== 'bomb' &&
     variant !== 'fog-of-war' &&
-    !(gameMode === 'online' && !gameResult);
+    !(gameMode === 'online' && !gameResult) &&
+    !(gameMode === 'lichess' && !gameResult);
 
   const analysisDisplayedEval = useMemo(() => {
     if (!analysisResult) return null;
@@ -4710,6 +5533,7 @@ export default function App() {
   const coachHintArrow = useMemo(() => {
     if (
       isPlanningMode ||
+      (gameMode === 'lichess' && !gameResult) ||
       !activeCoachLine ||
       !coachShowArrow ||
       isCoachDeviated ||
@@ -4726,7 +5550,7 @@ export default function App() {
       from: next.lan.slice(0, 2),
       to: next.lan.slice(2, 4),
     };
-  }, [activeCoachLine, coachMatchedCount, coachShowArrow, gameResult, humanColor, isCoachDeviated, isPlanningMode, turn, viewIndex]);
+  }, [activeCoachLine, coachMatchedCount, coachShowArrow, gameMode, gameResult, humanColor, isCoachDeviated, isPlanningMode, turn, viewIndex]);
 
   const currentMoveMarker = useMemo(() => {
     if (isPlanningMode || !analysisResult) return null;
@@ -4744,15 +5568,23 @@ export default function App() {
   const allowPremove =
     !isPlanningMode &&
     activeView === 'play' &&
-    gameMode === 'stockfish' &&
+    (gameMode === 'stockfish' ||
+      (gameMode === 'lichess' &&
+        activeLichessGame?.variantKey === 'standard' &&
+        (activeLichessGame?.status === 'started' || activeLichessGame?.status === 'created'))) &&
     !gameResult &&
     !isReviewingHistory &&
     !isAnalyzing &&
     turn !== humanColor;
 
   const hintsRemaining =
-    gameMode === 'stockfish' ? Math.max(0, MAX_ENGINE_HINTS - hintsUsed) : null;
+    gameMode === 'lichess'
+      ? 0
+      : gameMode === 'stockfish'
+        ? Math.max(0, MAX_ENGINE_HINTS - hintsUsed)
+        : null;
   const canRequestHint =
+    gameMode !== 'lichess' &&
     canInteractWithBoard &&
     !isFetchingHint &&
     (hintsRemaining === null || hintsRemaining > 0);
@@ -4762,7 +5594,7 @@ export default function App() {
       return null;
     }
     const viewerColor: PlayerColor =
-      gameMode === 'stockfish' || gameMode === 'online' ? humanColor : turn;
+      gameMode === 'stockfish' || gameMode === 'online' || gameMode === 'lichess' ? humanColor : turn;
     return computeFogVisibleSquares(displayFen, viewerColor);
   }, [displayFen, gameMode, gameResult, humanColor, isReviewingHistory, turn, variant]);
 
@@ -4818,6 +5650,10 @@ export default function App() {
       if (color === 'w') return activeOnlineGame.hostColor === 'w' ? activeOnlineGame.hostName : activeOnlineGame.guestName || 'Opponent';
       return activeOnlineGame.hostColor === 'b' ? activeOnlineGame.hostName : activeOnlineGame.guestName || 'Opponent';
     }
+    if (gameMode === 'lichess' && activeLichessGame) {
+      const side = color === 'w' ? activeLichessGame.white : activeLichessGame.black;
+      return side.title ? `${side.title} ${side.name}` : side.name;
+    }
     return color === 'w' ? 'Player 1' : 'Player 2';
   };
 
@@ -4851,11 +5687,18 @@ export default function App() {
       if (opponentKind === 'bot') return currentBot.tagline;
       return `Lv ${currentLevelConfig.level}`;
     }
+    if (gameMode === 'lichess' && activeLichessGame) {
+      return `Lichess · ${activeLichessGame.rated ? 'Rated' : 'Casual'} ${color === 'w' ? 'White' : 'Black'}`;
+    }
     return color === 'w' ? 'White' : 'Black';
   };
 
   const getPlayerElo = (color: PlayerColor): number | null => {
     if (gameMode === 'two-player') return null;
+    if (gameMode === 'lichess' && activeLichessGame) {
+      const side = color === 'w' ? activeLichessGame.white : activeLichessGame.black;
+      return side.rating ?? null;
+    }
     if (color === humanColor) return chessElo.rating;
     if (gameMode === 'stockfish') {
       if (opponentKind === 'coach') return currentCoach.numericElo;
@@ -4865,7 +5708,7 @@ export default function App() {
   };
 
   const getPlayerEloDelta = (color: PlayerColor): number | null => {
-    if (!lastMatchEloDelta || gameMode === 'two-player') return null;
+    if (!lastMatchEloDelta || gameMode === 'two-player' || gameMode === 'lichess') return null;
     return color === humanColor ? lastMatchEloDelta.delta : null;
   };
 
@@ -4916,14 +5759,14 @@ export default function App() {
       const targetView = chessView ?? 'play';
       setActiveView(targetView);
       if (targetView === 'play') {
-        if (moves.length === 0 && !activeOnlineGame && !pendingInviteGame) {
+        if (moves.length === 0 && !activeOnlineGame && !pendingInviteGame && !activeLichessGameId) {
           setChessPlayPhase('setup');
         } else {
           setChessPlayPhase('playing');
         }
       }
     },
-    [activeOnlineGame, moves.length, pendingInviteGame]
+    [activeLichessGameId, activeOnlineGame, moves.length, pendingInviteGame]
   );
 
   const handleSelectSki = useCallback((mapId?: SkiMapId) => {
@@ -6323,7 +7166,9 @@ export default function App() {
             arcadeState={arcadeState}
             boardUnlockNotice={boardUnlockNotice}
             onSelectOpponentMode={(choice: SetupOpponentChoice) => {
-              if (choice === 'online') {
+              if (choice === 'lichess') {
+                setGameMode('lichess');
+              } else if (choice === 'online') {
                 setGameMode('online');
               } else if (choice === 'two-player') {
                 setGameMode('two-player');
@@ -6431,6 +7276,34 @@ export default function App() {
             multiplayerFrozen={globalArcadeConfig.multiplayerFrozen && !adminStatus.isAdmin}
             activeBan={myBanRecord}
             featuredChessVariant={globalArcadeConfig.featuredChessVariant}
+            lichessAuth={lichessAuth}
+            lichessAuthBusy={lichessAuthBusy}
+            lichessError={lichessError}
+            canLichessPkce={canLichessPkce}
+            onClearLichessError={() => setLichessError(null)}
+            onStartLichessPkce={handleStartLichessPkce}
+            onConnectLichessToken={handleConnectLichessToken}
+            onDisconnectLichess={handleDisconnectLichess}
+            onRefreshLichessLobby={handleRefreshLichessLobby}
+            activeLichessGame={activeLichessGame}
+            lichessOngoingGames={lichessOngoingGames}
+            lichessChallenges={lichessChallenges}
+            isLichessSeeking={isLichessSeeking}
+            lichessSeekWaitSec={lichessSeekWaitSec}
+            lichessBusy={lichessBusy}
+            lichessMyColor={lichessMyColor}
+            onStartLichessSeek={handleStartLichessSeek}
+            onCancelLichessSeek={handleCancelLichessSeek}
+            onChallengeLichessUser={handleChallengeLichessUser}
+            onChallengeLichessAi={handleChallengeLichessAi}
+            onAcceptLichessChallenge={handleAcceptLichessChallenge}
+            onDeclineLichessChallenge={handleDeclineLichessChallenge}
+            onCancelLichessChallenge={handleCancelLichessChallenge}
+            onOpenLichessGame={handleOpenLichessGame}
+            onLeaveActiveLichessGame={handleLeaveActiveLichessGame}
+            onAcceptLichessDraw={handleOfferLichessDraw}
+            onDeclineLichessDraw={handleDeclineLichessDraw}
+            onClaimLichessVictory={handleClaimLichessVictory}
           />
         )}
 
@@ -6467,7 +7340,13 @@ export default function App() {
                   isCheck={isCheck && turn === topColor}
                   isGameOver={Boolean(gameResult)}
                   timeRemainingMs={
-                    currentTimeControl.id !== 'none' ? clocksMs[topColor] : null
+                    gameMode === 'lichess'
+                      ? activeLichessGame && activeLichessGame.clockInitialMs > 0
+                        ? clocksMs[topColor]
+                        : null
+                      : currentTimeControl.id !== 'none'
+                        ? clocksMs[topColor]
+                        : null
                   }
                   pieceSet={pieceSet}
                   variantBadge={getVariantPlayerBadge(topColor)}
@@ -6580,7 +7459,13 @@ export default function App() {
                   isCheck={isCheck && turn === bottomColor}
                   isGameOver={Boolean(gameResult)}
                   timeRemainingMs={
-                    currentTimeControl.id !== 'none' ? clocksMs[bottomColor] : null
+                    gameMode === 'lichess'
+                      ? activeLichessGame && activeLichessGame.clockInitialMs > 0
+                        ? clocksMs[bottomColor]
+                        : null
+                      : currentTimeControl.id !== 'none'
+                        ? clocksMs[bottomColor]
+                        : null
                   }
                   pieceSet={pieceSet}
                   variantBadge={getVariantPlayerBadge(bottomColor)}
@@ -6753,10 +7638,16 @@ export default function App() {
 
                       <button
                         type="button"
+                        disabled={gameMode === 'lichess' && !gameResult}
                         onClick={() =>
                           isPlanningMode ? exitPlanningMode() : enterPlanningMode()
                         }
-                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none ${
+                        title={
+                          gameMode === 'lichess' && !gameResult
+                            ? 'Locked during live Lichess games for Fair Play'
+                            : 'Explore variations on the board'
+                        }
+                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap touch-none disabled:opacity-40 disabled:pointer-events-none ${
                           isPlanningMode
                             ? 'border-amber-600 bg-amber-600 text-white hover:bg-amber-500'
                             : 'border-amber-500/45 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/50'
@@ -6937,6 +7828,39 @@ export default function App() {
                   activeBan={myBanRecord}
                 />
               )}
+              {gameMode === 'lichess' && (
+                <LichessPanel
+                  compactInSidebar
+                  auth={lichessAuth}
+                  authBusy={lichessAuthBusy}
+                  errorMsg={lichessError}
+                  canPkceLogin={canLichessPkce}
+                  onClearError={() => setLichessError(null)}
+                  onStartPkceLogin={handleStartLichessPkce}
+                  onConnectToken={handleConnectLichessToken}
+                  onDisconnect={handleDisconnectLichess}
+                  onRefreshLobby={handleRefreshLichessLobby}
+                  activeGame={activeLichessGame}
+                  ongoingGames={lichessOngoingGames}
+                  challenges={lichessChallenges}
+                  isSeeking={isLichessSeeking}
+                  seekWaitSec={lichessSeekWaitSec}
+                  busy={lichessBusy}
+                  myColor={lichessMyColor}
+                  onStartSeek={handleStartLichessSeek}
+                  onCancelSeek={handleCancelLichessSeek}
+                  onChallengeUser={handleChallengeLichessUser}
+                  onChallengeAi={handleChallengeLichessAi}
+                  onAcceptChallenge={handleAcceptLichessChallenge}
+                  onDeclineChallenge={handleDeclineLichessChallenge}
+                  onCancelChallenge={handleCancelLichessChallenge}
+                  onOpenGame={handleOpenLichessGame}
+                  onLeaveActiveGame={handleLeaveActiveLichessGame}
+                  onAcceptDraw={handleOfferLichessDraw}
+                  onDeclineDraw={handleDeclineLichessDraw}
+                  onClaimVictory={handleClaimLichessVictory}
+                />
+              )}
               {/* Post-Game Summary Card */}
               {gameResult && (
                 <section
@@ -7045,7 +7969,15 @@ export default function App() {
                           <span>Analyze Match</span>
                         </button>
                       )}
-                    {gameMode === 'online' && activeOnlineGame ? (
+                    {gameMode === 'lichess' ? (
+                      <button
+                        type="button"
+                        onClick={() => setChessPlayPhase('setup')}
+                        className="w-full rounded-lg bg-emerald-700 py-2 px-3 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap"
+                      >
+                        Lichess Lobby
+                      </button>
+                    ) : gameMode === 'online' && activeOnlineGame ? (
                       <button
                         type="button"
                         disabled={onlineBusy}
@@ -7075,17 +8007,29 @@ export default function App() {
               <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 px-3.5 py-2.5 text-xs">
                 <div className="min-w-0">
                   <div className="font-semibold text-stone-900 dark:text-stone-100 truncate">
-                    {GAME_VARIANTS.find((v) => v.id === variant)?.label ?? variant}
+                    {gameMode === 'lichess' && activeLichessGame
+                      ? `Lichess · ${activeLichessGame.variantName}`
+                      : GAME_VARIANTS.find((v) => v.id === variant)?.label ?? variant}
                   </div>
                   <div className="font-mono text-[11px] text-stone-500 dark:text-stone-400 truncate">
                     {gameMode === 'two-player'
                       ? 'Pass & Play'
                       : gameMode === 'online'
                         ? `Online 1v1${activeOnlineGame ? ` · ${activeOnlineGame.id}` : ''}`
-                        : opponentKind === 'bot'
-                          ? currentBot.name
-                          : `Stockfish ${currentLevelConfig.name}`}{' '}
-                    · {currentTimeControl.shortLabel}
+                        : gameMode === 'lichess'
+                          ? activeLichessGame
+                            ? `${activeLichessGame.rated ? 'Rated' : 'Casual'} · ${
+                                activeLichessGame.clockInitialMs > 0
+                                  ? `${Math.round(activeLichessGame.clockInitialMs / 60000)}+${Math.round(
+                                      activeLichessGame.clockIncrementMs / 1000
+                                    )}`
+                                  : 'Untimed'
+                              }`
+                            : 'Lichess Live'
+                          : opponentKind === 'bot'
+                            ? currentBot.name
+                            : `Stockfish ${currentLevelConfig.name}`}{' '}
+                    {gameMode !== 'lichess' && `· ${currentTimeControl.shortLabel}`}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -7110,6 +8054,19 @@ export default function App() {
                         aria-hidden="true"
                       />
                     </button>
+                  ) : gameMode === 'lichess' ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleRefreshLichessLobby()}
+                      title="Refresh Lichess status"
+                      aria-label="Refresh Lichess status"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                    >
+                      <RefreshCw
+                        className={`w-3.5 h-3.5 ${lichessBusy ? 'animate-spin' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </button>
                   ) : (
                     <button
                       type="button"
@@ -7126,7 +8083,58 @@ export default function App() {
 
               {/* Quick Actions Bar */}
               <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-2 space-y-1.5">
-                {gameMode === 'online' ? (
+                {gameMode === 'lichess' ? (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleOfferLichessDraw()}
+                      disabled={
+                        !activeLichessGame ||
+                        (activeLichessGame.status !== 'started' &&
+                          activeLichessGame.status !== 'created') ||
+                        moves.length < 2
+                      }
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                    >
+                      <Handshake className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Draw</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setChessPlayPhase('setup')}
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 transition-colors whitespace-nowrap"
+                    >
+                      <Sliders className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Lobby</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFlipped((f) => !f)}
+                      title="Flip board (F)"
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors whitespace-nowrap"
+                    >
+                      <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Flip</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleResign}
+                      disabled={
+                        Boolean(gameResult) ||
+                        !activeLichessGame ||
+                        (activeLichessGame.status !== 'started' &&
+                          activeLichessGame.status !== 'created')
+                      }
+                      className="inline-flex items-center justify-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/70 dark:bg-stone-800/80 px-2 py-2 text-xs font-medium text-red-700 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-40 disabled:pointer-events-none transition-colors whitespace-nowrap"
+                    >
+                      <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{moves.length < 2 ? 'Abort' : 'Resign'}</span>
+                    </button>
+                  </div>
+                ) : gameMode === 'online' ? (
                   <div className="grid grid-cols-4 gap-1.5">
                     <button
                       type="button"
@@ -7264,7 +8272,10 @@ export default function App() {
               {/* Clean Studio Switcher */}
               <div
                 className={`grid gap-1 rounded-xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-900 p-1 ${
-                  gameMode === 'online' && activeOnlineGame ? 'grid-cols-4' : 'grid-cols-3'
+                  (gameMode === 'online' && activeOnlineGame) ||
+                  (gameMode === 'lichess' && activeLichessGame)
+                    ? 'grid-cols-4'
+                    : 'grid-cols-3'
                 }`}
               >
                 {(
@@ -7273,7 +8284,8 @@ export default function App() {
                       id: 'moves',
                       label: moves.length > 0 ? `Moves (${moves.length})` : 'Moves',
                     },
-                    ...(gameMode === 'online' && activeOnlineGame
+                    ...((gameMode === 'online' && activeOnlineGame) ||
+                    (gameMode === 'lichess' && activeLichessGame)
                       ? [
                           {
                             id: 'chat' as SidebarTab,
@@ -7317,7 +8329,7 @@ export default function App() {
                 ))}
               </div>
 
-              {/* Online Match Chat */}
+              {/* Online / Lichess Match Chat */}
               {sidebarTab === 'chat' && gameMode === 'online' && activeOnlineGame && (
                 <OnlineChessChatPanel
                   game={activeOnlineGame}
@@ -7326,10 +8338,32 @@ export default function App() {
                   messages={onlineChatMessages}
                 />
               )}
+              {sidebarTab === 'chat' && gameMode === 'lichess' && activeLichessGame && (
+                <LichessChatPanel
+                  gameId={activeLichessGame.gameId}
+                  myUsername={lichessAuth?.account.username ?? ''}
+                  messages={lichessChatMessages}
+                  disabled={
+                    activeLichessGame.status !== 'started' &&
+                    activeLichessGame.status !== 'created'
+                  }
+                  onSendMessage={handleSendLichessChat}
+                />
+              )}
 
-              {/* Live Sparring Coach OR Opening Explorer Coach */}
+              {/* Live Sparring Coach OR Opening Explorer Coach (Fair-Play Guarded on Lichess) */}
               {sidebarTab === 'coach' &&
-                (gameMode === 'stockfish' && opponentKind === 'coach' ? (
+                (gameMode === 'lichess' && !gameResult ? (
+                  <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/35 p-4 space-y-2 text-xs text-amber-900 dark:text-amber-200">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <Shield className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                      <span>Coach Locked for Fair Play</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed">
+                      Live Coach, Opening Theory arrows, Hints, and Engine Eval are disabled while your Lichess game is in progress. Once the match ends, Stockfish Analysis unlocks automatically!
+                    </p>
+                  </div>
+                ) : gameMode === 'stockfish' && opponentKind === 'coach' ? (
                   <div className="space-y-3">
                     {coachPausedForBlunderPly !== null && (
                       <div className="rounded-xl border border-red-400/70 dark:border-red-700 bg-red-50/90 dark:bg-red-950/50 p-3.5 space-y-2.5">
@@ -7462,6 +8496,7 @@ export default function App() {
                   {moves.length > 0 &&
                     variant !== 'crazyhouse' &&
                     variant !== 'bomb' &&
+                    !(gameMode === 'lichess' && !gameResult) &&
                     !analysisResult &&
                     !isAnalyzing && (
                       <button
@@ -7477,27 +8512,38 @@ export default function App() {
               )}
 
               {/* Stockfish Match Analysis */}
-              {sidebarTab === 'analysis' && (
-                <MatchAnalysisPanel
-                  hasMoves={moves.length > 0}
-                  isAnalyzing={isAnalyzing}
-                  progress={analysisProgress}
-                  analysis={analysisResult}
-                  error={analysisError}
-                  inspectedPlyIndex={viewIndex}
-                  totalMoves={moves.length}
-                  humanColor={humanColor}
-                  onStartAnalysis={handleStartAnalysis}
-                  onCancelAnalysis={handleCancelAnalysis}
-                  onSelectPly={handleSelectHistoryPly}
-                  onExploreInPlanningMode={(plyIdx) => enterPlanningMode(plyIdx)}
-                  onRetryFromPly={
-                    variant !== 'crazyhouse' && variant !== 'bomb'
-                      ? handleRetryFromAnalysisPly
-                      : undefined
-                  }
-                />
-              )}
+              {sidebarTab === 'analysis' &&
+                (gameMode === 'lichess' && !gameResult ? (
+                  <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/80 dark:bg-amber-950/35 p-4 space-y-2 text-xs text-amber-900 dark:text-amber-200">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <Shield className="w-4 h-4 text-amber-700 dark:text-amber-400" aria-hidden="true" />
+                      <span>Match Analysis Unlocks After Game</span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed">
+                      Stockfish Match Analysis is disabled while your Lichess game is live to comply with Lichess Fair-Play rules. Check back as soon as the game finishes!
+                    </p>
+                  </div>
+                ) : (
+                  <MatchAnalysisPanel
+                    hasMoves={moves.length > 0}
+                    isAnalyzing={isAnalyzing}
+                    progress={analysisProgress}
+                    analysis={analysisResult}
+                    error={analysisError}
+                    inspectedPlyIndex={viewIndex}
+                    totalMoves={moves.length}
+                    humanColor={humanColor}
+                    onStartAnalysis={handleStartAnalysis}
+                    onCancelAnalysis={handleCancelAnalysis}
+                    onSelectPly={handleSelectHistoryPly}
+                    onExploreInPlanningMode={(plyIdx) => enterPlanningMode(plyIdx)}
+                    onRetryFromPly={
+                      variant !== 'crazyhouse' && variant !== 'bomb'
+                        ? handleRetryFromAnalysisPly
+                        : undefined
+                    }
+                  />
+                ))}
             </aside>
           </div>
         )}

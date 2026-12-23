@@ -1,7 +1,7 @@
 import type { PieceSymbol, Square } from 'chess.js';
 
 export type AppView = 'play' | 'puzzles' | 'endgames' | 'learn' | 'archive';
-export type GameMode = 'stockfish' | 'two-player' | 'online';
+export type GameMode = 'stockfish' | 'two-player' | 'online' | 'lichess';
 export type OpponentKind = 'stockfish' | 'bot' | 'coach';
 export type CoachId = 'maya' | 'leo' | 'elena';
 
