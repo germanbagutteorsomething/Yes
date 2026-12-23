@@ -109,6 +109,7 @@ import {
 import {
   applyManualStatsToLocalStorage,
   fetchAllLeaderboardEntriesForModeration,
+  isHiddenLeaderboardNickname,
   type LeaderboardEntry,
 } from '../engine/leaderboardService';
 import {
@@ -956,11 +957,16 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     ).length;
   }, [chessRooms, driftRooms, poolRooms, sketchRooms]);
 
+  const visiblePresenceList = useMemo(
+    () => presenceList.filter((rec) => !isHiddenLeaderboardNickname(rec.nickname)),
+    [presenceList]
+  );
+
   const onlineNowRecords = useMemo(() => {
-    return presenceList.filter(
+    return visiblePresenceList.filter(
       (p) => p.lastSeenAtMs > 0 && nowMs - p.lastSeenAtMs <= ONLINE_WINDOW_MS
     );
-  }, [nowMs, presenceList]);
+  }, [nowMs, visiblePresenceList]);
 
   const openReportsCount = useMemo(
     () => reportsList.filter((r) => r.status === 'open').length,
@@ -984,7 +990,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const filteredPresence = useMemo(() => {
     const q = presenceSearch.trim().toLowerCase();
-    return presenceList.filter((rec) => {
+    return visiblePresenceList.filter((rec) => {
       if (presenceAreaFilter !== 'all' && rec.activeGame !== presenceAreaFilter) {
         return false;
       }
@@ -995,7 +1001,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         rec.uid.toLowerCase().includes(q)
       );
     });
-  }, [presenceAreaFilter, presenceList, presenceSearch]);
+  }, [presenceAreaFilter, visiblePresenceList, presenceSearch]);
 
   const filteredLeaderboardEntries = useMemo(() => {
     const q = leaderboardSearch.trim().toLowerCase();
@@ -3418,7 +3424,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         </span>
                         <span aria-hidden="true" className="text-stone-400">·</span>
                         <span>
-                          <strong className="font-mono">{presenceList.length}</strong> recent records
+                          <strong className="font-mono">{visiblePresenceList.length}</strong> recent records
                         </span>
                         {hostBreakdown.length > 0 && (
                           <>
@@ -3574,7 +3580,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       </div>
                     </div>
 
-                    {presenceList.length === 0 ? (
+                    {visiblePresenceList.length === 0 ? (
                       <div className="rounded-xl border border-dashed border-stone-200 dark:border-stone-800 py-8 text-center text-xs text-stone-500 dark:text-stone-400">
                         No active player heartbeats yet. Connected sessions appear automatically within a few seconds.
                       </div>

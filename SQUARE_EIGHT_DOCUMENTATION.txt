@@ -630,10 +630,12 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
     and `/speedrunRecords` while skipping the acting admin's own UID.
   * **Guest / Player Display Filter (`isHiddenLeaderboardNickname`)**: Public
     leaderboards (`rankEntries`), saved `#1` champion cards
-    (`loadSavedChampion`, `persistChampionIfTop`), and Speedrun stage boards
-    (`getStageEntries`) automatically hide any player whose nickname contains
-    `guest` or `player` (case-insensitive), while keeping them visible inside
-    `AdminPanelModal.tsx` for inspection, editing, and cleanup.
+    (`loadSavedChampion`, `persistChampionIfTop`), Speedrun stage boards
+    (`getStageEntries`), and the Admin Panel **Online Users** tab
+    (`visiblePresenceList`, online badge count, host breakdown, and list)
+    automatically hide any player whose nickname contains `guest` or `player`
+    (case-insensitive), while keeping **Public Leaderboard Entries** inside
+    `AdminPanelModal.tsx` unfiltered for moderation and cleanup.
   * **Manual Stat Editing (`AdminEditStatsModal.tsx`, `adminSetPlayerStats`)**:
     Admins with `moderateUsers` can open the Stat Editor from any player row in
     `LeaderboardWorkspace.tsx` (Podium & Rankings table, with titles visible on
