@@ -243,6 +243,44 @@ function buildTextureCanvas(
       g.stroke();
       break;
     }
+    case 'spider-web': {
+      // Crimson woven spandex with crisp black spiderweb grid & curved rings
+      g.fillStyle = base;
+      g.fillRect(0, 0, 24, 24);
+      g.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      g.lineWidth = 1;
+      for (let x = 0; x < 24; x += 6) {
+        g.beginPath();
+        g.moveTo(x + 3, 0);
+        g.lineTo(x + 3, 24);
+        g.stroke();
+      }
+      g.strokeStyle = '#0F172A';
+      g.lineWidth = 1.25;
+      // Vertical & diagonal web spokes
+      for (const x of [0, 12, 24]) {
+        g.beginPath();
+        g.moveTo(x, 0);
+        g.lineTo(x, 24);
+        g.stroke();
+      }
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(24, 24);
+      g.moveTo(24, 0);
+      g.lineTo(0, 24);
+      g.stroke();
+      // Scalloped horizontal web rings
+      g.lineWidth = 1.1;
+      for (const y of [6, 18]) {
+        g.beginPath();
+        g.moveTo(0, y);
+        g.quadraticCurveTo(6, y + 3, 12, y);
+        g.quadraticCurveTo(18, y + 3, 24, y);
+        g.stroke();
+      }
+      break;
+    }
   }
 
   return c;
@@ -296,18 +334,20 @@ export function drawCourierOutfitBody(
       ? '#0F172A'
       : outfit.accessory === 'magma-horns'
         ? '#292524'
-        : '#334155';
+        : outfit.accessory === 'spider-mask'
+          ? '#1D4ED8'
+          : '#334155';
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
   // Accent boots trim
-  ctx.fillStyle = outfit.accent;
+  ctx.fillStyle = outfit.accessory === 'spider-mask' ? '#DC2626' : outfit.accent;
   ctx.beginPath();
-  ctx.arc(-3 - stride, -2, 2.1, 0, Math.PI * 2);
-  ctx.arc(3 + stride, grounded ? -2 : -7, 2.1, 0, Math.PI * 2);
+  ctx.arc(-3 - stride, -2, outfit.accessory === 'spider-mask' ? 2.5 : 2.1, 0, Math.PI * 2);
+  ctx.arc(3 + stride, grounded ? -2 : -7, outfit.accessory === 'spider-mask' ? 2.5 : 2.1, 0, Math.PI * 2);
   ctx.fill();
 
-  // Messenger satchel / Cyber thruster pack / Magma core
+  // Messenger satchel / Cyber thruster pack / Spider web-cartridge belt
   ctx.strokeStyle = '#1C1917';
   ctx.lineWidth = 2;
   if (outfit.accessory === 'cyber-visor') {
@@ -328,6 +368,15 @@ export function drawCourierOutfitBody(
       ctx.closePath();
       ctx.fill();
     }
+  } else if (outfit.accessory === 'spider-mask') {
+    // Compact cobalt web-cartridge utility pack
+    ctx.fillStyle = '#1D4ED8';
+    ctx.beginPath();
+    ctx.roundRect(-13, -20, 8, 9, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#F8FAFC';
+    ctx.fillRect(-11.5, -17.5, 2.5, 4);
   } else {
     ctx.fillStyle = outfit.satchel;
     ctx.beginPath();
@@ -377,6 +426,37 @@ export function drawCourierOutfitBody(
     ctx.beginPath();
     ctx.arc(3, -21, 2.2, 0, Math.PI * 2);
     ctx.fill();
+  } else if (outfit.accessory === 'spider-mask') {
+    // Cobalt waist & side suit paneling + crisp black spider chest emblem
+    ctx.fillStyle = '#1D4ED8';
+    ctx.beginPath();
+    ctx.roundRect(-8.8, -16.5, 17.6, 4.5, 2);
+    ctx.fill();
+    ctx.fillRect(-8.8, -28, 3.2, 13);
+
+    // Chest spider emblem
+    ctx.fillStyle = '#0F172A';
+    ctx.beginPath();
+    ctx.ellipse(2, -22.5, 2.1, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    // Left spider legs
+    ctx.moveTo(0.8, -23.5);
+    ctx.lineTo(-2.5, -26.5);
+    ctx.moveTo(0.5, -22.2);
+    ctx.lineTo(-2.8, -22.5);
+    ctx.moveTo(0.8, -21);
+    ctx.lineTo(-2.3, -18.5);
+    // Right spider legs
+    ctx.moveTo(3.2, -23.5);
+    ctx.lineTo(6.5, -26.5);
+    ctx.moveTo(3.5, -22.2);
+    ctx.lineTo(6.8, -22.5);
+    ctx.moveTo(3.2, -21);
+    ctx.lineTo(6.3, -18.5);
+    ctx.stroke();
   }
 
   // Reach arm toward anchor if hooked
@@ -594,6 +674,50 @@ export function drawCourierOutfitBody(
       ctx.beginPath();
       ctx.roundRect(2, -37.8, 6.2, 2.8, 1);
       ctx.fill();
+      break;
+    }
+    case 'spider-mask': {
+      // Full crimson Spider-Man mask with black web lines & iconic white eye lenses
+      ctx.fillStyle = '#DC2626';
+      ctx.strokeStyle = '#1C1917';
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.arc(1, -36, 7.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle web mesh clipped to mask sphere
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(1, -36, 7.2, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 0.95;
+      const cx = 3;
+      const cy = -35.8;
+      for (const ang of [-2.4, -1.7, -1.0, -0.3, 0.55, 1.35, 2.25]) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(ang) * 11, cy + Math.sin(ang) * 11);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.4, Math.PI * 0.75, Math.PI * 2.15);
+      ctx.stroke();
+      ctx.restore();
+
+      // Expressive sharp white Spider-Man eye lens with bold black frame
+      ctx.fillStyle = '#FFFFFF';
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(1.2, -35.5);
+      ctx.quadraticCurveTo(3.8, -38.8, 7.8, -39.4);
+      ctx.quadraticCurveTo(8.1, -35.2, 5.4, -34.0);
+      ctx.quadraticCurveTo(2.8, -33.7, 1.2, -35.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
       break;
     }
   }

@@ -158,13 +158,7 @@ Implemented across `src/components/GamesHub.tsx`, `src/types/arcade.ts`, and
 `src/utils/arcadeProgress.ts`.
 
 3.1 Hub Dashboard (`GamesHub.tsx`)
-- Displays launch cards for all 17 games (Chess + 16 Arcade/Casino/Jump'n'Run worlds; count computed dynamically via `totalGamesCount`) with
-  cover art, live per-game stats pulled from `localStorage`, featured game
-  spotlight switcher (configurable via Admin Live-Ops `arcadeConfig.featuredGame`,
-  with defensive fallback), disabled-game maintenance gating (`disabledGames`),
-  daily challenge cards, bonus live-ops quest banner, promo code redemption box,
-  and the cross-game XP Locker. Note: `blockblast`, `brickblitz`, and
-  `dinorunner` cards preserve German descriptions.
+- Displays launch cards for all 19 games (Chess + 18 Arcade/Casino/Jump'n'Run/Card-Arena worlds; count computed dynamically via `totalGamesCount`) inside a unified responsive 2-column grid with cover art, live per-game stats pulled from `localStorage`, featured game spotlight switcher (configurable via Admin Live-Ops `arcadeConfig.featuredGame`, with defensive fallback), complete non-admin hiding of offline games (`disabledGames` across cards, spotlight, nav, header CTA, daily challenges, bonus live-ops quest, and XP Locker tabs/items; admins retain `Offline · Admin Preview` access), promo code redemption box, and the cross-game XP Locker. Note: `blockblast`, `brickblitz`, `dinorunner`, `pixelpfad`, `metrodash`, `crownclash`, and `casino` cards preserve German copy.
 
 3.2 Deterministic Daily Challenges & Live-Ops Bonus Quests (`arcadeProgress.ts`)
 - Uses `YYYY-MM-DD` date keys and deterministic FNV-1a seeding (`hashSeed`) to
@@ -455,20 +449,41 @@ Files: `src/components/SketchGameWorkspace.tsx`, `src/components/SketchCanvasBoa
 ================================================================================
 13. GAME 10: HOOKSHOT COURIER
 ================================================================================
-Files: `src/components/HookshotGameWorkspace.tsx`, `src/engine/hookshotEngine.ts`,
+Files: `src/components/HookshotGameWorkspace.tsx`,
+`src/components/HookshotLevelEditor.tsx`, `src/engine/hookshotEngine.ts`,
 `src/engine/hookshotAudio.ts`, `src/data/hookshotLevels.ts`, `src/types/hookshot.ts`.
 
 - 2D momentum grappling-hook courier platformer with pendulum swing physics,
-  parcel pickups, best-time medals, and **Ghost Replay recording** (up to 900
-  samples per level saved in `squareeight_hookshot_v1`).
-- **6 Hand-Crafted Levels (`HOOKSHOT_LEVELS`)**:
-  1. `dawn-terraces` (Dawn Terraces)
-  2. `market-awnings` (Market Awnings)
-  3. `harbor-cranes` (Harbor Cranes)
-  4. `belfry-gorges` (Belfry Gorges)
-  5. `lantern-viaduct` (Lantern Viaduct)
-  6. `cloudbreak-spire` (Cloudbreak Spire)
-- **8 Textured Courier Outfits (`HOOKSHOT_OUTFITS`)** with real Canvas2D
+  parcel pickups, 5 best-time medals (`Bronze`, `Silver`, `Gold`, **`Platinum`**,
+  and **`Diamond`** — tight, demanding yet achievable speedrun targets above
+  Gold with live next-target progression & summary ladder; legacy `'author'`
+  saves map to `'diamond'`), and **Ghost Replay recording** (up to 1,800
+  samples / 90s per level saved in `squareeight_hookshot_v1`).
+- **10 Hand-Crafted Levels (`HOOKSHOT_LEVELS`) including 4 Marked Speedruns**:
+  1. `dawn-terraces` (Dawn Terraces — Diamond 6.4s)
+  2. `market-awnings` (Market Awnings — Diamond 7.6s)
+  3. `harbor-cranes` (Harbor Cranes — Diamond 8.4s)
+  4. `belfry-gorges` (Belfry Gorges — Diamond 9.4s)
+  5. `lantern-viaduct` (Lantern Viaduct — Diamond 10.0s)
+  6. `cloudbreak-spire` (Cloudbreak Spire — Diamond 11.4s)
+  7. `skyline-marathon` (Skyline Marathon — `[SPEEDRUN]` long 10,400px
+     endurance speedrun across 20 anchors, 6 parcels, 3 updrafts & 3 hazards;
+     Diamond 25.0s)
+  8. `pendulum-express` (Pendulum Express — `[SPEEDRUN]` 6,600px aerial
+     swing chain with zero floor landings required; Diamond 13.8s)
+  9. `awning-velocity` (Awning Velocity — `[SPEEDRUN]` 7,200px bouncy cafe
+     awning & grapple momentum circuit; Diamond 16.4s)
+  10. `obsidian-gauntlet` (Obsidian Gauntlet — `[SPEEDRUN]` 8,600px Expert
+      dusk obstacle speedrun with steam/barrier hazards; Diamond 20.5s)
+- **Interactive Level Editor (`HookshotLevelEditor.tsx`)**: Visual 2D canvas
+  course builder supporting roofs, bouncy awnings, crumbling ledges, grapple
+  anchors (`bell`/`ring`/`crane`/`lantern` + lock radius preview), updrafts,
+  airmail parcels, hazards, spawn & goal arch, 20px snap grid, horizontal
+  minimap scrubber, sky palette picker, **Mark as Speedrun** toggle, medal
+  auto-calculation, district template cloning, JSON import/export, 1-click
+  **Playtest** (`Back to Editor` return button), and local saving in
+  `squareeight_hookshot_custom_levels_v1`.
+- **9 Textured Courier Outfits (`HOOKSHOT_OUTFITS`)** with real Canvas2D
   texture patterns and custom headgear (`src/utils/hookshotTextures.ts`,
   `src/components/HookshotSkinPreview.tsx`): `emerald-courier` (twill canvas),
   `amber-express` (quilted puffer + aviator goggles), `harbor-cobalt` (Breton
@@ -476,27 +491,33 @@ Files: `src/components/HookshotGameWorkspace.tsx`, `src/engine/hookshotEngine.ts
   helmet), `frost-knit` (Nordic snowflake wool + pom-pom beanie & fur collar),
   `twilight-gold` (royal damask brocade + crown), `cyber-carbon` (carbon-hex &
   circuit traces + neon visor & thruster), `magma-plate` (cracked basalt armor
-  + horns).
+  + horns), `spider-hero` (Spider-Man crimson/cobalt web-weave suit, spider
+  chest emblem & masked head with white lenses; 150 Coins or 200 XP Locker).
 - **7 Textured Web / Hook Skins (`HOOKSHOT_WEB_SKINS`)**: `hemp-braid`,
   `spider-silk`, `iron-chain`, `jungle-vine`, `frost-crystal`, `lightning-arc`,
   and `cyber-laser` — each rendered with unique geometry and latch bursts.
-- **Start Menu (`Play` · `Skins` · `Shop`) & Coins**: Live preview menu over
-  the rooftop skyline; earn Coins from deliveries, medals, airmail parcels, and
-  PBs to unlock character & web skins in the Shop.
+- **Start Menu (`Play` · `Skins` · `Shop` · `Editor`) & Coins**: Live preview
+  menu over the rooftop skyline plus `All | Districts | Speedrun` filter tabs;
+  earn Coins from deliveries, medals, airmail parcels, and PBs to unlock
+  character & web skins in the Shop.
 - **Strict Hook-Only Control**: Only pressing **Hook** (`Hook` button or `E` /
   `Shift`) fires/releases the grapple hook; `Space`/`W`/`Up`/`Jump` strictly
   jumps and canvas taps no longer hook.
 - **Speedrun Leaderboard (`SpeedrunLeaderboardPanel.tsx`,
   `src/engine/speedrunService.ts`)**: Accessible from Leaderboards via the
-  **Rankings | Speedruns** toggle for **Hookshot Courier** (6 districts),
-  **Apex GT Racing 3D** (12 circuits), and **Pixelpfad** (12 levels, newly
-  tracked `bestTimeMs`), synced via `/speedrunRecords/{recordId}` with local
-  fallback (`squareeight_speedrun_board_v1`).
+  **Rankings | Speedruns** toggle for **Hookshot Courier** (all 10 districts
+  with `Speedrun Trial` markers on Districts 7–10), **Apex GT Racing 3D**
+  (12 circuits), and **Pixelpfad** (12 levels, newly tracked `bestTimeMs`),
+  synced via `/speedrunRecords/{recordId}` with local fallback
+  (`squareeight_speedrun_board_v1`).
 - Daily metrics: `hookshotDeliveries`, `hookshotMedals`.
-- **iPad & Multi-Touch Controls**:
+- **iPad, Multi-Touch & Fullscreen Mode**:
   - Bottom-corner multi-touch overlay (`Left`, `Right`, dedicated `Hook`, and
     `Jump`) visible across all iPad portrait/landscape widths (no `md:hidden`
     cutoff), plus a header **Touch On / Touch Off** toggle.
+  - True fullscreen & iOS/iframe fallback (`useFullscreen`, `F` hotkey, and
+    Fullscreen buttons in the header, title menu, pause menu, and floating
+    gameplay pill) expanding the canvas stage to full `100dvh`.
   - Per-control `pointerId` tracking with `setPointerCapture` /
     `onLostPointerCapture` / `onPointerCancel`, `data-touch-control="true"`,
     context-menu suppression, `clearInputs()` on pause/blur/backgrounding,
@@ -621,13 +642,20 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
 - **Site Controls & Live-Ops (`/arcadeConfig/global`)**:
   Global announcement banner, maintenance mode, update countdown timer, XP
   multiplier, featured game/chess variant/drift track/ski map, force theme,
-  guest play toggle, multiplayer freeze, blocked word filter, disabled games
-  list, bonus quest definition, promo codes, global XP reset epoch.
-- **Moderation & Comms**:
+  guest play toggle, multiplayer freeze, blocked word filter, immediate live
+  offline toggles (`handleToggleGameDisabled` publishing all 19 games with
+  `disabledGames` cap raised to 25 across `adminService.ts` and
+  `firestore.rules`), bonus quest definition, promo codes, global XP reset epoch.
+- **Moderation, Chat Identity & Comms**:
   Live online presence list, nickname reset, temporary/permanent user bans
   (`/bannedUsers`), targeted player alerts (`/playerAlerts`), feedback/abuse
   report inbox (`/feedbackReports`), two-way Admin↔Player PM threads
-  (`/adminChats`), and full audit logs (`/adminAuditLogs`).
+  (`/adminChats`), and full audit logs (`/adminAuditLogs`). Saving a nickname in
+  Preferences/Setup (`loadUserNickname`, `NICKNAME_CHANGED_EVENT`) immediately
+  propagates the user-entered name across Chess Match Chat, Lichess Chat,
+  Admin↔Player PM threads, SketchRush Chat (including live in-room updates),
+  Pool/Drift lobbies, and admin replies instead of generic `"You"` or Google
+  account names.
 - **Leaderboard Moderation, Pagination & Manual Player Stat Editor**:
   * **Full Paginated Rankings (`leaderboardService.ts`, `LeaderboardWorkspace.tsx`)**:
     `fetchLeaderboard` streams public `/leaderboards` entries across up to 20
@@ -788,6 +816,7 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - `squareeight_referee_v1`            -> Kits, modes, accuracy ratings, match history
 - `squareeight_sketch_v1`             -> Brush palettes, wins, guesses, preferences
 - `squareeight_hookshot_v1`           -> Outfits, parcels, medals, best times, ghosts
+- `squareeight_hookshot_custom_levels_v1` -> Custom Hookshot Level Editor courses
 - `squareeight_autobahn_v1`           -> Cash, owned/selected car, transmission, time,
                                          radio, trafficDensity (default 90), mobile
                                          controls, graphics quality, driving stats
@@ -890,7 +919,8 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
     towers, flickering bridge braziers with additive glow halos, soft ground
     contact shadows, lily pads, wildflowers, crystalline freeze shells,
     `RoomEnvironment` PMREM reflections, ground-plane raycast deploy,
-    `3D` / `High` camera toggle, and software-GL `afterDraw` pacing.
+    `3D` / `High` camera toggle, `useFullscreen` (`F` key + header/menu
+    buttons), and software-GL `afterDraw` pacing.
   * **20 playable cards** (Knight, Archers, Giant, Goblins, Musketeer, Sky
     Drake, Boar Rider, Valkyrie, Bone Horde, Iron Cannon, Fireball, Storm Zap,
     P.E.K.K.A., Flame Wizard, Sky Imps ×3, Lancer Prince w/ 2× Charge, Grave

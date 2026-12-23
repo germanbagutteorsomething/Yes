@@ -9,6 +9,8 @@ import {
   Gift,
   Layers,
   Lock,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   RotateCcw,
@@ -53,6 +55,7 @@ import {
   upgradeCrownClashCard,
 } from '../utils/storage';
 import { CrownClashCardArt } from './CrownClashCardArt';
+import { useFullscreen } from '../hooks/useFullscreen';
 
 interface CrownClashGameWorkspaceProps {
   onBackToHub: () => void;
@@ -94,6 +97,7 @@ export const CrownClashGameWorkspace: React.FC<CrownClashGameWorkspaceProps> = (
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<CrownClashEngine | null>(null);
+  const { containerRef, isFullscreen, toggleFullscreen } = useFullscreen<HTMLDivElement>();
 
   const [progress, setProgress] = useState<CrownClashProgressStats>(() =>
     loadCrownClashProgress()
@@ -143,6 +147,15 @@ export const CrownClashGameWorkspace: React.FC<CrownClashGameWorkspaceProps> = (
       engineRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    const t = window.setTimeout(() => window.dispatchEvent(new Event('resize')), 70);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+    };
+  }, [isFullscreen]);
 
   useEffect(() => {
     if (!chestToast) return;
@@ -271,9 +284,16 @@ export const CrownClashGameWorkspace: React.FC<CrownClashGameWorkspaceProps> = (
     setChestModalReward({ reward: res, chestKind: kind });
   }, []);
 
-  // Keyboard shortcuts during battle
+  // Keyboard shortcuts during battle & fullscreen
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
       if (hud.phase === 'menu' || hud.phase === 'result') return;
       if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
         e.preventDefault();
@@ -294,7 +314,7 @@ export const CrownClashGameWorkspace: React.FC<CrownClashGameWorkspaceProps> = (
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [hud.phase, hud.selectedHandIndex, handleToggleMute]);
+  }, [hud.phase, hud.selectedHandIndex, handleToggleMute, toggleFullscreen]);
 
   // Global pointer listeners while dragging a card onto the arena
   useEffect(() => {
@@ -345,7 +365,14 @@ export const CrownClashGameWorkspace: React.FC<CrownClashGameWorkspaceProps> = (
     progress.chests.wooden + progress.chests.silver + progress.chests.golden;
 
   return (
-    <div className="relative flex flex-col h-[100dvh] w-full overflow-hidden bg-stone-950 text-stone-100 select-none">
+    <div
+      ref={containerRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 flex flex-col h-[100dvh] w-screen overflow-hidden bg-stone-950 text-stone-100 select-none'
+          : 'relative flex flex-col h-[100dvh] w-full overflow-hidden bg-stone-950 text-stone-100 select-none'
+      }
+    >
       {/* Compact Top Bar (active in battle & paused) */}
       {hud.phase !== 'menu' && (
         <header className="shrink-0 flex items-center justify-between gap-3 px-3 sm:px-5 py-2 border-b border-stone-800/90 bg-stone-900/95">
@@ -397,6 +424,15 @@ export const CrownClashGameWorkspace: React.FC<CrownClashGameWorkspaceProps> = (
               className="p-2 rounded-lg border border-stone-700 bg-stone-800 hover:bg-stone-700 text-stone-200 transition-colors"
             >
               {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
+              aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+              className="p-2 rounded-lg border border-stone-700 bg-stone-800 hover:bg-stone-700 text-stone-200 transition-colors"
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4 text-amber-300" /> : <Maximize2 className="w-4 h-4" />}
             </button>
             {hud.phase === 'battle' && (
               <button
@@ -459,6 +495,15 @@ export const CrownClashGameWorkspace: React.FC<CrownClashGameWorkspaceProps> = (
                   className="p-2 rounded-lg border border-stone-700 bg-stone-800 hover:bg-stone-700 text-stone-200 transition-colors"
                 >
                   {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  title={isFullscreen ? 'Exit Fullscreen (F)' : 'Fullscreen (F)'}
+                  aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                  className="p-2 rounded-lg border border-stone-700 bg-stone-800 hover:bg-stone-700 text-stone-200 transition-colors"
+                >
+                  {isFullscreen ? <Minimize2 className="w-4 h-4 text-amber-300" /> : <Maximize2 className="w-4 h-4" />}
                 </button>
               </div>
             </div>

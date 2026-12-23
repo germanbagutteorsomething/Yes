@@ -115,7 +115,7 @@ export const OnlineChessChatPanel: React.FC<OnlineChessChatPanelProps> = ({
               >
                 <div className="flex flex-wrap items-center gap-1.5 mb-0.5 px-0.5 text-[10px] text-stone-500 dark:text-stone-400">
                   <span className="font-semibold text-stone-700 dark:text-stone-300">
-                    {isMine ? 'You' : msg.senderName}
+                    {isMine ? (nickname.trim() || msg.senderName) : msg.senderName}
                   </span>
                   <StaffBadge badge={senderBadge} size="xs" />
                   <span aria-hidden="true">·</span>

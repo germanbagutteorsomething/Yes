@@ -6661,7 +6661,7 @@ export default function App() {
                 <Gamepad2 className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>All Games</span>
               </button>
-            ) : (
+            ) : !isGameDisabledForPlayer('drift') ? (
               <button
                 type="button"
                 onClick={handleSelectDrift}
@@ -6670,7 +6670,25 @@ export default function App() {
                 <Gauge className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Race Apex GT</span>
               </button>
-            )}
+            ) : !isGameDisabledForPlayer('chess') ? (
+              <button
+                type="button"
+                onClick={() => handleSelectChess()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <Swords className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Play Chess</span>
+              </button>
+            ) : desktopGameNavItems[0] ? (
+              <button
+                type="button"
+                onClick={desktopGameNavItems[0].onClick}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                {desktopGameNavItems[0].icon}
+                <span>{desktopGameNavItems[0].label}</span>
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -9042,6 +9060,7 @@ export default function App() {
             open={adminModalOpen}
             onClose={() => setAdminModalOpen(false)}
             user={firebaseUser}
+            playerNickname={onlineNickname}
             adminStatus={adminStatus}
             globalConfig={globalArcadeConfig}
             updateRemainingSeconds={updateRemainingSeconds}

@@ -13,6 +13,7 @@ import {
   Crown,
   Flag,
   Flame,
+  Gamepad2,
   Gauge,
   Gift,
   LayoutGrid,
@@ -274,10 +275,25 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   } | null>(null);
 
   useEffect(() => {
-    if (featuredSpotlight && featuredSpotlight !== 'default') {
+    if (
+      featuredSpotlight &&
+      featuredSpotlight !== 'default' &&
+      (isAdminUser || !disabledGames.includes(featuredSpotlight as AdminControlledGameId))
+    ) {
       setSpotlightId(featuredSpotlight);
     }
-  }, [featuredSpotlight]);
+  }, [featuredSpotlight, disabledGames, isAdminUser]);
+
+  useEffect(() => {
+    if (
+      lockerFilter !== 'all' &&
+      lockerFilter !== 'fx-titles' &&
+      !isAdminUser &&
+      disabledGames.includes(lockerFilter as AdminControlledGameId)
+    ) {
+      setLockerFilter('all');
+    }
+  }, [lockerFilter, disabledGames, isAdminUser]);
 
   useEffect(() => {
     const refreshArcade = () => {
@@ -468,13 +484,6 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     [badgeItems]
   );
 
-  const completedChallengeCount = useMemo(() => {
-    return dailyChallenges.filter((ch) => {
-      const current = getChallengeMetricValue(arcade.dailyCounters, ch.metric);
-      return arcade.claimedChallengeIds.includes(ch.id) || current >= ch.target;
-    }).length;
-  }, [arcade.claimedChallengeIds, arcade.dailyCounters, dailyChallenges]);
-
   const spotlightGames: Record<
     SpotlightId,
     {
@@ -612,8 +621,8 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       id: 'hookshot',
       shortLabel: 'Hookshot',
       title: 'Hookshot Courier',
-      kicker: '2D Rooftop Swing · 6 Golden-Hour Districts · Ghost Replays',
-      hook: 'Grapple brass rooftop anchors, bounce off cafe awnings, race your personal best ghost, and deliver airmail before the clock stops.',
+      kicker: '2D Rooftop Swing · 10 Districts · 4 Speedrun Trials · Level Editor',
+      hook: 'Grapple brass rooftop anchors, race 4 dedicated speedrun trials, build courses in the Level Editor, and chase your ghost.',
       ctaLabel: 'Play Hookshot Courier',
       cover: hookshotHubCover,
       alt: 'Rooftop courier in emerald jacket and amber scarf swinging on a brass grappling hook across sunlit terracotta rooftops',
@@ -742,6 +751,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
   const isGameOffline = (id: SpotlightId) =>
     disabledGames.includes(id as AdminControlledGameId);
+  const isGameHidden = (id: SpotlightId) => isGameOffline(id) && !isAdminUser;
   const allSpotlightIds: SpotlightId[] = [
     'crownclash', 'metrodash', 'pixelpfad', 'casino', 'dinorunner',
     'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot',
@@ -752,13 +762,28 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     [disabledGames, isAdminUser]
   );
   const totalGamesCount = visibleSpotlightIds.length;
-  const activeSpotlight = spotlightGames[spotlightId] || spotlightGames['chess'];
+  const hasVisibleGames = totalGamesCount > 0;
+  const resolvedSpotlightId = visibleSpotlightIds.includes(spotlightId)
+    ? spotlightId
+    : (visibleSpotlightIds[0] ?? 'chess');
+  const activeSpotlight = spotlightGames[resolvedSpotlightId];
   const spotlightOffline = isGameOffline(activeSpotlight.id);
+
+  const visibleDailyChallenges = useMemo(
+    () => dailyChallenges.filter((ch) => !isGameHidden(ch.game)),
+    [dailyChallenges, disabledGames, isAdminUser]
+  );
+  const completedChallengeCount = useMemo(() => {
+    return visibleDailyChallenges.filter((ch) => {
+      const current = getChallengeMetricValue(arcade.dailyCounters, ch.metric);
+      return arcade.claimedChallengeIds.includes(ch.id) || current >= ch.target;
+    }).length;
+  }, [arcade.claimedChallengeIds, arcade.dailyCounters, visibleDailyChallenges]);
 
   useEffect(() => {
     if (isGameOffline(spotlightId) && !isAdminUser) {
       const firstValid = visibleSpotlightIds[0];
-      if (firstValid) setSpotlightId(firstValid);
+      if (firstValid && firstValid !== spotlightId) setSpotlightId(firstValid);
     }
   }, [disabledGames, isAdminUser, spotlightId, visibleSpotlightIds]);
 
@@ -1128,65 +1153,71 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   Play something memorable tonight.
                 </h1>
                 <p className="text-base text-stone-600 dark:text-stone-300 leading-relaxed max-w-xl">
-                  Nine handcrafted browser games built for quick parties or deep streaks—draw &amp; guess live online in SketchRush, officiate matches with VAR, bend 3D free kicks, brawl sky arenas, race GT circuits, carve alpine chutes, sink trick shots, pull heists, or outthink Stockfish.
+                  Handcrafted browser games built for quick parties or deep streaks—battle real-time cards in Crown Clash, dash 3D subway rails, jump pixel worlds, draw &amp; guess live in SketchRush, race GT circuits, or outthink Stockfish.
                 </p>
               </div>
 
               {/* Interactive Spotlight Picker */}
-              <div className="space-y-4">
-                <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {visibleSpotlightIds.map((id) => {
-                    const active = spotlightId === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setSpotlightId(id)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 ${
-                          active
-                            ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
-                            : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
-                        }`}
-                      >
-                        {spotlightGames[id].shortLabel}
-                      </button>
-                    );
-                  })}
-                </div>
+              {hasVisibleGames ? (
+                <div className="space-y-4">
+                  <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
+                    {visibleSpotlightIds.map((id) => {
+                      const active = resolvedSpotlightId === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setSpotlightId(id)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all duration-150 whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-xs'
+                              : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                          }`}
+                        >
+                          {spotlightGames[id].shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                {/* Single Primary Focal CTA + Quiet Secondary Link */}
-                <div className="flex flex-wrap items-center gap-4 pt-1">
-                  <button
-                    type="button"
-                    disabled={spotlightOffline && !isAdminUser}
-                    onClick={activeSpotlight.onLaunch}
-                    className={`inline-flex items-center gap-2.5 rounded-xl px-6 py-3 text-sm font-semibold text-white shadow-xs transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] whitespace-nowrap shrink-0 ${
-                      spotlightOffline && !isAdminUser
-                        ? 'bg-stone-500 cursor-not-allowed opacity-75'
-                        : 'bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 hover:-translate-y-0.5'
-                    }`}
-                  >
-                    <Play className="w-4 h-4 fill-current" aria-hidden="true" />
-                    <span>
-                      {spotlightOffline
-                        ? isAdminUser
-                          ? `${activeSpotlight.ctaLabel} (Admin Preview)`
-                          : 'Temporarily Offline'
-                        : activeSpotlight.ctaLabel}
-                    </span>
-                    {(!spotlightOffline || isAdminUser) && (
-                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                    )}
-                  </button>
+                  {/* Single Primary Focal CTA + Quiet Secondary Link */}
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
+                    <button
+                      type="button"
+                      disabled={spotlightOffline && !isAdminUser}
+                      onClick={activeSpotlight.onLaunch}
+                      className={`inline-flex items-center gap-2.5 rounded-xl px-6 py-3 text-sm font-semibold text-white shadow-xs transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] whitespace-nowrap shrink-0 ${
+                        spotlightOffline && !isAdminUser
+                          ? 'bg-stone-500 cursor-not-allowed opacity-75'
+                          : 'bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 hover:-translate-y-0.5'
+                      }`}
+                    >
+                      <Play className="w-4 h-4 fill-current" aria-hidden="true" />
+                      <span>
+                        {spotlightOffline
+                          ? isAdminUser
+                            ? `${activeSpotlight.ctaLabel} (Admin Preview)`
+                            : 'Temporarily Offline'
+                          : activeSpotlight.ctaLabel}
+                      </span>
+                      {(!spotlightOffline || isAdminUser) && (
+                        <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
 
-                  <a
-                    href="#arcade-games"
-                    className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>Browse all {totalGamesCount} games</span>
-                  </a>
+                    <a
+                      href="#arcade-games"
+                      className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>Browse all {totalGamesCount} games</span>
+                    </a>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/25 px-4 py-3 text-xs font-medium text-amber-900 dark:text-amber-200">
+                  All games are currently offline for maintenance. Check back soon!
+                </div>
+              )}
 
               {/* Clean Unboxed Status Line */}
               <div className="flex flex-wrap items-center gap-2.5 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums pt-2 border-t border-stone-200/70 dark:border-stone-800/70">
@@ -1227,7 +1258,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 )}
                 <span aria-hidden="true">·</span>
                 <span>
-                  {completedChallengeCount}/{dailyChallenges.length} goals
+                  {completedChallengeCount}/{visibleDailyChallenges.length} goals
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
@@ -1238,48 +1269,66 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
             {/* Right Interactive Spotlight Card */}
             <div className="lg:col-span-6 flex">
-              <button
-                type="button"
-                onClick={activeSpotlight.onLaunch}
-                className="group relative flex w-full min-h-[300px] sm:min-h-[360px] lg:h-full flex-col justify-end overflow-hidden rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-900 text-left"
-              >
-                {!imgErrors[activeSpotlight.id] ? (
-                  <ProgressiveCoverImage
-                    src={activeSpotlight.cover}
-                    alt={activeSpotlight.alt}
-                    priority
-                    onError={() => markImgError(activeSpotlight.id)}
-                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
-                  />
-                ) : (
+              {hasVisibleGames ? (
+                <button
+                  type="button"
+                  disabled={spotlightOffline && !isAdminUser}
+                  onClick={activeSpotlight.onLaunch}
+                  className="group relative flex w-full min-h-[300px] sm:min-h-[360px] lg:h-full flex-col justify-end overflow-hidden rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-900 text-left disabled:cursor-not-allowed"
+                >
+                  {spotlightOffline && isAdminUser && (
+                    <div className="absolute top-4 left-4 z-20 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                      Offline · Admin Preview
+                    </div>
+                  )}
+                  {!imgErrors[activeSpotlight.id] ? (
+                    <ProgressiveCoverImage
+                      src={activeSpotlight.cover}
+                      alt={activeSpotlight.alt}
+                      priority
+                      onError={() => markImgError(activeSpotlight.id)}
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
+                    />
+                  ) : (
+                    <div
+                      className={`absolute inset-0 flex items-center justify-center bg-gradient-to-br ${activeSpotlight.fallbackGradient}`}
+                    >
+                      {activeSpotlight.icon}
+                    </div>
+                  )}
+
                   <div
-                    className={`absolute inset-0 flex items-center justify-center bg-gradient-to-br ${activeSpotlight.fallbackGradient}`}
-                  >
-                    {activeSpotlight.icon}
-                  </div>
-                )}
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-stone-950/92 via-stone-950/45 to-stone-950/10"
+                  />
 
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-stone-950/92 via-stone-950/45 to-stone-950/10"
-                />
-
-                <div className="relative z-10 p-6 sm:p-7 space-y-2">
-                  <div className="font-mono text-xs text-stone-300 tabular-nums">
-                    {activeSpotlight.kicker}
+                  <div className="relative z-10 p-6 sm:p-7 space-y-2">
+                    <div className="font-mono text-xs text-stone-300 tabular-nums">
+                      {activeSpotlight.kicker}
+                    </div>
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
+                      {activeSpotlight.title}
+                    </h2>
+                    <p className="text-sm text-stone-200 leading-relaxed max-w-lg">
+                      {activeSpotlight.hook}
+                    </p>
+                    <div className="pt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 group-hover:text-emerald-200 transition-colors">
+                      <span>{spotlightOffline && isAdminUser ? 'Open Admin Preview' : 'Launch game'}</span>
+                      <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" aria-hidden="true" />
+                    </div>
                   </div>
-                  <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white [text-wrap:balance]">
-                    {activeSpotlight.title}
-                  </h2>
-                  <p className="text-sm text-stone-200 leading-relaxed max-w-lg">
-                    {activeSpotlight.hook}
+                </button>
+              ) : (
+                <div className="flex w-full min-h-[300px] sm:min-h-[360px] lg:h-full flex-col items-center justify-center rounded-2xl border border-stone-200/80 dark:border-stone-800 bg-stone-900 p-8 text-center text-stone-300 space-y-2">
+                  <Gamepad2 className="w-10 h-10 text-amber-400 opacity-85" aria-hidden="true" />
+                  <div className="font-display text-xl font-bold text-white">
+                    Maintenance in Progress
+                  </div>
+                  <p className="text-xs text-stone-400 max-w-xs">
+                    Games are temporarily offline while updates are being rolled out.
                   </p>
-                  <div className="pt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 group-hover:text-emerald-200 transition-colors">
-                    <span>Launch game</span>
-                    <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" aria-hidden="true" />
-                  </div>
                 </div>
-              </button>
+              )}
             </div>
           </div>
         </div>
@@ -1336,7 +1385,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </span>
             </div>
             <div className="text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-              Best {arcade.bestStreakDays}d · {completedChallengeCount}/{dailyChallenges.length} daily goals
+              Best {arcade.bestStreakDays}d · {completedChallengeCount}/{visibleDailyChallenges.length} daily goals
             </div>
           </div>
 
@@ -1377,18 +1426,23 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
             <div className="mt-1 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-              {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} locker items · {arcade.poolStats.wins} pool wins
+              {arcade.unlockedIds.length}/{ARCADE_UNLOCKABLES.length} locker items
+              {!isGameHidden('pool') && ` · ${arcade.poolStats.wins} pool wins`}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Six-Game Asymmetric Showcase */}
+      {/* Games Showcase Grid */}
       <section id="arcade-games" className="space-y-6 scroll-mt-6">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-1">
             <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100 [text-wrap:balance]">
-              All Fifteen Worlds
+              {totalGamesCount === 0
+                ? 'No Games Currently Online'
+                : totalGamesCount === 1
+                  ? '1 Online World'
+                  : `All ${totalGamesCount} Worlds`}
             </h2>
             <p className="text-sm text-stone-600 dark:text-stone-400 max-w-2xl">
               Jump straight into a match, practice solo lines, or battle calibrated AI bots.
@@ -1396,11 +1450,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
         </div>
 
-        {/* Top Flagship Row (2 Wide Cards) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          {visibleSpotlightIds.length === 0 && (
+            <div className="md:col-span-2 rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-8 text-center text-sm text-stone-600 dark:text-stone-400">
+              All games are temporarily offline for maintenance.
+            </div>
+          )}
           {/* Card 1: SquareEight Chess */}
+          {!isGameHidden('chess') && (
           <article className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5">
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('chess') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.chess ? (
                 <ProgressiveCoverImage
                   src={chessHubCover}
@@ -1485,14 +1549,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 2: Apex GT Racing 3D */}
+          {!isGameHidden('drift') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('drift')}
             onFocus={() => onPrefetchGame?.('drift')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('drift') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.drift ? (
                 <ProgressiveCoverImage
                   src={driftHubCover}
@@ -1563,17 +1634,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
-        </div>
+          )}
 
-        {/* Second Balanced Row (4 Cards in 2x2 Grid) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
           {/* Card 3: Cork7 Alpine Ski */}
+          {!isGameHidden('ski') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('ski')}
             onFocus={() => onPrefetchGame?.('ski')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('ski') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.ski ? (
                 <ProgressiveCoverImage
                   src={skiHubCover}
@@ -1649,14 +1724,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 4: Pool 2.0 Billiards */}
+          {!isGameHidden('pool') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('pool')}
             onFocus={() => onPrefetchGame?.('pool')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('pool') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.pool ? (
                 <ProgressiveCoverImage
                   src={poolHubCover}
@@ -1721,14 +1803,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 5: Metro Heist 3D */}
+          {!isGameHidden('heist') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('heist')}
             onFocus={() => onPrefetchGame?.('heist')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('heist') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.heist ? (
                 <ProgressiveCoverImage
                   src={heistHubCover}
@@ -1797,14 +1886,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 6: Skybound Brawl */}
+          {!isGameHidden('brawl') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('brawl')}
             onFocus={() => onPrefetchGame?.('brawl')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('brawl') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.brawl ? (
                 <ProgressiveCoverImage
                   src={brawlHubCover}
@@ -1869,14 +1965,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 7: Striker Shootout 3D */}
+          {!isGameHidden('striker') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('striker')}
             onFocus={() => onPrefetchGame?.('striker')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-gradient-to-br from-emerald-950 via-teal-950 to-stone-950 overflow-hidden flex items-center justify-center">
+              {isAdminUser && isGameOffline('striker') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <svg
                 viewBox="0 0 400 225"
                 className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
@@ -1949,14 +2052,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 8: Pitch Official: Referee Sim */}
+          {!isGameHidden('referee') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('referee')}
             onFocus={() => onPrefetchGame?.('referee')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-gradient-to-br from-stone-900 via-emerald-950 to-stone-950 overflow-hidden flex items-center justify-center">
+              {isAdminUser && isGameOffline('referee') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <svg
                 viewBox="0 0 400 225"
                 className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.03]"
@@ -2043,14 +2153,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 9: SketchRush Online */}
+          {!isGameHidden('sketch') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('sketch')}
             onFocus={() => onPrefetchGame?.('sketch')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('sketch') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.sketch ? (
                 <ProgressiveCoverImage
                   src={sketchHubCover}
@@ -2117,14 +2234,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 10: Hookshot Courier */}
+          {!isGameHidden('hookshot') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('hookshot')}
             onFocus={() => onPrefetchGame?.('hookshot')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('hookshot') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.hookshot ? (
                 <ProgressiveCoverImage
                   src={hookshotHubCover}
@@ -2146,17 +2270,17 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div className="flex flex-1 flex-col justify-between p-6 space-y-5">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
-                  <span>2D Swing Platformer</span>
+                  <span>10 Districts</span>
                   <span aria-hidden="true">·</span>
-                  <span>6 Districts</span>
+                  <span>4 Speedrun Trials</span>
                   <span aria-hidden="true">·</span>
-                  <span>PB Ghost</span>
+                  <span>Level Editor</span>
                 </div>
                 <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
                   Hookshot Courier
                 </h3>
                 <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
-                  Swing between brass rooftop anchors, bounce off cafe awnings, ride chimney updrafts, and chase Author medals against your own ghost.
+                  Swing between brass rooftop anchors, bounce off cafe awnings, ride chimney updrafts, and chase Platinum & Diamond medals against your own ghost.
                 </p>
               </div>
 
@@ -2171,7 +2295,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   <span>
                     {summary.hookshot.bestSpeedKmh > 0
                       ? `Top ${summary.hookshot.bestSpeedKmh} km/h · ${summary.hookshot.totalParcels} mail`
-                      : 'Bronze to Author medals'}
+                      : 'Bronze to Diamond medals'}
                   </span>
                 </div>
 
@@ -2193,14 +2317,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 11: Autobahn Sim */}
+          {!isGameHidden('autobahn') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('autobahn')}
             onFocus={() => onPrefetchGame?.('autobahn')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-stone-900 overflow-hidden">
+              {isAdminUser && isGameOffline('autobahn') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.autobahn ? (
                 <ProgressiveCoverImage
                   src={autobahnHubCover}
@@ -2269,14 +2400,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 12: Bat Cave */}
+          {!isGameHidden('batcave') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('batcave')}
             onFocus={() => onPrefetchGame?.('batcave')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-[#070A12] overflow-hidden">
+              {isAdminUser && isGameOffline('batcave') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#070A12] via-[#161936] to-[#0B0F1A] relative">
                 <svg
                   viewBox="0 0 320 180"
@@ -2371,14 +2509,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 13: Block Blast */}
+          {!isGameHidden('blockblast') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('blockblast')}
             onFocus={() => onPrefetchGame?.('blockblast')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-[#0B111C] overflow-hidden">
+              {isAdminUser && isGameOffline('blockblast') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0B111C] via-[#131D2E] to-[#1A1629] relative">
                 <svg
                   viewBox="0 0 320 180"
@@ -2495,14 +2640,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 14: Brick Blitz */}
+          {!isGameHidden('brickblitz') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('brickblitz')}
             onFocus={() => onPrefetchGame?.('brickblitz')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-[#070B14] overflow-hidden">
+              {isAdminUser && isGameOffline('brickblitz') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#070B14] via-[#0B1220] to-[#0F172A] relative">
                 <svg
                   viewBox="0 0 320 180"
@@ -2613,14 +2765,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 15: Dino Runner */}
+          {!isGameHidden('dinorunner') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('dinorunner')}
             onFocus={() => onPrefetchGame?.('dinorunner')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-[#0F172A] overflow-hidden">
+              {isAdminUser && isGameOffline('dinorunner') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-[#0B1021] via-[#131F36] to-[#1E293B] relative">
                 <svg
                   viewBox="0 0 320 180"
@@ -2734,14 +2893,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 16: Grand Salon Casino */}
+          {!isGameHidden('casino') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('casino')}
             onFocus={() => onPrefetchGame?.('casino')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-[#0b0d0f] overflow-hidden">
+              {isAdminUser && isGameOffline('casino') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#0b0d0f] via-[#0f422e] to-[#1e1810] relative">
                 <svg
                   viewBox="0 0 320 180"
@@ -2843,14 +3009,21 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 17: Pixelpfad 2D Jump'n'Run */}
+          {!isGameHidden('pixelpfad') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('pixelpfad')}
             onFocus={() => onPrefetchGame?.('pixelpfad')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5"
           >
             <div className="relative aspect-video w-full bg-[#38A2E8] overflow-hidden">
+              {isAdminUser && isGameOffline('pixelpfad') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <svg
                 viewBox="0 0 320 180"
                 className="h-full w-full transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.04]"
@@ -2955,23 +3128,37 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('pixelpfad') && !isAdminUser}
                   onClick={onSelectPixelpfad}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-600 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-600 dark:hover:bg-emerald-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Pixelpfad spielen</span>
+                  <span>
+                    {isGameOffline('pixelpfad')
+                      ? isAdminUser
+                        ? 'Pixelpfad spielen (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Pixelpfad spielen'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 18: Metro Dash 3D Endless Runner */}
+          {!isGameHidden('metrodash') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('metrodash')}
             onFocus={() => onPrefetchGame?.('metrodash')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-colors hover:border-sky-500/60"
           >
             <div className="relative h-44 w-full overflow-hidden bg-gradient-to-b from-[#38bdf8] via-[#7dd3fc] to-[#e0f2fe]">
+              {isAdminUser && isGameOffline('metrodash') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               <svg
                 viewBox="0 0 400 180"
                 className="h-full w-full"
@@ -3076,23 +3263,37 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('metrodash') && !isAdminUser}
                   onClick={onSelectMetroDash}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-sky-600 dark:hover:bg-sky-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-sky-600 dark:hover:bg-sky-500 dark:hover:text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Metro Dash spielen</span>
+                  <span>
+                    {isGameOffline('metrodash')
+                      ? isAdminUser
+                        ? 'Metro Dash spielen (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Metro Dash spielen'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
           </article>
+          )}
 
           {/* Card 19: Crown Clash Real-Time Card Arena */}
+          {!isGameHidden('crownclash') && (
           <article
             onPointerEnter={() => onPrefetchGame?.('crownclash')}
             onFocus={() => onPrefetchGame?.('crownclash')}
             className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-colors hover:border-amber-500/60"
           >
             <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-blue-950 via-emerald-900 to-amber-900">
+              {isAdminUser && isGameOffline('crownclash') && (
+                <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 rounded-full bg-amber-500/95 px-2.5 py-0.5 text-[11px] font-bold text-stone-950 shadow-xs">
+                  Offline · Admin Preview
+                </div>
+              )}
               {!imgErrors.crownclash ? (
                 <img
                   src="/src/assets/images/crown_clash_banner_1798037988248.jpg"
@@ -3141,15 +3342,23 @@ export const GamesHub: React.FC<GamesHubProps> = ({
 
                 <button
                   type="button"
+                  disabled={isGameOffline('crownclash') && !isAdminUser}
                   onClick={onSelectCrownClash}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-amber-600 dark:hover:bg-amber-500 dark:hover:text-stone-950 transition-colors whitespace-nowrap"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-amber-600 dark:hover:bg-amber-500 dark:hover:text-stone-950 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
                 >
-                  <span>Crown Clash spielen</span>
+                  <span>
+                    {isGameOffline('crownclash')
+                      ? isAdminUser
+                        ? 'Crown Clash spielen (Admin Preview)'
+                        : 'Temporarily Offline'
+                      : 'Crown Clash spielen'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
             </div>
           </article>
+          )}
         </div>
       </section>
 
@@ -3236,7 +3445,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
           </div>
 
           <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70">
-            {bonusQuest?.enabled && bonusQuest.title.trim() && bonusQuestStatus && (
+            {bonusQuest?.enabled &&
+              bonusQuest.title.trim() &&
+              bonusQuestStatus &&
+              !isGameHidden(bonusQuest.game as SpotlightId) && (
               <div className="px-6 py-4 space-y-2.5 bg-amber-50/45 dark:bg-amber-950/15">
                 <div className="flex items-start justify-between gap-4">
                   <div className="space-y-0.5">
@@ -3304,7 +3516,13 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               </div>
             )}
 
-            {dailyChallenges.map((ch) => {
+            {visibleDailyChallenges.length === 0 && (
+              <div className="px-6 py-6 text-xs text-stone-500 dark:text-stone-400">
+                No daily challenges available while games are offline.
+              </div>
+            )}
+
+            {visibleDailyChallenges.map((ch) => {
               const current = getChallengeMetricValue(arcade.dailyCounters, ch.metric);
               const clamped = Math.min(current, ch.target);
               const pct = Math.min(100, Math.round((clamped / ch.target) * 100));
@@ -3436,49 +3654,66 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                 { id: 'dinorunner', label: 'Dino Runner' },
                 { id: 'heist', label: 'Metro Heist' },
               ] as const
-            ).map((tab) => {
-              const isFxCategory = (cat: string) =>
-                cat === 'chess-victory-fx' ||
-                cat === 'chess-montage-style' ||
-                cat === 'profile-title' ||
-                cat === 'streak-freeze';
-              const itemsForTab =
-                tab.id === 'all'
-                  ? ARCADE_UNLOCKABLES
-                  : tab.id === 'fx-titles'
-                    ? ARCADE_UNLOCKABLES.filter((u) => isFxCategory(u.category))
-                    : ARCADE_UNLOCKABLES.filter((u) => u.game === tab.id);
-              const unlockedCount = itemsForTab.filter((u) =>
-                arcade.unlockedIds.includes(u.id)
-              ).length;
-              const active = lockerFilter === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setLockerFilter(tab.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                    active
-                      ? 'border-emerald-600 bg-emerald-700 text-white dark:bg-emerald-600 dark:border-emerald-500'
-                      : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      active ? 'text-emerald-100' : 'text-stone-400 dark:text-stone-500'
+            )
+              .filter(
+                (tab) =>
+                  tab.id === 'all' ||
+                  tab.id === 'fx-titles' ||
+                  !isGameHidden(tab.id as SpotlightId)
+              )
+              .map((tab) => {
+                const isFxCategory = (cat: string) =>
+                  cat === 'chess-victory-fx' ||
+                  cat === 'chess-montage-style' ||
+                  cat === 'profile-title' ||
+                  cat === 'streak-freeze';
+                const visibleAllUnlockables = ARCADE_UNLOCKABLES.filter(
+                  (u) => isFxCategory(u.category) || !isGameHidden(u.game as SpotlightId)
+                );
+                const itemsForTab =
+                  tab.id === 'all'
+                    ? visibleAllUnlockables
+                    : tab.id === 'fx-titles'
+                      ? ARCADE_UNLOCKABLES.filter((u) => isFxCategory(u.category))
+                      : ARCADE_UNLOCKABLES.filter((u) => u.game === tab.id);
+                const unlockedCount = itemsForTab.filter((u) =>
+                  arcade.unlockedIds.includes(u.id)
+                ).length;
+                const active = lockerFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLockerFilter(tab.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? 'border-emerald-600 bg-emerald-700 text-white dark:bg-emerald-600 dark:border-emerald-500'
+                        : 'border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800'
                     }`}
                   >
-                    {unlockedCount}/{itemsForTab.length}
-                  </span>
-                </button>
-              );
-            })}
+                    <span>{tab.label}</span>
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        active ? 'text-emerald-100' : 'text-stone-400 dark:text-stone-500'
+                      }`}
+                    >
+                      {unlockedCount}/{itemsForTab.length}
+                    </span>
+                  </button>
+                );
+              })}
           </div>
 
           <div className="max-h-[460px] overflow-y-auto divide-y divide-stone-200/70 dark:divide-stone-800/70">
             {(lockerFilter === 'all'
-              ? ARCADE_UNLOCKABLES
+              ? ARCADE_UNLOCKABLES.filter(
+                  (item) =>
+                    item.category === 'chess-victory-fx' ||
+                    item.category === 'chess-montage-style' ||
+                    item.category === 'profile-title' ||
+                    item.category === 'streak-freeze' ||
+                    !isGameHidden(item.game as SpotlightId)
+                )
               : lockerFilter === 'fx-titles'
                 ? ARCADE_UNLOCKABLES.filter(
                     (item) =>
@@ -3487,7 +3722,9 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                       item.category === 'profile-title' ||
                       item.category === 'streak-freeze'
                   )
-                : ARCADE_UNLOCKABLES.filter((item) => item.game === lockerFilter)
+                : ARCADE_UNLOCKABLES.filter(
+                    (item) => item.game === lockerFilter && !isGameHidden(item.game as SpotlightId)
+                  )
             ).map((item) => {
               const isConsumable = item.category === 'streak-freeze';
               const unlocked = !isConsumable && arcade.unlockedIds.includes(item.id);

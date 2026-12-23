@@ -1500,4 +1500,14 @@ export const ARCADE_UNLOCKABLES: ArcadeUnlockItem[] = [
     costXp: 300,
     previewHex: ['#1C1917', '#FACC15'],
   },
+  {
+    id: 'hookshot-spider-hero',
+    game: 'hookshot',
+    category: 'hookshot-outfit',
+    targetId: 'spider-hero',
+    name: 'Spider-Man Suit',
+    subtitle: 'Hookshot Courier · Crimson web-weave spandex & cobalt lenses',
+    costXp: 200,
+    previewHex: ['#DC2626', '#1D4ED8'],
+  },
 ];

@@ -55,7 +55,11 @@ import {
   type XpResetCommandRecord,
 } from '../types/admin';
 import type { DailyChallengeMetric } from '../types/arcade';
-import { sanitizeNickname } from './onlineChessService';
+import {
+  isDefaultNickname,
+  loadLocalSavedNickname,
+  sanitizeNickname,
+} from './onlineChessService';
 
 export const ADMIN_OWNER_EMAILS: string[] = [
   'anadas.2013marokko@gmail.com',
@@ -352,7 +356,7 @@ function parseArcadeConfig(data: Record<string, unknown>): ArcadeGlobalConfig {
   const disabledGames = rawDisabled
     .map((x) => String(x) as AdminControlledGameId)
     .filter((x) => VALID_GAME_IDS.has(x))
-    .slice(0, 15);
+    .slice(0, 25);
 
   const rawQuestTarget = Math.round(Number(data.bonusQuestTarget ?? 2));
   const bonusQuestTarget = Number.isFinite(rawQuestTarget)
@@ -510,7 +514,7 @@ export async function saveGlobalArcadeConfig(
   const path = 'arcadeConfig/global';
   const cleanDisabled = Array.from(
     new Set(draft.disabledGames.filter((g) => VALID_GAME_IDS.has(g)))
-  ).slice(0, 15);
+  ).slice(0, 25);
 
   const questTarget = Math.min(100000, Math.max(1, Math.round(Number(draft.bonusQuestTarget) || 1)));
   const questReward = Math.min(2000, Math.max(10, Math.round(Number(draft.bonusQuestRewardXp) || 50)));
@@ -2466,6 +2470,7 @@ export function subscribeToAdminPmMessages(
 
 export async function adminStartOrOpenPm(params: {
   adminUser: User;
+  adminName?: string;
   playerUid: string;
   playerName?: string;
   initialMessage?: string;
@@ -2477,10 +2482,14 @@ export async function adminStartOrOpenPm(params: {
   const chatId = getAdminChatId(cleanUid);
   const threadRef = doc(db, 'adminChats', chatId);
   const cleanPlayerName = sanitizeNickname(params.playerName || 'Player', 'Player').slice(0, 40);
-  const adminName = sanitizeNickname(
-    params.adminUser.displayName || params.adminUser.email?.split('@')[0] || 'Moderator',
-    'Moderator'
-  ).slice(0, 40);
+  const localNick = loadLocalSavedNickname();
+  const preferredAdminName =
+    params.adminName?.trim() && !isDefaultNickname(params.adminName)
+      ? params.adminName.trim()
+      : localNick && !isDefaultNickname(localNick)
+        ? localNick
+        : params.adminUser.displayName || params.adminUser.email?.split('@')[0] || 'Moderator';
+  const adminName = sanitizeNickname(preferredAdminName, 'Moderator').slice(0, 40);
   const cleanMsg = (params.initialMessage || '').trim().slice(0, 500);
 
   const path = `adminChats/${chatId}`;

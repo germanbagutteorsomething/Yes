@@ -247,6 +247,7 @@ function docToOnlineGame(data: Record<string, unknown>): OnlineChessGame {
 
 const LOCAL_NICK_KEY = 'squareeight_online_nickname';
 const LOCAL_NICK_CUSTOM_KEY = 'squareeight_nickname_saved_v1';
+export const NICKNAME_CHANGED_EVENT = 'sq8-nickname-changed';
 
 export function isDefaultNickname(raw: string): boolean {
   const trimmed = raw.trim();
@@ -300,6 +301,9 @@ export async function saveUserNickname(
       } else {
         localStorage.removeItem(LOCAL_NICK_CUSTOM_KEY);
       }
+      window.dispatchEvent(
+        new CustomEvent(NICKNAME_CHANGED_EVENT, { detail: { nickname: safeName } })
+      );
     } catch {
       // ignore
     }
@@ -322,6 +326,9 @@ export async function saveUserNickname(
 
 export async function loadUserNickname(user: User): Promise<string> {
   const localCustom = hasSavedDeviceNickname() ? loadLocalSavedNickname() : null;
+  if (localCustom) {
+    return localCustom;
+  }
   try {
     const snap = await getDoc(doc(db, 'users', user.uid));
     if (snap.exists()) {

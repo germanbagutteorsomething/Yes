@@ -227,7 +227,7 @@ service cloud.firestore {
         && data.publicLobbiesEnabled is bool
         && (data.xpMultiplier is int || data.xpMultiplier is float)
         && data.xpMultiplier >= 1 && data.xpMultiplier <= 5
-        && data.disabledGames is list && data.disabledGames.size() <= 15
+        && data.disabledGames is list && data.disabledGames.size() <= 25
         && (data.disabledGames.size() == 0 || (data.disabledGames[0] is string && data.disabledGames[0].size() <= 20))
         && data.updateModeActive is bool
         && data.updateCountdownSeconds is int
@@ -237,7 +237,8 @@ service cloud.firestore {
         && data.featuredGame in [
           'default', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
           'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
-          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner',
+          'casino', 'pixelpfad', 'metrodash', 'crownclash'
         ]
         && data.forceTheme in ['user', 'dark', 'light']
         && data.multiplayerFrozen is bool
@@ -252,7 +253,8 @@ service cloud.firestore {
         && data.bonusQuestGame in [
           'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
           'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
-          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner',
+          'casino', 'pixelpfad', 'metrodash', 'crownclash'
         ]
         && data.bonusQuestMetric in [
           'puzzlesSolved', 'chessWins', 'skiRuns', 'skiBestScore',
@@ -262,7 +264,8 @@ service cloud.firestore {
           'sketchGuesses', 'sketchWins', 'hookshotDeliveries', 'hookshotMedals',
           'autobahnKm', 'autobahnQuests',
           'batcaveRuns', 'batcaveBestScore', 'blockblastLines', 'blockblastBestScore',
-          'brickblitzBricks', 'brickblitzBestScore', 'dinorunnerRuns', 'dinorunnerBestScore'
+          'brickblitzBricks', 'brickblitzBestScore', 'dinorunnerRuns', 'dinorunnerBestScore',
+          'casinoRounds', 'casinoBestWin'
         ]
         && data.bonusQuestTarget is int && data.bonusQuestTarget >= 1 && data.bonusQuestTarget <= 100000
         && data.bonusQuestRewardXp is int && data.bonusQuestRewardXp >= 10 && data.bonusQuestRewardXp <= 2000
@@ -276,7 +279,8 @@ service cloud.firestore {
         && (!('tournamentGame' in data) || data.tournamentGame in [
           'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
           'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
-          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner',
+          'casino', 'pixelpfad', 'metrodash', 'crownclash'
         ])
         && (!('tournamentStatus' in data) || data.tournamentStatus in ['upcoming', 'registering', 'active', 'completed'])
         && (!('tournamentPrizeXp' in data) || (data.tournamentPrizeXp is int && data.tournamentPrizeXp >= 50 && data.tournamentPrizeXp <= 5000))
@@ -305,7 +309,8 @@ service cloud.firestore {
         && data.activeGame in [
           'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
           'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
-          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner',
+          'casino', 'pixelpfad', 'metrodash', 'crownclash'
         ]
         && data.host is string && data.host.size() >= 1 && data.host.size() <= 80
         && data.userAgentKind in ['desktop', 'mobile']
@@ -335,7 +340,8 @@ service cloud.firestore {
         && data.targetGame in [
           'all', 'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
           'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
-          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner',
+          'casino', 'pixelpfad', 'metrodash', 'crownclash'
         ]
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
@@ -361,7 +367,8 @@ service cloud.firestore {
         && data.gameArea in [
           'hub', 'chess', 'drift', 'ski', 'pool', 'heist', 'brawl',
           'striker', 'referee', 'sketch', 'hookshot', 'autobahn',
-          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner',
+          'casino', 'pixelpfad', 'metrodash', 'crownclash'
         ]
         && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
@@ -1966,7 +1973,8 @@ service cloud.firestore {
         && data.gameId in [
           'chess', 'pool', 'brawl', 'striker', 'drift', 'ski',
           'heist', 'referee', 'sketch', 'hookshot', 'autobahn',
-          'batcave', 'blockblast', 'brickblitz', 'dinorunner'
+          'batcave', 'blockblast', 'brickblitz', 'dinorunner',
+          'casino', 'pixelpfad', 'metrodash', 'crownclash'
         ]
         && data.modeLabel is string && data.modeLabel.size() >= 1 && data.modeLabel.size() <= 48
         && data.opponentLabel is string && data.opponentLabel.size() >= 1 && data.opponentLabel.size() <= 60

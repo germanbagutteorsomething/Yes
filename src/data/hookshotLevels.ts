@@ -1,4 +1,8 @@
-import type { HookshotLevelDef, HookshotSkyPalette } from '../types/hookshot';
+import type {
+  HookshotLevelDef,
+  HookshotPaletteId,
+  HookshotSkyPalette,
+} from '../types/hookshot';
 
 const PALETTE_DAWN: HookshotSkyPalette = {
   top: '#528294',
@@ -84,6 +88,38 @@ const PALETTE_CLOUDBREAK: HookshotSkyPalette = {
   windowGlow: '#FDE047',
 };
 
+const PALETTE_MARATHON: HookshotSkyPalette = {
+  top: '#18223C',
+  mid: '#5B5978',
+  bottom: '#F3B87E',
+  sun: '#FFF2C2',
+  sunGlow: 'rgba(249, 115, 22, 0.42)',
+  cloud: 'rgba(254, 232, 208, 0.48)',
+  farCity: '#2B324B',
+  midCity: '#4A4154',
+  water: '#293B54',
+  roofAccent: '#B94833',
+  windowGlow: '#FDE047',
+};
+
+export const HOOKSHOT_PALETTE_OPTIONS: {
+  id: HookshotPaletteId;
+  label: string;
+  palette: HookshotSkyPalette;
+}[] = [
+  { id: 'dawn', label: 'Dawn Terraces', palette: PALETTE_DAWN },
+  { id: 'market', label: 'Market Morning', palette: PALETTE_MARKET },
+  { id: 'harbor', label: 'Harbor Steel', palette: PALETTE_HARBOR },
+  { id: 'belfry', label: 'Belfry Amber', palette: PALETTE_BELFRY },
+  { id: 'lantern', label: 'Lantern Dusk', palette: PALETTE_LANTERN },
+  { id: 'cloudbreak', label: 'Cloudbreak', palette: PALETTE_CLOUDBREAK },
+  { id: 'marathon', label: 'Skyline Sunset', palette: PALETTE_MARATHON },
+];
+
+export function getHookshotPalette(id?: HookshotPaletteId): HookshotSkyPalette {
+  return HOOKSHOT_PALETTE_OPTIONS.find((p) => p.id === id)?.palette ?? PALETTE_DAWN;
+}
+
 export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
   {
     id: 'dawn-terraces',
@@ -96,7 +132,7 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
     goal: { x: 2660, y: 310, w: 96, h: 120 },
     deathY: 980,
     worldWidth: 2920,
-    medals: { bronze: 22, silver: 16, gold: 11.5, author: 8.6 },
+    medals: { bronze: 19, silver: 13, gold: 9.0, platinum: 7.5, diamond: 6.4 },
     tip: 'Jump with W / Space. Hold E or Shift (or the Hook button) near a brass ring to hook & swing!',
     platforms: [
       { x: 0, y: 460, w: 360, h: 540, style: 'terracotta' },
@@ -130,7 +166,7 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
     goal: { x: 3180, y: 270, w: 96, h: 120 },
     deathY: 980,
     worldWidth: 3440,
-    medals: { bronze: 26, silver: 19, gold: 13.5, author: 10.2 },
+    medals: { bronze: 22, silver: 15.5, gold: 10.8, platinum: 8.9, diamond: 7.6 },
     tip: 'Drop onto striped cafe awnings to rocket upward into high anchor chains.',
     platforms: [
       { x: 0, y: 480, w: 320, h: 520, style: 'sandstone' },
@@ -166,7 +202,7 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
     goal: { x: 3580, y: 240, w: 96, h: 120 },
     deathY: 980,
     worldWidth: 3840,
-    medals: { bronze: 29, silver: 21, gold: 15, author: 11.4 },
+    medals: { bronze: 24, silver: 17, gold: 12.0, platinum: 9.8, diamond: 8.4 },
     tip: 'Chain crane hooks without touching the docks to build speed & combo bonuses.',
     platforms: [
       { x: 0, y: 450, w: 320, h: 550, style: 'steel' },
@@ -202,7 +238,7 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
     goal: { x: 3620, y: 210, w: 96, h: 120 },
     deathY: 1000,
     worldWidth: 3880,
-    medals: { bronze: 32, silver: 23, gold: 16.5, author: 12.6 },
+    medals: { bronze: 27, silver: 19, gold: 13.4, platinum: 11.0, diamond: 9.4 },
     tip: 'Slate ledges crack as you land—keep moving! Ride warm updraft vents over tall bell towers.',
     platforms: [
       { x: 0, y: 480, w: 300, h: 540, style: 'slate' },
@@ -242,7 +278,7 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
     goal: { x: 3920, y: 220, w: 96, h: 120 },
     deathY: 1000,
     worldWidth: 4180,
-    medals: { bronze: 35, silver: 25, gold: 18, author: 13.8 },
+    medals: { bronze: 29, silver: 20.5, gold: 14.2, platinum: 11.7, diamond: 10.0 },
     tip: 'Time your swing arc high over red rooftop barrier beams and steam jets.',
     platforms: [
       { x: 0, y: 470, w: 300, h: 550, style: 'slate' },
@@ -286,8 +322,8 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
     goal: { x: 4380, y: 150, w: 96, h: 120 },
     deathY: 1020,
     worldWidth: 4640,
-    medals: { bronze: 40, silver: 29, gold: 21, author: 15.6 },
-    tip: 'Combine awnings, updrafts, and pure crane-to-crane flow to claim the Author medal.',
+    medals: { bronze: 33, silver: 23, gold: 16.2, platinum: 13.3, diamond: 11.4 },
+    tip: 'Combine awnings, updrafts, and pure crane-to-crane flow to claim the Diamond medal.',
     platforms: [
       { x: 0, y: 490, w: 280, h: 550, style: 'steel' },
       { x: 860, y: 540, w: 150, h: 480, style: 'terracotta', awning: true, bounceVelocity: -860 },
@@ -323,8 +359,253 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
       { id: 'd6-p3', x: 3910, y: 235 },
     ],
   },
+  {
+    id: 'skyline-marathon',
+    order: 7,
+    name: 'Skyline Marathon',
+    subtitle: 'Full-length endurance speedrun across terraces, crane gantries, viaducts & spire sprints',
+    difficulty: 'Expert',
+    isSpeedrun: true,
+    paletteId: 'marathon',
+    palette: PALETTE_MARATHON,
+    spawn: { x: 120, y: 430 },
+    goal: { x: 10100, y: 150, w: 96, h: 120 },
+    deathY: 1020,
+    worldWidth: 10400,
+    medals: { bronze: 68, silver: 48, gold: 35.0, platinum: 29.0, diamond: 25.0 },
+    tip: 'Keep your swing chain alive through all four skyline sectors—skip landings with high crane transfers!',
+    platforms: [
+      { x: 0, y: 490, w: 300, h: 550, style: 'terracotta' },
+      { x: 930, y: 540, w: 165, h: 480, style: 'terracotta', awning: true, bounceVelocity: -840 },
+      { x: 1550, y: 410, w: 165, h: 44, style: 'slate', crumble: true },
+      { x: 2140, y: 470, w: 260, h: 550, style: 'sandstone' },
+      { x: 3420, y: 470, w: 220, h: 550, style: 'steel' },
+      { x: 3880, y: 320, w: 170, h: 44, style: 'slate', crumble: true },
+      { x: 4440, y: 530, w: 165, h: 490, style: 'terracotta', awning: true, bounceVelocity: -860 },
+      { x: 5260, y: 460, w: 250, h: 560, style: 'slate' },
+      { x: 5950, y: 400, w: 165, h: 44, style: 'slate', crumble: true },
+      { x: 6990, y: 450, w: 230, h: 570, style: 'terracotta' },
+      { x: 7380, y: 530, w: 160, h: 490, style: 'terracotta', awning: true, bounceVelocity: -870 },
+      { x: 8230, y: 370, w: 165, h: 44, style: 'slate', crumble: true },
+      { x: 9980, y: 270, w: 420, h: 750, style: 'sandstone' },
+    ],
+    anchors: [
+      { x: 470, y: 220, radius: 340, kind: 'bell' },
+      { x: 760, y: 185, radius: 340, kind: 'ring' },
+      { x: 1240, y: 145, radius: 340, kind: 'bell' },
+      { x: 1860, y: 165, radius: 340, kind: 'ring' },
+      { x: 2560, y: 180, radius: 340, kind: 'crane' },
+      { x: 2870, y: 155, radius: 340, kind: 'crane' },
+      { x: 3180, y: 185, radius: 340, kind: 'crane' },
+      { x: 4220, y: 140, radius: 350, kind: 'crane' },
+      { x: 4760, y: 135, radius: 350, kind: 'ring' },
+      { x: 5060, y: 170, radius: 340, kind: 'crane' },
+      { x: 5670, y: 190, radius: 340, kind: 'lantern' },
+      { x: 6260, y: 155, radius: 340, kind: 'lantern' },
+      { x: 6760, y: 135, radius: 350, kind: 'lantern' },
+      { x: 7690, y: 135, radius: 350, kind: 'lantern' },
+      { x: 7990, y: 165, radius: 340, kind: 'crane' },
+      { x: 8550, y: 140, radius: 350, kind: 'ring' },
+      { x: 9040, y: 120, radius: 350, kind: 'crane' },
+      { x: 9350, y: 105, radius: 350, kind: 'lantern' },
+      { x: 9660, y: 120, radius: 340, kind: 'crane' },
+      { x: 9910, y: 145, radius: 330, kind: 'bell' },
+    ],
+    updrafts: [
+      { x: 3670, y: 180, w: 145, h: 430, force: 1980 },
+      { x: 6440, y: 160, w: 145, h: 430, force: 2000 },
+      { x: 8740, y: 130, w: 150, h: 440, force: 2050 },
+    ],
+    hazards: [
+      { x: 2255, y: 388, w: 26, h: 82, kind: 'barrier' },
+      { x: 5370, y: 375, w: 28, h: 85, kind: 'steam', phase: 0.4, period: 2.5 },
+      { x: 7095, y: 368, w: 26, h: 82, kind: 'barrier' },
+    ],
+    parcels: [
+      { id: 'd7-p1', x: 1240, y: 275 },
+      { id: 'd7-p2', x: 2870, y: 305 },
+      { id: 'd7-p3', x: 4760, y: 270 },
+      { id: 'd7-p4', x: 6512, y: 240 },
+      { id: 'd7-p5', x: 8550, y: 270 },
+      { id: 'd7-p6', x: 9660, y: 245 },
+    ],
+  },
+  {
+    id: 'pendulum-express',
+    order: 8,
+    name: 'Pendulum Express',
+    subtitle: 'Pure aerial speedrun—chain 17 harbor cranes and sling rings with zero stops',
+    difficulty: 'Hard',
+    isSpeedrun: true,
+    paletteId: 'harbor',
+    palette: PALETTE_HARBOR,
+    spawn: { x: 110, y: 310 },
+    goal: { x: 6320, y: 180, w: 96, h: 120 },
+    deathY: 1000,
+    worldWidth: 6600,
+    medals: { bronze: 38, silver: 27, gold: 19.5, platinum: 16.2, diamond: 13.8 },
+    tip: 'Hold momentum from anchor to anchor—release upward on the upswing to carry max velocity!',
+    platforms: [
+      { x: 0, y: 370, w: 280, h: 650, style: 'steel' },
+      { x: 2120, y: 460, w: 210, h: 560, style: 'steel' },
+      { x: 2680, y: 500, w: 180, h: 520, style: 'terracotta', awning: true, bounceVelocity: -880 },
+      { x: 4220, y: 390, w: 180, h: 44, style: 'slate', crumble: true },
+      { x: 6200, y: 300, w: 400, h: 720, style: 'steel' },
+    ],
+    anchors: [
+      { x: 450, y: 155, radius: 350, kind: 'crane' },
+      { x: 770, y: 135, radius: 350, kind: 'ring' },
+      { x: 1090, y: 155, radius: 350, kind: 'crane' },
+      { x: 1410, y: 130, radius: 350, kind: 'ring' },
+      { x: 1740, y: 150, radius: 350, kind: 'crane' },
+      { x: 2040, y: 175, radius: 340, kind: 'bell' },
+      { x: 2460, y: 165, radius: 350, kind: 'crane' },
+      { x: 2990, y: 125, radius: 360, kind: 'ring' },
+      { x: 3310, y: 140, radius: 350, kind: 'crane' },
+      { x: 3640, y: 120, radius: 350, kind: 'ring' },
+      { x: 3960, y: 145, radius: 350, kind: 'crane' },
+      { x: 4530, y: 140, radius: 350, kind: 'ring' },
+      { x: 4860, y: 120, radius: 350, kind: 'crane' },
+      { x: 5190, y: 140, radius: 350, kind: 'ring' },
+      { x: 5520, y: 115, radius: 350, kind: 'crane' },
+      { x: 5840, y: 130, radius: 350, kind: 'ring' },
+      { x: 6110, y: 145, radius: 340, kind: 'bell' },
+    ],
+    parcels: [
+      { id: 'd8-p1', x: 1090, y: 290 },
+      { id: 'd8-p2', x: 2770, y: 330 },
+      { id: 'd8-p3', x: 3960, y: 280 },
+      { id: 'd8-p4', x: 5520, y: 255 },
+    ],
+  },
+  {
+    id: 'awning-velocity',
+    order: 9,
+    name: 'Awning Velocity',
+    subtitle: 'Slingshot canopy speedrun—bounce across five cafe awnings into rapid swing transfers',
+    difficulty: 'Hard',
+    isSpeedrun: true,
+    paletteId: 'market',
+    palette: PALETTE_MARKET,
+    spawn: { x: 120, y: 420 },
+    goal: { x: 6920, y: 160, w: 96, h: 120 },
+    deathY: 1000,
+    worldWidth: 7200,
+    medals: { bronze: 44, silver: 31, gold: 23.0, platinum: 19.0, diamond: 16.4 },
+    tip: 'Hit awnings at full forward sprint and hook immediately at peak bounce height!',
+    platforms: [
+      { x: 0, y: 480, w: 300, h: 540, style: 'sandstone' },
+      { x: 430, y: 550, w: 175, h: 470, style: 'terracotta', awning: true, bounceVelocity: -840 },
+      { x: 1120, y: 470, w: 220, h: 550, style: 'terracotta' },
+      { x: 1480, y: 550, w: 170, h: 470, style: 'terracotta', awning: true, bounceVelocity: -880 },
+      { x: 2220, y: 530, w: 175, h: 490, style: 'terracotta', awning: true, bounceVelocity: -890 },
+      { x: 2920, y: 440, w: 240, h: 580, style: 'sandstone' },
+      { x: 3780, y: 540, w: 170, h: 480, style: 'terracotta', awning: true, bounceVelocity: -880 },
+      { x: 4420, y: 370, w: 180, h: 44, style: 'slate', crumble: true },
+      { x: 5160, y: 540, w: 170, h: 480, style: 'terracotta', awning: true, bounceVelocity: -900 },
+      { x: 5900, y: 430, w: 200, h: 590, style: 'terracotta' },
+      { x: 6800, y: 280, w: 400, h: 740, style: 'sandstone' },
+    ],
+    anchors: [
+      { x: 760, y: 175, radius: 350, kind: 'ring' },
+      { x: 1010, y: 205, radius: 330, kind: 'bell' },
+      { x: 1810, y: 145, radius: 360, kind: 'ring' },
+      { x: 2560, y: 135, radius: 360, kind: 'bell' },
+      { x: 2800, y: 180, radius: 330, kind: 'ring' },
+      { x: 3360, y: 165, radius: 350, kind: 'bell' },
+      { x: 3620, y: 195, radius: 340, kind: 'ring' },
+      { x: 4120, y: 135, radius: 360, kind: 'bell' },
+      { x: 4950, y: 140, radius: 350, kind: 'ring' },
+      { x: 5510, y: 130, radius: 360, kind: 'ring' },
+      { x: 5790, y: 170, radius: 330, kind: 'bell' },
+      { x: 6320, y: 140, radius: 350, kind: 'ring' },
+      { x: 6630, y: 130, radius: 340, kind: 'bell' },
+    ],
+    updrafts: [
+      { x: 2010, y: 200, w: 145, h: 420, force: 1950 },
+      { x: 4680, y: 150, w: 150, h: 440, force: 2050 },
+    ],
+    hazards: [{ x: 3025, y: 360, w: 24, h: 80, kind: 'barrier' }],
+    parcels: [
+      { id: 'd9-p1', x: 760, y: 315 },
+      { id: 'd9-p2', x: 2560, y: 270 },
+      { id: 'd9-p3', x: 4120, y: 275 },
+      { id: 'd9-p4', x: 5510, y: 265 },
+      { id: 'd9-p5', x: 6630, y: 255 },
+    ],
+  },
+  {
+    id: 'obsidian-gauntlet',
+    order: 10,
+    name: 'Obsidian Gauntlet',
+    subtitle: 'Dusk precision speedrun—weave crumbling slate, steam jets & high lantern slingshots',
+    difficulty: 'Expert',
+    isSpeedrun: true,
+    paletteId: 'lantern',
+    palette: PALETTE_LANTERN,
+    spawn: { x: 120, y: 410 },
+    goal: { x: 8320, y: 150, w: 96, h: 120 },
+    deathY: 1020,
+    worldWidth: 8600,
+    medals: { bronze: 54, silver: 39, gold: 28.5, platinum: 23.8, diamond: 20.5 },
+    tip: 'Time your swings clean over steam valves and barriers to claim the Obsidian Diamond medal!',
+    platforms: [
+      { x: 0, y: 470, w: 290, h: 550, style: 'slate' },
+      { x: 930, y: 430, w: 165, h: 44, style: 'slate', crumble: true },
+      { x: 1680, y: 470, w: 250, h: 550, style: 'slate' },
+      { x: 2540, y: 540, w: 155, h: 480, style: 'terracotta', awning: true, bounceVelocity: -880 },
+      { x: 3180, y: 360, w: 165, h: 44, style: 'slate', crumble: true },
+      { x: 3940, y: 460, w: 250, h: 560, style: 'terracotta' },
+      { x: 4820, y: 380, w: 160, h: 44, style: 'slate', crumble: true },
+      { x: 5660, y: 450, w: 240, h: 570, style: 'slate' },
+      { x: 6480, y: 530, w: 155, h: 490, style: 'terracotta', awning: true, bounceVelocity: -900 },
+      { x: 8200, y: 270, w: 400, h: 750, style: 'slate' },
+    ],
+    anchors: [
+      { x: 460, y: 200, radius: 340, kind: 'lantern' },
+      { x: 750, y: 175, radius: 340, kind: 'lantern' },
+      { x: 1310, y: 175, radius: 350, kind: 'lantern' },
+      { x: 1570, y: 200, radius: 330, kind: 'ring' },
+      { x: 2300, y: 160, radius: 350, kind: 'lantern' },
+      { x: 2870, y: 135, radius: 350, kind: 'crane' },
+      { x: 3560, y: 155, radius: 350, kind: 'lantern' },
+      { x: 3820, y: 185, radius: 330, kind: 'lantern' },
+      { x: 4410, y: 165, radius: 350, kind: 'lantern' },
+      { x: 4690, y: 150, radius: 340, kind: 'crane' },
+      { x: 5450, y: 145, radius: 350, kind: 'lantern' },
+      { x: 6120, y: 165, radius: 350, kind: 'lantern' },
+      { x: 6820, y: 125, radius: 360, kind: 'crane' },
+      { x: 7490, y: 115, radius: 350, kind: 'lantern' },
+      { x: 7810, y: 105, radius: 350, kind: 'crane' },
+      { x: 8100, y: 135, radius: 340, kind: 'bell' },
+    ],
+    updrafts: [
+      { x: 2040, y: 175, w: 145, h: 430, force: 2000 },
+      { x: 5160, y: 165, w: 145, h: 430, force: 2020 },
+      { x: 7180, y: 130, w: 150, h: 440, force: 2100 },
+    ],
+    hazards: [
+      { x: 1790, y: 385, w: 28, h: 85, kind: 'steam', phase: 0, period: 2.4 },
+      { x: 4050, y: 378, w: 26, h: 82, kind: 'barrier' },
+      { x: 5765, y: 365, w: 28, h: 85, kind: 'steam', phase: 1.0, period: 2.3 },
+    ],
+    parcels: [
+      { id: 'd10-p1', x: 605, y: 310 },
+      { id: 'd10-p2', x: 2870, y: 270 },
+      { id: 'd10-p3', x: 4550, y: 285 },
+      { id: 'd10-p4', x: 6820, y: 260 },
+      { id: 'd10-p5', x: 7810, y: 240 },
+    ],
+  },
 ];
 
-export function getHookshotLevel(id: string): HookshotLevelDef {
-  return HOOKSHOT_LEVELS.find((l) => l.id === id) ?? HOOKSHOT_LEVELS[0];
+export function getHookshotLevel(
+  id: string,
+  customLevels?: HookshotLevelDef[]
+): HookshotLevelDef {
+  return (
+    HOOKSHOT_LEVELS.find((l) => l.id === id) ??
+    customLevels?.find((l) => l.id === id) ??
+    HOOKSHOT_LEVELS[0]
+  );
 }

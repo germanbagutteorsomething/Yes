@@ -249,8 +249,14 @@ export const SpeedrunLeaderboardPanel: React.FC<SpeedrunLeaderboardPanelProps> =
                     : 'border-stone-200/80 dark:border-stone-800 bg-stone-50/60 dark:bg-stone-900/50 hover:bg-stone-100 dark:hover:bg-stone-900'
                 }`}
               >
-                <div className="font-mono text-[10px] font-semibold text-stone-500 dark:text-stone-400">
-                  {st.shortLabel}
+                <div className="flex items-center justify-between gap-1 font-mono text-[10px] font-semibold text-stone-500 dark:text-stone-400">
+                  <span>{st.shortLabel}</span>
+                  {st.isSpeedrun && (
+                    <span className="inline-flex items-center gap-0.5 font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                      <Timer className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>Speedrun</span>
+                    </span>
+                  )}
                 </div>
                 <div className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
                   {st.stageName}
@@ -268,9 +274,17 @@ export const SpeedrunLeaderboardPanel: React.FC<SpeedrunLeaderboardPanelProps> =
       <section className="rounded-3xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
-              {stageMeta.stageName}
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display text-lg font-bold text-stone-900 dark:text-stone-100">
+                {stageMeta.stageName}
+              </h3>
+              {stageMeta.isSpeedrun && (
+                <span className="inline-flex items-center gap-1 font-mono text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                  <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Speedrun Trial</span>
+                </span>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-stone-500 dark:text-stone-400 tabular-nums">
               <span>{stageEntries.length} ranked</span>
               {stageMeta.targetGoldMs && (
@@ -281,11 +295,19 @@ export const SpeedrunLeaderboardPanel: React.FC<SpeedrunLeaderboardPanelProps> =
                   </span>
                 </>
               )}
-              {stageMeta.targetAuthorMs && (
+              {stageMeta.targetPlatinumMs && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="text-emerald-700 dark:text-emerald-400">
-                    Author {formatSpeedrunTime(stageMeta.targetAuthorMs)}
+                  <span className="text-cyan-600 dark:text-cyan-300">
+                    Platinum {formatSpeedrunTime(stageMeta.targetPlatinumMs)}
+                  </span>
+                </>
+              )}
+              {stageMeta.targetDiamondMs && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-violet-600 dark:text-violet-300">
+                    Diamond {formatSpeedrunTime(stageMeta.targetDiamondMs)}
                   </span>
                 </>
               )}

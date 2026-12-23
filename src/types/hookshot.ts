@@ -1,12 +1,33 @@
-export type HookshotDistrictId =
+export type HookshotBuiltInDistrictId =
   | 'dawn-terraces'
   | 'market-awnings'
   | 'harbor-cranes'
   | 'belfry-gorges'
   | 'lantern-viaduct'
-  | 'cloudbreak-spire';
+  | 'cloudbreak-spire'
+  | 'skyline-marathon'
+  | 'pendulum-express'
+  | 'awning-velocity'
+  | 'obsidian-gauntlet';
 
-export type HookshotMedal = 'none' | 'bronze' | 'silver' | 'gold' | 'author';
+export type HookshotDistrictId = HookshotBuiltInDistrictId | (string & {});
+
+export type HookshotPaletteId =
+  | 'dawn'
+  | 'market'
+  | 'harbor'
+  | 'belfry'
+  | 'lantern'
+  | 'cloudbreak'
+  | 'marathon';
+
+export type HookshotMedal =
+  | 'none'
+  | 'bronze'
+  | 'silver'
+  | 'gold'
+  | 'platinum'
+  | 'diamond';
 
 export type HookshotOutfitId =
   | 'emerald-courier'
@@ -16,7 +37,8 @@ export type HookshotOutfitId =
   | 'twilight-gold'
   | 'frost-knit'
   | 'cyber-carbon'
-  | 'magma-plate';
+  | 'magma-plate'
+  | 'spider-hero';
 
 export type HookshotOutfitTexture =
   | 'herringbone'
@@ -26,7 +48,8 @@ export type HookshotOutfitTexture =
   | 'damask-gold'
   | 'nordic-knit'
   | 'carbon-hex'
-  | 'magma-cracks';
+  | 'magma-cracks'
+  | 'spider-web';
 
 export type HookshotOutfitAccessory =
   | 'classic'
@@ -36,7 +59,8 @@ export type HookshotOutfitAccessory =
   | 'crown'
   | 'beanie'
   | 'cyber-visor'
-  | 'magma-horns';
+  | 'magma-horns'
+  | 'spider-mask';
 
 export interface HookshotOutfitDef {
   id: HookshotOutfitId;
@@ -187,6 +211,22 @@ export const HOOKSHOT_OUTFITS: HookshotOutfitDef[] = [
     hairColor: '#1C1917',
     priceCoins: 360,
     unlockCostXp: 400,
+  },
+  {
+    id: 'spider-hero',
+    name: 'Spider-Man',
+    materialLabel: 'Crimson & Cobalt Web Suit',
+    texture: 'spider-web',
+    accessory: 'spider-mask',
+    jacket: '#DC2626',
+    jacketShade: '#991B1B',
+    accent: '#FFFFFF',
+    scarf: '#DC2626',
+    scarfTip: '#1D4ED8',
+    satchel: '#1D4ED8',
+    rope: '#F8FAFC',
+    priceCoins: 150,
+    unlockCostXp: 200,
   },
 ];
 
@@ -353,6 +393,9 @@ export interface HookshotLevelDef {
   name: string;
   subtitle: string;
   difficulty: 'Easy' | 'Medium' | 'Hard' | 'Expert';
+  isSpeedrun?: boolean;
+  isCustom?: boolean;
+  paletteId?: HookshotPaletteId;
   palette: HookshotSkyPalette;
   spawn: { x: number; y: number };
   goal: { x: number; y: number; w: number; h: number };
@@ -362,7 +405,8 @@ export interface HookshotLevelDef {
     bronze: number; // seconds
     silver: number;
     gold: number;
-    author: number;
+    platinum: number;
+    diamond: number;
   };
   tip?: string;
   platforms: HookshotPlatform[];
@@ -431,9 +475,12 @@ export interface HookshotRunResult {
   ghost: HookshotGhostSample[];
 }
 
-export function getHookshotMedalRank(medal: HookshotMedal): number {
+export function getHookshotMedalRank(medal: HookshotMedal | 'author'): number {
   switch (medal) {
+    case 'diamond':
     case 'author':
+      return 5;
+    case 'platinum':
       return 4;
     case 'gold':
       return 3;
@@ -446,15 +493,59 @@ export function getHookshotMedalRank(medal: HookshotMedal): number {
   }
 }
 
+export function resolveHookshotMedals(
+  medals: Pick<HookshotLevelDef['medals'], 'bronze' | 'silver' | 'gold'> & {
+    platinum?: number;
+    diamond?: number;
+  }
+): HookshotLevelDef['medals'] {
+  const gold = medals.gold;
+  const platinum =
+    typeof medals.platinum === 'number' && Number.isFinite(medals.platinum)
+      ? medals.platinum
+      : Math.round((gold * 0.84) * 10) / 10;
+  const diamond =
+    typeof medals.diamond === 'number' && Number.isFinite(medals.diamond)
+      ? medals.diamond
+      : Math.round((gold * 0.72) * 10) / 10;
+  return {
+    bronze: medals.bronze,
+    silver: medals.silver,
+    gold,
+    platinum,
+    diamond,
+  };
+}
+
 export function computeHookshotMedal(
   timeSec: number,
   medals: HookshotLevelDef['medals']
 ): HookshotMedal {
-  if (timeSec <= medals.author) return 'author';
-  if (timeSec <= medals.gold) return 'gold';
-  if (timeSec <= medals.silver) return 'silver';
-  if (timeSec <= medals.bronze) return 'bronze';
+  const m = resolveHookshotMedals(medals);
+  if (timeSec <= m.diamond) return 'diamond';
+  if (timeSec <= m.platinum) return 'platinum';
+  if (timeSec <= m.gold) return 'gold';
+  if (timeSec <= m.silver) return 'silver';
+  if (timeSec <= m.bronze) return 'bronze';
   return 'none';
+}
+
+export function getHookshotNextTargetMedal(
+  bestMedal: HookshotMedal,
+  medals: HookshotLevelDef['medals']
+): { medal: Exclude<HookshotMedal, 'none'>; timeSec: number } {
+  const m = resolveHookshotMedals(medals);
+  switch (bestMedal) {
+    case 'none':
+    case 'bronze':
+    case 'silver':
+      return { medal: 'gold', timeSec: m.gold };
+    case 'gold':
+      return { medal: 'platinum', timeSec: m.platinum };
+    case 'platinum':
+    case 'diamond':
+      return { medal: 'diamond', timeSec: m.diamond };
+  }
 }
 
 export function formatHookshotTime(sec: number): string {

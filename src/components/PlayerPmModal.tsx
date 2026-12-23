@@ -236,7 +236,7 @@ export const PlayerPmModal: React.FC<PlayerPmModalProps> = ({
                               : 'text-stone-700 dark:text-stone-300'
                           }`}
                         >
-                          {isMine ? 'You' : `${msg.senderName} (Mod)`}
+                          {isMine ? (playerName.trim() || msg.senderName) : `${msg.senderName} (Mod)`}
                         </span>
                         {msg.createdAtMs > 0 && (
                           <>

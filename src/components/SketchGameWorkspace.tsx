@@ -26,7 +26,9 @@ import {
 import { auth, signInGuestAnonymously } from '../firebase';
 import { isBanActive } from '../engine/adminService';
 import {
+  isDefaultNickname,
   loadUserNickname,
+  NICKNAME_CHANGED_EVENT,
   sanitizeRoomCode,
   saveUserNickname,
 } from '../engine/onlineChessService';
@@ -284,7 +286,11 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
       setAuthReady(true);
       if (u) {
         const nick = await loadUserNickname(u);
-        setNickname(adminNicknameOverride || nick);
+        setNickname(
+          adminNicknameOverride && !isDefaultNickname(adminNicknameOverride)
+            ? adminNicknameOverride.trim()
+            : nick
+        );
       } else {
         setActiveRoomId(null);
         setRoom(null);
@@ -297,10 +303,21 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   }, [adminNicknameOverride]);
 
   useEffect(() => {
-    if (adminNicknameOverride) {
-      setNickname(adminNicknameOverride);
+    if (adminNicknameOverride && adminNicknameOverride.trim()) {
+      setNickname(adminNicknameOverride.trim());
     }
   }, [adminNicknameOverride]);
+
+  useEffect(() => {
+    const handleNickEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ nickname?: string }>).detail;
+      if (detail?.nickname && detail.nickname.trim()) {
+        setNickname(detail.nickname.trim());
+      }
+    };
+    window.addEventListener(NICKNAME_CHANGED_EVENT, handleNickEvent);
+    return () => window.removeEventListener(NICKNAME_CHANGED_EVENT, handleNickEvent);
+  }, []);
 
   useEffect(() => {
     if (!publicLobbiesEnabled && visibility === 'public') {
@@ -457,6 +474,19 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
   const secondsRemaining = room
     ? Math.max(0, Math.ceil((room.turnEndsAtMs - nowMs) / 1000))
     : 0;
+
+  // Keep active room player roster nickname synced if user changes Settings nickname mid-room
+  useEffect(() => {
+    const clean = nickname.trim();
+    if (!room || !user || !myPlayer || !clean) return;
+    if (myPlayer.nickname === clean) return;
+    void updateMySketchNickname({
+      roomId: room.id,
+      user,
+      player: myPlayer,
+      nickname: clean,
+    }).catch(() => {});
+  }, [myPlayer, nickname, room, user]);
 
   // Reset coordination refs when switching or leaving rooms
   useEffect(() => {
@@ -1951,7 +1981,9 @@ export const SketchGameWorkspace: React.FC<SketchGameWorkspaceProps> = ({
                       <>
                         <span className="inline-flex items-center gap-1 mr-1 align-middle">
                           <span className="font-bold text-stone-900 dark:text-stone-100">
-                            {m.senderName}
+                            {m.senderUid && user?.uid === m.senderUid
+                              ? nickname.trim() || m.senderName
+                              : m.senderName}
                           </span>
                           <StaffBadge badge={senderBadge} size="xs" />
                           <span className="font-bold text-stone-900 dark:text-stone-100">:</span>

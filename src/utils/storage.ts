@@ -55,12 +55,20 @@ import type {
 import type { SketchProgressStats } from '../types/sketch';
 import {
   getHookshotMedalRank,
+  type HookshotAnchor,
   type HookshotDistrictId,
+  type HookshotHazard,
+  type HookshotLevelDef,
   type HookshotOutfitId,
+  type HookshotPaletteId,
+  type HookshotParcel,
+  type HookshotPlatform,
   type HookshotProgressStats,
   type HookshotRunResult,
+  type HookshotUpdraft,
   type HookshotWebSkinId,
 } from '../types/hookshot';
+import { getHookshotPalette, HOOKSHOT_PALETTE_OPTIONS } from '../data/hookshotLevels';
 import type {
   AutobahnCarId,
   AutobahnGraphicsQuality,
@@ -1234,6 +1242,17 @@ export function loadHookshotProgress(): HookshotProgressStats {
     ? [...new Set(['hemp-braid' as HookshotWebSkinId, ...(raw.ownedWebs as HookshotWebSkinId[])])]
     : ['hemp-braid'];
   const defaultCoins = deliveries > 0 ? deliveries * 25 + parcels * 15 : 50;
+  const rawRecords = raw.records && typeof raw.records === 'object' ? raw.records : {};
+  const normalizedRecords: HookshotProgressStats['records'] = {};
+  for (const [k, rec] of Object.entries(rawRecords)) {
+    if (rec && typeof rec === 'object') {
+      const m = (rec as { bestMedal?: string }).bestMedal;
+      normalizedRecords[k] = {
+        ...rec,
+        bestMedal: m === 'author' ? 'diamond' : rec.bestMedal,
+      };
+    }
+  }
   return {
     deliveriesCompleted: deliveries,
     totalAttempts: typeof raw.totalAttempts === 'number' ? raw.totalAttempts : 0,
@@ -1248,7 +1267,7 @@ export function loadHookshotProgress(): HookshotProgressStats {
     selectedWebId: raw.selectedWebId ?? 'hemp-braid',
     ownedOutfits,
     ownedWebs,
-    records: raw.records && typeof raw.records === 'object' ? raw.records : {},
+    records: normalizedRecords,
   };
 }
 
@@ -1266,6 +1285,278 @@ export function saveHookshotSelection(updates: {
   };
   safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
   return next;
+}
+
+const HOOKSHOT_CUSTOM_LEVELS_KEY = 'squareeight_hookshot_custom_levels_v1';
+const VALID_PALETTE_IDS = new Set<HookshotPaletteId>(
+  HOOKSHOT_PALETTE_OPTIONS.map((p) => p.id)
+);
+const VALID_STYLES = new Set(['terracotta', 'sandstone', 'slate', 'steel', 'bridge']);
+const VALID_ANCHOR_KINDS = new Set(['bell', 'crane', 'lantern', 'ring']);
+const VALID_DIFFICULTIES = new Set(['Easy', 'Medium', 'Hard', 'Expert']);
+
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(v * 100) / 100));
+}
+
+export function sanitizeCustomHookshotLevel(raw: unknown): HookshotLevelDef | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+
+  const rawId = typeof r.id === 'string' ? r.id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+  const id = rawId.length >= 2 ? rawId.slice(0, 64) : `custom-${Date.now()}`;
+  const name =
+    typeof r.name === 'string' && r.name.trim().length > 0
+      ? r.name.trim().slice(0, 48)
+      : 'Untitled Rooftop';
+  const subtitle =
+    typeof r.subtitle === 'string' && r.subtitle.trim().length > 0
+      ? r.subtitle.trim().slice(0, 120)
+      : 'Custom community rooftop course';
+  const difficulty = VALID_DIFFICULTIES.has(String(r.difficulty))
+    ? (r.difficulty as HookshotLevelDef['difficulty'])
+    : 'Medium';
+  const paletteId = VALID_PALETTE_IDS.has(String(r.paletteId) as HookshotPaletteId)
+    ? (r.paletteId as HookshotPaletteId)
+    : 'dawn';
+  const palette = getHookshotPalette(paletteId);
+  const worldWidth = clampNum(r.worldWidth, 2400, 15000, 4200);
+  const deathY = clampNum(r.deathY, 760, 1300, 980);
+  const isSpeedrun = Boolean(r.isSpeedrun);
+
+  const rawSpawn = (r.spawn && typeof r.spawn === 'object' ? r.spawn : {}) as Record<string, unknown>;
+  const spawn = {
+    x: clampNum(rawSpawn.x, 40, worldWidth - 200, 130),
+    y: clampNum(rawSpawn.y, 120, 720, 400),
+  };
+
+  const rawGoal = (r.goal && typeof r.goal === 'object' ? r.goal : {}) as Record<string, unknown>;
+  const goal = {
+    x: clampNum(rawGoal.x, 320, worldWidth - 110, worldWidth - 240),
+    y: clampNum(rawGoal.y, 80, 660, 300),
+    w: clampNum(rawGoal.w, 60, 180, 96),
+    h: clampNum(rawGoal.h, 80, 220, 120),
+  };
+
+  const rawMedals = (r.medals && typeof r.medals === 'object' ? r.medals : {}) as Record<string, unknown>;
+  const minRealistic = Math.max(3.5, Math.round((worldWidth / 560) * 10) / 10);
+  const diamond = clampNum(rawMedals.diamond, minRealistic, 310, Math.max(minRealistic, 7.9));
+  const platinum = Math.max(
+    diamond + 0.5,
+    clampNum(rawMedals.platinum, diamond + 0.5, 315, Math.round(diamond * 1.17 * 10) / 10)
+  );
+  const gold = Math.max(
+    platinum + 0.5,
+    clampNum(rawMedals.gold, platinum + 0.5, 320, Math.round(diamond * 1.4 * 10) / 10)
+  );
+  const silver = Math.max(gold + 1, clampNum(rawMedals.silver, gold + 1, 360, gold + 5));
+  const bronze = Math.max(silver + 1, clampNum(rawMedals.bronze, silver + 1, 420, silver + 8));
+
+  const platforms: HookshotPlatform[] = Array.isArray(r.platforms)
+    ? r.platforms
+        .slice(0, 120)
+        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+        .map((p) => {
+          const style = VALID_STYLES.has(String(p.style))
+            ? (p.style as HookshotPlatform['style'])
+            : 'terracotta';
+          const out: HookshotPlatform = {
+            x: clampNum(p.x, 0, worldWidth - 40, 0),
+            y: clampNum(p.y, 100, 820, 460),
+            w: clampNum(p.w, 40, 2000, 240),
+            h: clampNum(p.h, 24, 600, 320),
+            style,
+          };
+          if (p.awning) {
+            out.awning = true;
+            out.bounceVelocity = clampNum(p.bounceVelocity, -1100, -450, -780);
+          }
+          if (p.crumble) out.crumble = true;
+          return out;
+        })
+    : [];
+
+  if (platforms.length === 0) {
+    platforms.push(
+      { x: 0, y: 460, w: 420, h: 360, style: 'terracotta' },
+      { x: worldWidth - 480, y: 420, w: 480, h: 360, style: 'terracotta' }
+    );
+  }
+
+  const anchors: HookshotAnchor[] = Array.isArray(r.anchors)
+    ? r.anchors
+        .slice(0, 120)
+        .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+        .map((a) => ({
+          x: clampNum(a.x, 60, worldWidth - 60, 500),
+          y: clampNum(a.y, 50, 620, 180),
+          radius: clampNum(a.radius, 180, 460, 290),
+          kind: VALID_ANCHOR_KINDS.has(String(a.kind))
+            ? (a.kind as HookshotAnchor['kind'])
+            : 'bell',
+        }))
+    : [];
+
+  const updrafts: HookshotUpdraft[] = Array.isArray(r.updrafts)
+    ? r.updrafts
+        .slice(0, 60)
+        .filter((u): u is Record<string, unknown> => Boolean(u && typeof u === 'object'))
+        .map((u) => ({
+          x: clampNum(u.x, 40, worldWidth - 60, 600),
+          y: clampNum(u.y, 60, 650, 200),
+          w: clampNum(u.w, 40, 320, 96),
+          h: clampNum(u.h, 80, 600, 300),
+          force: clampNum(u.force, 500, 2600, 1450),
+        }))
+    : [];
+
+  const parcels: HookshotParcel[] = Array.isArray(r.parcels)
+    ? r.parcels
+        .slice(0, 20)
+        .filter((p): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+        .map((p, idx) => ({
+          id: typeof p.id === 'string' && p.id.trim() ? p.id.trim().slice(0, 24) : `cp-${idx + 1}`,
+          x: clampNum(p.x, 40, worldWidth - 40, 400),
+          y: clampNum(p.y, 60, 720, 220),
+        }))
+    : [];
+
+  const hazards: HookshotHazard[] = Array.isArray(r.hazards)
+    ? r.hazards
+        .slice(0, 80)
+        .filter((h): h is Record<string, unknown> => Boolean(h && typeof h === 'object'))
+        .map((h) => ({
+          x: clampNum(h.x, 40, worldWidth - 40, 700),
+          y: clampNum(h.y, 60, 760, 320),
+          w: clampNum(h.w, 20, 260, 34),
+          h: clampNum(h.h, 24, 320, 110),
+          kind: h.kind === 'steam' ? 'steam' : 'barrier',
+          phase: typeof h.phase === 'number' && Number.isFinite(h.phase) ? h.phase : undefined,
+          period: typeof h.period === 'number' && Number.isFinite(h.period) ? clampNum(h.period, 1, 8, 2.8) : undefined,
+        }))
+    : [];
+
+  return {
+    id,
+    order: clampNum(r.order, 1, 999, 11),
+    name,
+    subtitle,
+    difficulty,
+    isSpeedrun,
+    isCustom: true,
+    paletteId,
+    palette,
+    spawn,
+    goal,
+    deathY,
+    worldWidth,
+    medals: { bronze, silver, gold, platinum, diamond },
+    tip: typeof r.tip === 'string' && r.tip.trim() ? r.tip.trim().slice(0, 120) : undefined,
+    platforms,
+    anchors,
+    updrafts,
+    parcels,
+    hazards,
+  };
+}
+
+export function loadHookshotCustomLevels(): HookshotLevelDef[] {
+  const raw = safeReadJson<unknown[]>(HOOKSHOT_CUSTOM_LEVELS_KEY, []);
+  if (!Array.isArray(raw)) return [];
+  const list: HookshotLevelDef[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const clean = sanitizeCustomHookshotLevel(item);
+    if (clean && !seen.has(clean.id)) {
+      seen.add(clean.id);
+      list.push(clean);
+    }
+  }
+  return list;
+}
+
+export function saveHookshotCustomLevel(level: HookshotLevelDef): HookshotLevelDef[] {
+  const existing = loadHookshotCustomLevels();
+  const clean = sanitizeCustomHookshotLevel({
+    ...level,
+    isCustom: true,
+  });
+  if (!clean) return existing;
+  const idx = existing.findIndex((l) => l.id === clean.id);
+  const next =
+    idx >= 0
+      ? existing.map((l, i) => (i === idx ? clean : l))
+      : [...existing, { ...clean, order: existing.length + 11 }];
+  safeWriteJson(HOOKSHOT_CUSTOM_LEVELS_KEY, next);
+  return next;
+}
+
+export function deleteHookshotCustomLevel(id: string): HookshotLevelDef[] {
+  const existing = loadHookshotCustomLevels();
+  const next = existing.filter((l) => l.id !== id);
+  safeWriteJson(HOOKSHOT_CUSTOM_LEVELS_KEY, next);
+  return next;
+}
+
+export function createStarterCustomHookshotLevel(
+  template?: HookshotLevelDef,
+  existingCount = 0
+): HookshotLevelDef {
+  const id = `custom-${Date.now().toString(36)}`;
+  if (template) {
+    return {
+      ...template,
+      id,
+      order: 11 + existingCount,
+      name: `${template.name} Remix`,
+      subtitle: 'Custom speedrun remix created in the Level Editor',
+      isCustom: true,
+      paletteId: template.paletteId ?? 'dawn',
+      platforms: template.platforms.map((p) => ({ ...p })),
+      anchors: template.anchors.map((a) => ({ ...a })),
+      updrafts: (template.updrafts ?? []).map((u) => ({ ...u })),
+      parcels: template.parcels.map((p) => ({ ...p })),
+      hazards: (template.hazards ?? []).map((h) => ({ ...h })),
+    };
+  }
+  return {
+    id,
+    order: 11 + existingCount,
+    name: `Custom Sprint ${existingCount + 1}`,
+    subtitle: 'Hand-built rooftop course — swing, bounce, and race the clock',
+    difficulty: 'Medium',
+    isSpeedrun: true,
+    isCustom: true,
+    paletteId: 'dawn',
+    palette: getHookshotPalette('dawn'),
+    spawn: { x: 130, y: 400 },
+    goal: { x: 3260, y: 290, w: 96, h: 120 },
+    deathY: 980,
+    worldWidth: 3600,
+    medals: { bronze: 21, silver: 15, gold: 10.8, platinum: 9.2, diamond: 7.9 },
+    tip: 'Custom track: chain anchors without touching rooftops for max speed',
+    platforms: [
+      { x: 0, y: 460, w: 460, h: 360, style: 'terracotta' },
+      { x: 1020, y: 430, w: 220, h: 340, style: 'sandstone', awning: true, bounceVelocity: -760 },
+      { x: 1900, y: 450, w: 280, h: 340, style: 'terracotta' },
+      { x: 3080, y: 410, w: 520, h: 380, style: 'terracotta' },
+    ],
+    anchors: [
+      { x: 640, y: 185, radius: 295, kind: 'bell' },
+      { x: 930, y: 165, radius: 290, kind: 'ring' },
+      { x: 1520, y: 160, radius: 300, kind: 'crane' },
+      { x: 2440, y: 165, radius: 305, kind: 'bell' },
+      { x: 2840, y: 155, radius: 295, kind: 'lantern' },
+    ],
+    updrafts: [{ x: 1350, y: 180, w: 96, h: 320, force: 1450 }],
+    parcels: [
+      { id: 'cp-1', x: 785, y: 235 },
+      { id: 'cp-2', x: 1720, y: 200 },
+      { id: 'cp-3', x: 2650, y: 210 },
+    ],
+    hazards: [{ x: 2260, y: 250, w: 30, h: 110, kind: 'barrier' }],
+  };
 }
 
 export function purchaseHookshotOutfit(
@@ -1345,7 +1636,7 @@ export function recordHookshotRun(result: HookshotRunResult): HookshotProgressSt
         bestMedal,
         bestParcels: Math.max(prevRec?.bestParcels ?? 0, result.parcelsCollected),
         runsCompleted: (prevRec?.runsCompleted ?? 0) + 1,
-        ghost: isFaster ? result.ghost.slice(0, 900) : prevRec?.ghost,
+        ghost: isFaster ? result.ghost.slice(0, 1800) : prevRec?.ghost,
       },
     },
   };

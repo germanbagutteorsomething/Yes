@@ -29,8 +29,10 @@ export interface SpeedrunStageDef {
   stageId: string;
   stageName: string;
   shortLabel: string;
+  isSpeedrun?: boolean;
   targetGoldMs?: number;
-  targetAuthorMs?: number;
+  targetPlatinumMs?: number;
+  targetDiamondMs?: number;
 }
 
 export interface SpeedrunGameMeta {
@@ -60,14 +62,16 @@ export const SPEEDRUN_GAMES: SpeedrunGameMeta[] = [
   {
     id: 'hookshot',
     label: 'Hookshot Courier',
-    subtitle: 'Fastest rooftop delivery times across all 6 districts',
+    subtitle: `Fastest rooftop delivery times across ${HOOKSHOT_LEVELS.length} districts (4 Speedrun Trials)`,
     stages: HOOKSHOT_LEVELS.map((l) => ({
       gameId: 'hookshot',
       stageId: l.id,
       stageName: l.name,
-      shortLabel: `0${l.order}`,
+      shortLabel: String(l.order).padStart(2, '0'),
+      isSpeedrun: l.isSpeedrun,
       targetGoldMs: Math.round(l.medals.gold * 1000),
-      targetAuthorMs: Math.round(l.medals.author * 1000),
+      targetPlatinumMs: Math.round(l.medals.platinum * 1000),
+      targetDiamondMs: Math.round(l.medals.diamond * 1000),
     })),
   },
   {

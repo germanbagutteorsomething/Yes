@@ -84,7 +84,9 @@ import {
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth, signInGuestAnonymously } from '../firebase';
 import {
+  isDefaultNickname,
   loadUserNickname,
+  NICKNAME_CHANGED_EVENT,
   saveUserNickname,
   sanitizeNickname,
   sanitizeRoomCode,
@@ -438,7 +440,13 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       if (u) {
         try {
           const nick = await loadUserNickname(u);
-          if (nick && active) setOnlineNickname(nick);
+          if (nick && active) {
+            setOnlineNickname(
+              adminNicknameOverride && !isDefaultNickname(adminNicknameOverride)
+                ? adminNicknameOverride.trim()
+                : nick
+            );
+          }
         } catch {
           // Continue
         }
@@ -453,6 +461,23 @@ export const DriftGameWorkspace: React.FC<DriftGameWorkspaceProps> = ({
       active = false;
       unsubAuth();
     };
+  }, [adminNicknameOverride]);
+
+  useEffect(() => {
+    if (adminNicknameOverride && adminNicknameOverride.trim()) {
+      setOnlineNickname(adminNicknameOverride.trim());
+    }
+  }, [adminNicknameOverride]);
+
+  useEffect(() => {
+    const handleNickEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ nickname?: string }>).detail;
+      if (detail?.nickname && detail.nickname.trim()) {
+        setOnlineNickname(detail.nickname.trim());
+      }
+    };
+    window.addEventListener(NICKNAME_CHANGED_EVENT, handleNickEvent);
+    return () => window.removeEventListener(NICKNAME_CHANGED_EVENT, handleNickEvent);
   }, []);
 
   // Handle invite links (?driftRoom=APEX842) or initial props

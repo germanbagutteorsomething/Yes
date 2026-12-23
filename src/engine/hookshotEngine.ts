@@ -1009,10 +1009,30 @@ export class HookshotEngine {
     const parcelsTotal = this.level.parcels.length;
 
     const medalXp =
-      medal === 'author' ? 95 : medal === 'gold' ? 70 : medal === 'silver' ? 50 : medal === 'bronze' ? 35 : 20;
+      medal === 'diamond'
+        ? 110
+        : medal === 'platinum'
+          ? 90
+          : medal === 'gold'
+            ? 70
+            : medal === 'silver'
+              ? 50
+              : medal === 'bronze'
+                ? 35
+                : 20;
     const xpEarned = medalXp + parcelsCollected * 15 + (isNewBest ? 20 : 0);
     const medalCoins =
-      medal === 'author' ? 110 : medal === 'gold' ? 80 : medal === 'silver' ? 55 : medal === 'bronze' ? 35 : 20;
+      medal === 'diamond'
+        ? 125
+        : medal === 'platinum'
+          ? 100
+          : medal === 'gold'
+            ? 80
+            : medal === 'silver'
+              ? 55
+              : medal === 'bronze'
+                ? 35
+                : 20;
     const coinsEarned = medalCoins + parcelsCollected * 15 + (isNewBest ? 25 : 0);
 
     hookshotAudio.playFinish();

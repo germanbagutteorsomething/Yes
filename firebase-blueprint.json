@@ -640,7 +640,7 @@
         },
         "featuredGame": {
           "type": "string",
-          "enum": ["default", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+          "enum": ["default", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner", "casino", "pixelpfad", "metrodash", "crownclash"]
         },
         "forceTheme": {
           "type": "string",
@@ -677,7 +677,7 @@
         },
         "bonusQuestGame": {
           "type": "string",
-          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner", "casino", "pixelpfad", "metrodash", "crownclash"]
         },
         "bonusQuestMetric": {
           "type": "string",
@@ -711,7 +711,9 @@
             "brickblitzBricks",
             "brickblitzBestScore",
             "dinorunnerRuns",
-            "dinorunnerBestScore"
+            "dinorunnerBestScore",
+            "casinoRounds",
+            "casinoBestWin"
           ]
         },
         "bonusQuestTarget": {
@@ -747,7 +749,7 @@
         },
         "tournamentGame": {
           "type": "string",
-          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+          "enum": ["chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner", "casino", "pixelpfad", "metrodash", "crownclash"]
         },
         "tournamentStatus": {
           "type": "string",
@@ -853,7 +855,7 @@
         },
         "activeGame": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner", "casino", "pixelpfad", "metrodash", "crownclash"]
         },
         "host": {
           "type": "string",
@@ -928,7 +930,7 @@
         },
         "targetGame": {
           "type": "string",
-          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+          "enum": ["all", "hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner", "casino", "pixelpfad", "metrodash", "crownclash"]
         },
         "title": {
           "type": "string",
@@ -998,7 +1000,7 @@
         },
         "gameArea": {
           "type": "string",
-          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+          "enum": ["hub", "chess", "drift", "ski", "pool", "heist", "brawl", "striker", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner", "casino", "pixelpfad", "metrodash", "crownclash"]
         },
         "subject": {
           "type": "string",
@@ -1483,7 +1485,7 @@
         },
         "gameId": {
           "type": "string",
-          "enum": ["chess", "pool", "brawl", "striker", "drift", "ski", "heist", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner"]
+          "enum": ["chess", "pool", "brawl", "striker", "drift", "ski", "heist", "referee", "sketch", "hookshot", "autobahn", "batcave", "blockblast", "brickblitz", "dinorunner", "casino", "pixelpfad", "metrodash", "crownclash"]
         },
         "modeLabel": {
           "type": "string",

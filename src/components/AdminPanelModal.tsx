@@ -113,6 +113,10 @@ import {
   type LeaderboardEntry,
 } from '../engine/leaderboardService';
 import {
+  isDefaultNickname,
+  loadLocalSavedNickname,
+} from '../engine/onlineChessService';
+import {
   fetchDrawerSecret,
   subscribeToSketchMessages,
   subscribeToSketchPlayers,
@@ -169,6 +173,7 @@ interface AdminPanelModalProps {
   open: boolean;
   onClose: () => void;
   user: User | null;
+  playerNickname?: string;
   adminStatus: AdminUserStatus;
   globalConfig: ArcadeGlobalConfig;
   updateRemainingSeconds: number | null;
@@ -369,6 +374,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   open,
   onClose,
   user,
+  playerNickname,
   adminStatus,
   globalConfig,
   updateRemainingSeconds,
@@ -385,6 +391,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   );
   const [authBusy, setAuthBusy] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
+  const [gameToggleBusyId, setGameToggleBusyId] = useState<AdminControlledGameId | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
@@ -1116,16 +1123,47 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const currentHost = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
 
-  const handleToggleGameDisabled = (gameId: AdminControlledGameId) => {
-    setDraft((prev) => {
-      const exists = prev.disabledGames.includes(gameId);
-      return {
-        ...prev,
-        disabledGames: exists
-          ? prev.disabledGames.filter((g) => g !== gameId)
-          : [...prev.disabledGames, gameId],
-      };
-    });
+  const handleToggleGameDisabled = async (gameId: AdminControlledGameId) => {
+    if (!user || !adminStatus.isAdmin || !perms.manageSiteControls) return;
+    const prevDisabled = draft.disabledGames;
+    const exists = prevDisabled.includes(gameId);
+    const nextDisabled = exists
+      ? prevDisabled.filter((g) => g !== gameId)
+      : [...prevDisabled, gameId];
+    setDraft((prev) => ({
+      ...prev,
+      disabledGames: nextDisabled,
+    }));
+    setGameToggleBusyId(gameId);
+    setFeedback(null);
+    try {
+      const gameLabel = AREA_LABELS[gameId] || gameId;
+      await saveGlobalArcadeConfig(
+        user,
+        {
+          ...globalConfig,
+          disabledGames: nextDisabled,
+        },
+        exists ? 'GAME_ONLINE' : 'GAME_OFFLINE',
+        exists
+          ? `Set ${gameLabel} back online for players`
+          : `Set ${gameLabel} offline (hidden from non-admins)`
+      );
+      setFeedback({
+        tone: 'ok',
+        text: exists
+          ? `${gameLabel} is now Live for all players.`
+          : `${gameLabel} is now Offline — completely hidden for non-admins.`,
+      });
+    } catch (err) {
+      setDraft((prev) => ({ ...prev, disabledGames: prevDisabled }));
+      setFeedback({
+        tone: 'err',
+        text: err instanceof Error ? err.message : 'Failed to update game availability.',
+      });
+    } finally {
+      setGameToggleBusyId(null);
+    }
   };
 
   const handleSave = async () => {
@@ -1959,6 +1997,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const resolveModeratorSenderName = (): string => {
+    if (playerNickname && playerNickname.trim() && !isDefaultNickname(playerNickname)) {
+      return playerNickname.trim();
+    }
+    const localNick = loadLocalSavedNickname();
+    if (localNick && !isDefaultNickname(localNick)) {
+      return localNick;
+    }
+    return user?.displayName || user?.email?.split('@')[0] || playerNickname?.trim() || 'Moderator';
+  };
+
   const handleOpenPmForUser = async (
     targetUid: string,
     targetName?: string,
@@ -1970,6 +2019,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     try {
       const chatId = await adminStartOrOpenPm({
         adminUser: user,
+        adminName: resolveModeratorSenderName(),
         playerUid: targetUid,
         playerName: targetName,
         initialMessage,
@@ -2005,7 +2055,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setPmBusy(true);
     setFeedback(null);
     try {
-      const senderName = user.displayName || user.email?.split('@')[0] || 'Moderator';
+      const senderName = resolveModeratorSenderName();
       await sendAdminPmMessage({
         chatId: selectedPmThread.id,
         user,
@@ -2692,6 +2742,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                         { id: 'blockblast', label: 'Block Blast' },
                         { id: 'brickblitz', label: 'Brick Blitz' },
                         { id: 'dinorunner', label: 'Dino Runner' },
+                        { id: 'pixelpfad', label: 'Pixelpfad' },
+                        { id: 'metrodash', label: 'Metro Dash 3D' },
+                        { id: 'crownclash', label: 'Crown Clash' },
                         { id: 'casino', label: 'Grand Salon' },
                       ] as { id: AdminFeaturedGame; label: string }[]
                     ).map((opt) => (
@@ -3259,12 +3312,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
                 {/* Per-Game Enable / Disable Switches */}
                 <section className="space-y-2.5">
-                  <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
-                    Game Availability Across All Sites
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                      Game Availability Across All Sites
+                    </h3>
+                    <span className="text-[11px] text-stone-500 dark:text-stone-400">
+                      Saves immediately · Offline games are hidden from non-admins
+                    </span>
+                  </div>
                   <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden">
                     {ADMIN_CONTROLLED_GAMES.map((game) => {
                       const disabled = draft.disabledGames.includes(game.id);
+                      const busyRow = gameToggleBusyId === game.id;
                       return (
                         <div
                           key={game.id}
@@ -3280,14 +3339,15 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           </div>
                           <button
                             type="button"
-                            onClick={() => handleToggleGameDisabled(game.id)}
-                            className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                            disabled={busyRow}
+                            onClick={() => void handleToggleGameDisabled(game.id)}
+                            className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
                               disabled
-                                ? 'bg-rose-600 text-white'
-                                : 'bg-emerald-700 text-white'
+                                ? 'bg-rose-600 text-white hover:bg-rose-700'
+                                : 'bg-emerald-700 text-white hover:bg-emerald-800'
                             }`}
                           >
-                            {disabled ? 'Disabled' : 'Live'}
+                            {busyRow ? 'Saving…' : disabled ? 'Offline' : 'Live'}
                           </button>
                         </div>
                       );

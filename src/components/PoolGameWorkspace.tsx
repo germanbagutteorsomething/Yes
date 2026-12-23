@@ -23,7 +23,9 @@ import {
 } from 'lucide-react';
 import { auth, signInGuestAnonymously } from '../firebase';
 import {
+  isDefaultNickname,
   loadUserNickname,
+  NICKNAME_CHANGED_EVENT,
   sanitizeRoomCode,
   saveUserNickname,
   type OnlineVisibility,
@@ -410,7 +412,13 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       if (u) {
         setFirebaseUser(u);
         const nick = await loadUserNickname(u);
-        if (mounted) setOnlineNickname(nick);
+        if (mounted) {
+          setOnlineNickname(
+            adminNicknameOverride && !isDefaultNickname(adminNicknameOverride)
+              ? adminNicknameOverride.trim()
+              : nick
+          );
+        }
       } else {
         setFirebaseUser(null);
       }
@@ -419,6 +427,23 @@ export const PoolGameWorkspace: React.FC<PoolGameWorkspaceProps> = ({
       mounted = false;
       unsub();
     };
+  }, [adminNicknameOverride]);
+
+  useEffect(() => {
+    if (adminNicknameOverride && adminNicknameOverride.trim()) {
+      setOnlineNickname(adminNicknameOverride.trim());
+    }
+  }, [adminNicknameOverride]);
+
+  useEffect(() => {
+    const handleNickEvent = (e: Event) => {
+      const detail = (e as CustomEvent<{ nickname?: string }>).detail;
+      if (detail?.nickname && detail.nickname.trim()) {
+        setOnlineNickname(detail.nickname.trim());
+      }
+    };
+    window.addEventListener(NICKNAME_CHANGED_EVENT, handleNickEvent);
+    return () => window.removeEventListener(NICKNAME_CHANGED_EVENT, handleNickEvent);
   }, []);
 
   // Subscribe to open pool lobby when online tab is active

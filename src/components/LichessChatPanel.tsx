@@ -88,7 +88,7 @@ export const LichessChatPanel: React.FC<LichessChatPanelProps> = ({
               >
                 {!isSystem && (
                   <div className="mb-0.5 px-0.5 text-[10px] text-stone-500 dark:text-stone-400 font-semibold">
-                    {isMine ? 'You' : msg.username}
+                    {isMine ? (myUsername || msg.username) : msg.username}
                   </div>
                 )}
                 <div
