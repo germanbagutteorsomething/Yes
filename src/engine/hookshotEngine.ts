@@ -2,7 +2,8 @@ import { hookshotAudio } from './hookshotAudio';
 import {
   computeHookshotMedal,
   getHookshotMedalRank,
-  HOOKSHOT_OUTFITS,
+  getHookshotOutfit,
+  getHookshotWebSkin,
   type HookshotGhostSample,
   type HookshotHudSnapshot,
   type HookshotLevelDef,
@@ -10,7 +11,10 @@ import {
   type HookshotOutfitDef,
   type HookshotOutfitId,
   type HookshotRunResult,
+  type HookshotWebSkinDef,
+  type HookshotWebSkinId,
 } from '../types/hookshot';
+import { drawCourierOutfitBody, drawHookWebStrand } from '../utils/hookshotTextures';
 
 interface Particle {
   x: number;
@@ -93,6 +97,7 @@ export class HookshotEngine {
   private ctx: CanvasRenderingContext2D;
   private level: HookshotLevelDef;
   private outfit: HookshotOutfitDef;
+  private webSkin: HookshotWebSkinDef;
   private bestTimeSec: number | null;
   private bestMedal: HookshotMedal;
   private ghostSamples: HookshotGhostSample[] | null;
@@ -162,6 +167,7 @@ export class HookshotEngine {
   private ghostRecordTimer = 0;
 
   // Input
+  private activePointerId: number | null = null;
   private input: InputState = {
     left: false,
     right: false,
@@ -185,6 +191,7 @@ export class HookshotEngine {
       bestMedal: HookshotMedal;
       ghost?: HookshotGhostSample[];
       showGhost: boolean;
+      webSkinId?: HookshotWebSkinId;
     },
     callbacks: HookshotEngineCallbacks
   ) {
@@ -193,7 +200,8 @@ export class HookshotEngine {
     if (!ctx) throw new Error('2D canvas unavailable');
     this.ctx = ctx;
     this.level = level;
-    this.outfit = HOOKSHOT_OUTFITS.find((o) => o.id === outfitId) ?? HOOKSHOT_OUTFITS[0];
+    this.outfit = getHookshotOutfit(outfitId);
+    this.webSkin = getHookshotWebSkin(options.webSkinId ?? 'hemp-braid');
     this.bestTimeSec = options.bestTimeSec;
     this.bestMedal = options.bestMedal;
     this.ghostSamples = options.ghost && options.ghost.length > 2 ? options.ghost : null;
@@ -239,7 +247,11 @@ export class HookshotEngine {
   }
 
   public setOutfit(outfitId: HookshotOutfitId): void {
-    this.outfit = HOOKSHOT_OUTFITS.find((o) => o.id === outfitId) ?? HOOKSHOT_OUTFITS[0];
+    this.outfit = getHookshotOutfit(outfitId);
+  }
+
+  public setWebSkin(webSkinId: HookshotWebSkinId): void {
+    this.webSkin = getHookshotWebSkin(webSkinId);
   }
 
   public setShowGhost(show: boolean): void {
@@ -262,11 +274,26 @@ export class HookshotEngine {
     this.active = active;
     if (active) {
       this.paused = false;
+    } else {
+      this.clearInputs();
     }
   }
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
+    if (paused) {
+      this.clearInputs();
+    }
+  }
+
+  public clearInputs(): void {
+    this.activePointerId = null;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.jumpHeld = false;
+    this.input.hookHeld = false;
+    this.input.pointerActive = false;
+    this.jumpConsumedHook = false;
   }
 
   public start(): void {
@@ -378,21 +405,9 @@ export class HookshotEngine {
     if (down && !this.input.jumpHeld) {
       this.ensureRunStarted();
       if (this.active && !this.paused && !this.finished) {
-        if (this.grounded || this.coyoteTimer > 0 || this.wallDir !== 0) {
-          this.jumpBufferTimer = JUMP_BUFFER;
-          this.jumpConsumedHook = true;
-        } else {
-          // Airborne Space/Up attempts grapple hook!
-          this.jumpConsumedHook = false;
-          this.tryAttachHook();
-        }
+        // Jump input strictly performs jumping / wall-jumping (never fires hook!)
+        this.jumpBufferTimer = JUMP_BUFFER;
       }
-    }
-    if (!down) {
-      if (this.hookedAnchorIdx !== null && !this.input.hookHeld && !this.input.pointerActive) {
-        this.releaseHook();
-      }
-      this.jumpConsumedHook = false;
     }
     this.input.jumpHeld = down;
   }
@@ -401,40 +416,45 @@ export class HookshotEngine {
     if (down && !this.input.hookHeld) {
       this.ensureRunStarted();
       if (this.active && !this.paused && !this.finished) {
-        this.tryAttachHook();
+        this.tryAttachHook(false);
       }
     }
-    if (!down && this.hookedAnchorIdx !== null && !this.input.pointerActive) {
-      if (!this.input.jumpHeld || this.jumpConsumedHook) {
-        this.releaseHook();
-      }
+    if (!down && this.hookedAnchorIdx !== null) {
+      this.releaseHook();
     }
     this.input.hookHeld = down;
   }
 
-  public handlePointerMove(clientX: number, clientY: number): void {
+  public handlePointerMove(clientX: number, clientY: number, pointerId?: number): void {
+    if (pointerId !== undefined && this.activePointerId !== null && pointerId !== this.activePointerId) {
+      return;
+    }
     const world = this.screenToWorld(clientX, clientY);
     this.input.pointerWorldX = world.x;
     this.input.pointerWorldY = world.y;
   }
 
-  public handlePointerDown(clientX: number, clientY: number): void {
+  public handlePointerDown(clientX: number, clientY: number, pointerId?: number): void {
     hookshotAudio.unlock();
+    if (pointerId !== undefined && this.activePointerId !== null && pointerId !== this.activePointerId) {
+      return;
+    }
+    if (pointerId !== undefined) {
+      this.activePointerId = pointerId;
+    }
     const world = this.screenToWorld(clientX, clientY);
     this.input.pointerWorldX = world.x;
     this.input.pointerWorldY = world.y;
-    this.input.pointerActive = true;
-    this.ensureRunStarted();
-    if (this.active && !this.paused && !this.finished) {
-      this.tryAttachHook(true);
-    }
+    // Canvas taps no longer trigger the grapple hook — only the dedicated Hook input activates it!
+    this.input.pointerActive = false;
   }
 
-  public handlePointerUp(): void {
-    this.input.pointerActive = false;
-    if (this.hookedAnchorIdx !== null && !this.input.hookHeld) {
-      this.releaseHook();
+  public handlePointerUp(pointerId?: number): void {
+    if (pointerId !== undefined && this.activePointerId !== null && pointerId !== this.activePointerId) {
+      return;
     }
+    this.activePointerId = null;
+    this.input.pointerActive = false;
   }
 
   private ensureRunStarted(): void {
@@ -519,14 +539,14 @@ export class HookshotEngine {
 
     this.shakeMag = Math.max(this.shakeMag, 3.2);
     hookshotAudio.playHookLatch(this.comboCount);
-    this.spawnBurst(a.x, a.y, '#FDE047', 10, 210);
+    this.spawnBurst(a.x, a.y, this.webSkin.burstColor, 10, 210);
     if (this.comboCount >= 2) {
       this.floats.push({
         x: a.x,
         y: a.y - 26,
         vy: -55,
         text: `Chain ×${this.comboCount}`,
-        color: '#FDE047',
+        color: this.webSkin.burstColor,
         life: 0.72,
         maxLife: 0.72,
       });
@@ -991,6 +1011,9 @@ export class HookshotEngine {
     const medalXp =
       medal === 'author' ? 95 : medal === 'gold' ? 70 : medal === 'silver' ? 50 : medal === 'bronze' ? 35 : 20;
     const xpEarned = medalXp + parcelsCollected * 15 + (isNewBest ? 20 : 0);
+    const medalCoins =
+      medal === 'author' ? 110 : medal === 'gold' ? 80 : medal === 'silver' ? 55 : medal === 'bronze' ? 35 : 20;
+    const coinsEarned = medalCoins + parcelsCollected * 15 + (isNewBest ? 25 : 0);
 
     hookshotAudio.playFinish();
     this.spawnConfetti(this.level.goal.x + this.level.goal.w * 0.5, this.level.goal.y + 30, 48);
@@ -1015,6 +1038,7 @@ export class HookshotEngine {
       parcelsTotal,
       peakSpeedKmh: this.peakSpeedKmh,
       xpEarned,
+      coinsEarned,
       maxCombo: this.maxCombo,
       ghost: ghostSnapshot,
     });
@@ -1533,33 +1557,8 @@ export class HookshotEngine {
     const a = this.level.anchors[this.hookedAnchorIdx];
     const handX = this.px + PLAYER_W * 0.5 + this.facing * 5;
     const handY = this.py + 14;
-
-    ctx.save();
-    // Subtle dark ink outline
-    ctx.strokeStyle = '#1C1917';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(handX, handY);
-    ctx.lineTo(a.x, a.y);
-    ctx.stroke();
-
-    // Taut braided brass rope
-    ctx.strokeStyle = this.outfit.rope;
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.moveTo(handX, handY);
-    ctx.lineTo(a.x, a.y);
-    ctx.stroke();
-
-    if (this.hookFlashTimer > 0) {
-      const r = (0.14 - this.hookFlashTimer) * 260 + 12;
-      ctx.strokeStyle = `rgba(254, 240, 138, ${this.hookFlashTimer / 0.14})`;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(a.x, a.y, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
+    const flashAlpha = this.hookFlashTimer > 0 ? this.hookFlashTimer / 0.14 : 0;
+    drawHookWebStrand(ctx, this.webSkin, handX, handY, a.x, a.y, this.clockTime, flashAlpha);
   }
 
   private drawPlatforms(ctx: CanvasRenderingContext2D): void {
@@ -1897,82 +1896,13 @@ export class HookshotEngine {
 
     // Legs animation
     const stride = this.grounded && Math.abs(this.vx) > 40 ? Math.sin(this.runCycle) * 9 : this.hookedAnchorIdx !== null ? 7 : 2;
-    ctx.strokeStyle = '#1C1917';
-    ctx.lineWidth = 6.5;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-3, -15);
-    ctx.lineTo(-3 - stride, -2);
-    ctx.moveTo(3, -15);
-    ctx.lineTo(3 + stride, this.grounded ? -2 : -7);
-    ctx.stroke();
-
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
-
-    // Messenger satchel
-    ctx.fillStyle = this.outfit.satchel;
-    ctx.strokeStyle = '#1C1917';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(-14, -22, 13, 12, 3);
-    ctx.fill();
-    ctx.stroke();
-
-    // Windbreaker torso
-    ctx.fillStyle = this.outfit.jacket;
-    ctx.beginPath();
-    ctx.roundRect(-9, -30, 18, 18, 5);
-    ctx.fill();
-    ctx.stroke();
-
-    // Jacket shade stripe
-    ctx.fillStyle = this.outfit.jacketShade;
-    ctx.fillRect(-2, -29, 4, 16);
-
-    // Reach arm toward anchor if hooked
-    if (this.hookedAnchorIdx !== null) {
-      ctx.strokeStyle = '#1C1917';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(4, -25);
-      ctx.lineTo(14, -34);
-      ctx.stroke();
-      ctx.strokeStyle = this.outfit.jacket;
-      ctx.lineWidth = 2.6;
-      ctx.stroke();
-    }
-
-    // Head + hair
-    ctx.fillStyle = '#F5CBA7';
-    ctx.beginPath();
-    ctx.arc(1, -36, 7.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Expressive windblown hair
-    ctx.fillStyle = '#451A03';
-    ctx.beginPath();
-    ctx.arc(-1, -38.5, 7.6, Math.PI * 0.9, Math.PI * 2.05);
-    ctx.lineTo(-10, -34);
-    ctx.closePath();
-    ctx.fill();
-
-    // Eye
-    ctx.fillStyle = '#1C1917';
-    ctx.beginPath();
-    ctx.arc(4.5, -36, 1.3, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Subtle boost aura
-    if (this.boostGlowTimer > 0) {
-      ctx.strokeStyle = `rgba(254, 240, 138, ${this.boostGlowTimer * 2.2})`;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.ellipse(0, -22, 19, 25, 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    drawCourierOutfitBody(ctx, this.outfit, {
+      stride,
+      grounded: this.grounded,
+      hooked: this.hookedAnchorIdx !== null,
+      clockTime: this.clockTime,
+      boostGlow: this.boostGlowTimer,
+    });
 
     ctx.restore();
   }

@@ -13,17 +13,47 @@ export type HookshotOutfitId =
   | 'amber-express'
   | 'harbor-cobalt'
   | 'crimson-airmail'
-  | 'twilight-gold';
+  | 'twilight-gold'
+  | 'frost-knit'
+  | 'cyber-carbon'
+  | 'magma-plate';
+
+export type HookshotOutfitTexture =
+  | 'herringbone'
+  | 'quilted'
+  | 'nautical-stripe'
+  | 'airmail-chevron'
+  | 'damask-gold'
+  | 'nordic-knit'
+  | 'carbon-hex'
+  | 'magma-cracks';
+
+export type HookshotOutfitAccessory =
+  | 'classic'
+  | 'goggles'
+  | 'captain-cap'
+  | 'pilot-helmet'
+  | 'crown'
+  | 'beanie'
+  | 'cyber-visor'
+  | 'magma-horns';
 
 export interface HookshotOutfitDef {
   id: HookshotOutfitId;
   name: string;
+  materialLabel: string;
+  texture: HookshotOutfitTexture;
+  accessory: HookshotOutfitAccessory;
   jacket: string;
   jacketShade: string;
+  accent: string;
   scarf: string;
   scarfTip: string;
   satchel: string;
   rope: string;
+  skinTone?: string;
+  hairColor?: string;
+  priceCoins: number;
   unlockCostXp: number;
 }
 
@@ -31,59 +61,235 @@ export const HOOKSHOT_OUTFITS: HookshotOutfitDef[] = [
   {
     id: 'emerald-courier',
     name: 'Emerald Classic',
+    materialLabel: 'Woven Twill Canvas',
+    texture: 'herringbone',
+    accessory: 'classic',
     jacket: '#0F7657',
     jacketShade: '#064E3B',
+    accent: '#F59E0B',
     scarf: '#F59E0B',
     scarfTip: '#FCD34D',
     satchel: '#8D7B57',
     rope: '#D97706',
+    priceCoins: 0,
     unlockCostXp: 0,
   },
   {
     id: 'amber-express',
     name: 'Amber Express',
+    materialLabel: 'Diamond Quilted Puffer',
+    texture: 'quilted',
+    accessory: 'goggles',
     jacket: '#D97706',
     jacketShade: '#92400E',
+    accent: '#FEF3C7',
     scarf: '#FEF3C7',
     scarfTip: '#F59E0B',
     satchel: '#57534E',
     rope: '#FDE68A',
+    priceCoins: 80,
     unlockCostXp: 110,
   },
   {
     id: 'harbor-cobalt',
     name: 'Harbor Cobalt',
+    materialLabel: 'Breton Nautical Knit',
+    texture: 'nautical-stripe',
+    accessory: 'captain-cap',
     jacket: '#1D4ED8',
     jacketShade: '#1E3A8A',
+    accent: '#E0F2FE',
     scarf: '#38BDF8',
     scarfTip: '#E0F2FE',
     satchel: '#6B4F3B',
     rope: '#FBBF24',
+    priceCoins: 120,
     unlockCostXp: 160,
   },
   {
     id: 'crimson-airmail',
     name: 'Crimson Airmail',
+    materialLabel: 'Airmail Chevron Weave',
+    texture: 'airmail-chevron',
+    accessory: 'pilot-helmet',
     jacket: '#BE123C',
     jacketShade: '#881337',
+    accent: '#FFF1F2',
     scarf: '#FFF1F2',
     scarfTip: '#FDA4AF',
     satchel: '#44403C',
     rope: '#F59E0B',
+    priceCoins: 160,
     unlockCostXp: 220,
+  },
+  {
+    id: 'frost-knit',
+    name: 'Alpine Frost',
+    materialLabel: 'Nordic Wool Sweater',
+    texture: 'nordic-knit',
+    accessory: 'beanie',
+    jacket: '#3B82A6',
+    jacketShade: '#1E4E6E',
+    accent: '#F0F9FF',
+    scarf: '#E0F2FE',
+    scarfTip: '#7DD3FC',
+    satchel: '#94A3B8',
+    rope: '#BAE6FD',
+    priceCoins: 220,
+    unlockCostXp: 260,
   },
   {
     id: 'twilight-gold',
     name: 'Sovereign Gold',
+    materialLabel: 'Royal Damask Brocade',
+    texture: 'damask-gold',
+    accessory: 'crown',
     jacket: '#1C1917',
     jacketShade: '#0C0A09',
+    accent: '#FACC15',
     scarf: '#FACC15',
     scarfTip: '#FEF08A',
     satchel: '#78350F',
     rope: '#FDE047',
+    priceCoins: 260,
     unlockCostXp: 300,
   },
+  {
+    id: 'cyber-carbon',
+    name: 'Cyber Carbon',
+    materialLabel: 'Carbon Hex & Circuits',
+    texture: 'carbon-hex',
+    accessory: 'cyber-visor',
+    jacket: '#1E293B',
+    jacketShade: '#0F172A',
+    accent: '#22D3EE',
+    scarf: '#06B6D4',
+    scarfTip: '#A5F3FC',
+    satchel: '#0E7490',
+    rope: '#22D3EE',
+    hairColor: '#0F172A',
+    priceCoins: 300,
+    unlockCostXp: 340,
+  },
+  {
+    id: 'magma-plate',
+    name: 'Obsidian Magma',
+    materialLabel: 'Cracked Basalt Armor',
+    texture: 'magma-cracks',
+    accessory: 'magma-horns',
+    jacket: '#27201E',
+    jacketShade: '#14100E',
+    accent: '#FB923C',
+    scarf: '#EA580C',
+    scarfTip: '#FDE047',
+    satchel: '#451A03',
+    rope: '#F97316',
+    hairColor: '#1C1917',
+    priceCoins: 360,
+    unlockCostXp: 400,
+  },
 ];
+
+export type HookshotWebSkinId =
+  | 'hemp-braid'
+  | 'spider-silk'
+  | 'iron-chain'
+  | 'jungle-vine'
+  | 'frost-crystal'
+  | 'lightning-arc'
+  | 'cyber-laser';
+
+export interface HookshotWebSkinDef {
+  id: HookshotWebSkinId;
+  name: string;
+  materialLabel: string;
+  primary: string;
+  secondary: string;
+  glow: string;
+  burstColor: string;
+  priceCoins: number;
+}
+
+export const HOOKSHOT_WEB_SKINS: HookshotWebSkinDef[] = [
+  {
+    id: 'hemp-braid',
+    name: 'Braided Hemp',
+    materialLabel: 'Twisted Rope Strands',
+    primary: '#D97706',
+    secondary: '#92400E',
+    glow: 'rgba(253, 224, 71, 0.75)',
+    burstColor: '#FDE047',
+    priceCoins: 0,
+  },
+  {
+    id: 'spider-silk',
+    name: 'Spider Web',
+    materialLabel: 'Double-Helix Silk & Web',
+    primary: '#F8FAFC',
+    secondary: '#CBD5E1',
+    glow: 'rgba(241, 245, 249, 0.85)',
+    burstColor: '#F8FAFC',
+    priceCoins: 100,
+  },
+  {
+    id: 'iron-chain',
+    name: 'Royal Chain',
+    materialLabel: 'Interlocking Steel Links',
+    primary: '#CBD5E1',
+    secondary: '#475569',
+    glow: 'rgba(251, 191, 36, 0.75)',
+    burstColor: '#FCD34D',
+    priceCoins: 140,
+  },
+  {
+    id: 'jungle-vine',
+    name: 'Thorn Vine',
+    materialLabel: 'Woven Ivy & Leaves',
+    primary: '#16A34A',
+    secondary: '#14532D',
+    glow: 'rgba(134, 239, 172, 0.7)',
+    burstColor: '#86EFAC',
+    priceCoins: 170,
+  },
+  {
+    id: 'frost-crystal',
+    name: 'Frost Shards',
+    materialLabel: 'Glacial Ice Prisms',
+    primary: '#BAE6FD',
+    secondary: '#0284C7',
+    glow: 'rgba(125, 211, 252, 0.85)',
+    burstColor: '#E0F2FE',
+    priceCoins: 200,
+  },
+  {
+    id: 'lightning-arc',
+    name: 'Storm Lightning',
+    materialLabel: 'Crackling Plasma Arc',
+    primary: '#E0F2FE',
+    secondary: '#38BDF8',
+    glow: 'rgba(56, 189, 248, 0.92)',
+    burstColor: '#7DD3FC',
+    priceCoins: 240,
+  },
+  {
+    id: 'cyber-laser',
+    name: 'Neon Circuit',
+    materialLabel: 'Pulse Chevron Laser',
+    primary: '#67E8F9',
+    secondary: '#EC4899',
+    glow: 'rgba(34, 211, 238, 0.9)',
+    burstColor: '#67E8F9',
+    priceCoins: 280,
+  },
+];
+
+export function getHookshotOutfit(id: string): HookshotOutfitDef {
+  return HOOKSHOT_OUTFITS.find((o) => o.id === id) ?? HOOKSHOT_OUTFITS[0];
+}
+
+export function getHookshotWebSkin(id: string): HookshotWebSkinDef {
+  return HOOKSHOT_WEB_SKINS.find((w) => w.id === id) ?? HOOKSHOT_WEB_SKINS[0];
+}
 
 export interface HookshotPlatform {
   x: number;
@@ -188,8 +394,12 @@ export interface HookshotProgressStats {
   totalAttempts: number;
   totalParcels: number;
   bestSpeedKmh: number;
+  coins: number;
   selectedDistrictId: HookshotDistrictId;
   selectedOutfitId: HookshotOutfitId;
+  selectedWebId: HookshotWebSkinId;
+  ownedOutfits: HookshotOutfitId[];
+  ownedWebs: HookshotWebSkinId[];
   records: Partial<Record<HookshotDistrictId, HookshotLevelRecord>>;
 }
 
@@ -216,6 +426,7 @@ export interface HookshotRunResult {
   parcelsTotal: number;
   peakSpeedKmh: number;
   xpEarned: number;
+  coinsEarned: number;
   maxCombo: number;
   ghost: HookshotGhostSample[];
 }

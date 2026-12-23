@@ -28,6 +28,7 @@ import {
   Sparkles,
   Swords,
   Target,
+  Timer,
   Trash2,
   Trophy,
   UserMinus,
@@ -35,6 +36,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { AdminEditStatsModal } from './AdminEditStatsModal';
+import { SpeedrunLeaderboardPanel } from './SpeedrunLeaderboardPanel';
 import {
   StaffBadge,
   getStaffAvatarClasses,
@@ -157,6 +159,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   const [removingUid, setRemovingUid] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [editStatsTarget, setEditStatsTarget] = useState<LeaderboardEntry | null>(null);
+  const [viewMode, setViewMode] = useState<'rankings' | 'speedruns'>('rankings');
 
   const meta = useMemo(
     () => LEADERBOARD_CATEGORY_MAP.get(selectedCategory) ?? LEADERBOARD_CATEGORIES[0],
@@ -406,6 +409,33 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 p-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('rankings')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  viewMode === 'rankings'
+                    ? 'bg-emerald-700 text-white dark:bg-emerald-600'
+                    : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Rankings</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('speedruns')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  viewMode === 'speedruns'
+                    ? 'bg-amber-500 text-stone-950'
+                    : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                }`}
+              >
+                <Timer className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Speedruns</span>
+              </button>
+            </div>
+
             {firebaseUser?.isAnonymous && onRequestGoogleSignIn && (
               <button
                 type="button"
@@ -416,21 +446,26 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                 <span>Sign in with Google</span>
               </button>
             )}
-            <button
-              type="button"
-              disabled={syncing || loading}
-              onClick={() => void handleSyncAndRefresh()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap"
-            >
-              {syncing || loading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>{syncing ? 'Saving…' : 'Sync & Save'}</span>
-            </button>
+            {viewMode === 'rankings' && (
+              <button
+                type="button"
+                disabled={syncing || loading}
+                onClick={() => void handleSyncAndRefresh()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white transition-colors whitespace-nowrap"
+              >
+                {syncing || loading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{syncing ? 'Saving…' : 'Sync & Save'}</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {viewMode === 'speedruns' ? null : (
+        <>
 
         {syncMessage && (
           <div className="mt-3 text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
@@ -514,8 +549,22 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
             );
           })}
         </div>
+        </>
+        )}
       </section>
 
+      {viewMode === 'speedruns' && (
+        <SpeedrunLeaderboardPanel
+          firebaseUser={firebaseUser}
+          playerNickname={playerNickname}
+          canModerateLeaderboard={canModerateLeaderboard}
+          adminStatus={adminStatus}
+          onLaunchGame={onLaunchGame}
+        />
+      )}
+
+      {viewMode === 'rankings' && (
+      <>
       {/* Player's Personal Standing */}
       {(() => {
         const myStaffBadge = myUid ? staffBadges.get(myUid) ?? null : null;
@@ -1054,6 +1103,8 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         )}
       </section>
+      </>
+      )}
 
       <AdminEditStatsModal
         open={Boolean(editStatsTarget)}

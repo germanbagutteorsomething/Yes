@@ -167,6 +167,7 @@ export interface PixelpfadLevelRecord {
   bestStars: number;
   completed: boolean;
   bonusFound: boolean;
+  bestTimeMs?: number;
 }
 
 export interface PixelpfadProgressStats {

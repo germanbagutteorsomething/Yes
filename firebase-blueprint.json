@@ -1763,6 +1763,60 @@
         }
       },
       "required": ["uid", "role", "roleName", "color", "visibility", "updatedAt"]
+    },
+    "SpeedrunRecord": {
+      "title": "SpeedrunRecord",
+      "description": "Fastest stage completion time per player, game, and stage across speedrunnable SquareEight games (Hookshot Courier, Apex GT Racing 3D, Pixelpfad).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["guest", "google"]
+        },
+        "gameId": {
+          "type": "string",
+          "enum": ["hookshot", "drift", "pixelpfad"]
+        },
+        "stageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stageName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "timeMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 3600000
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid", "nickname", "accountType", "gameId", "stageId", "stageName",
+        "timeMs", "visibility", "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1921,6 +1975,12 @@
         "$ref": "#/entities/StaffBadge"
       },
       "description": "Public non-PII role badges for verified SquareEight Owners and Moderators."
+    },
+    "/speedrunRecords/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/SpeedrunRecord"
+      },
+      "description": "Public fastest stage completion times keyed by gameId__stageId__uid across Hookshot Courier, Apex GT Racing 3D, and Pixelpfad."
     }
   }
 }

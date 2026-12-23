@@ -97,7 +97,7 @@ export const HOOKSHOT_LEVELS: HookshotLevelDef[] = [
     deathY: 980,
     worldWidth: 2920,
     medals: { bronze: 22, silver: 16, gold: 11.5, author: 8.6 },
-    tip: 'Hold Space or Left-Click near a brass ring to hook & swing. Release going upward for a speed boost!',
+    tip: 'Jump with W / Space. Hold E or Shift (or the Hook button) near a brass ring to hook & swing!',
     platforms: [
       { x: 0, y: 460, w: 360, h: 540, style: 'terracotta' },
       { x: 560, y: 440, w: 290, h: 560, style: 'sandstone' },

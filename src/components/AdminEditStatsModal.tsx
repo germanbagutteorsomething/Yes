@@ -176,8 +176,12 @@ export const AdminEditStatsModal: React.FC<AdminEditStatsModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminUser) {
-      setErrorText('Admin authentication is required.');
+    if (!adminUser || adminUser.isAnonymous) {
+      setErrorText('Sign in with a verified Google admin account to edit players.');
+      return;
+    }
+    if (!draft.uid || draft.uid === 'local') {
+      setErrorText('This player is only saved locally and cannot be edited in the cloud.');
       return;
     }
     setSaving(true);

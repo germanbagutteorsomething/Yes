@@ -448,9 +448,40 @@ Files: `src/components/HookshotGameWorkspace.tsx`, `src/engine/hookshotEngine.ts
   4. `belfry-gorges` (Belfry Gorges)
   5. `lantern-viaduct` (Lantern Viaduct)
   6. `cloudbreak-spire` (Cloudbreak Spire)
-- **5 Unlockable Courier Outfits (`HOOKSHOT_OUTFITS`)**: `emerald-courier`,
-  `amber-express`, `harbor-cobalt`, `crimson-airmail`, `twilight-gold`.
+- **8 Textured Courier Outfits (`HOOKSHOT_OUTFITS`)** with real Canvas2D
+  texture patterns and custom headgear (`src/utils/hookshotTextures.ts`,
+  `src/components/HookshotSkinPreview.tsx`): `emerald-courier` (twill canvas),
+  `amber-express` (quilted puffer + aviator goggles), `harbor-cobalt` (Breton
+  nautical stripes + captain cap), `crimson-airmail` (airmail chevron + pilot
+  helmet), `frost-knit` (Nordic snowflake wool + pom-pom beanie & fur collar),
+  `twilight-gold` (royal damask brocade + crown), `cyber-carbon` (carbon-hex &
+  circuit traces + neon visor & thruster), `magma-plate` (cracked basalt armor
+  + horns).
+- **7 Textured Web / Hook Skins (`HOOKSHOT_WEB_SKINS`)**: `hemp-braid`,
+  `spider-silk`, `iron-chain`, `jungle-vine`, `frost-crystal`, `lightning-arc`,
+  and `cyber-laser` — each rendered with unique geometry and latch bursts.
+- **Start Menu (`Play` · `Skins` · `Shop`) & Coins**: Live preview menu over
+  the rooftop skyline; earn Coins from deliveries, medals, airmail parcels, and
+  PBs to unlock character & web skins in the Shop.
+- **Strict Hook-Only Control**: Only pressing **Hook** (`Hook` button or `E` /
+  `Shift`) fires/releases the grapple hook; `Space`/`W`/`Up`/`Jump` strictly
+  jumps and canvas taps no longer hook.
+- **Speedrun Leaderboard (`SpeedrunLeaderboardPanel.tsx`,
+  `src/engine/speedrunService.ts`)**: Accessible from Leaderboards via the
+  **Rankings | Speedruns** toggle for **Hookshot Courier** (6 districts),
+  **Apex GT Racing 3D** (12 circuits), and **Pixelpfad** (12 levels, newly
+  tracked `bestTimeMs`), synced via `/speedrunRecords/{recordId}` with local
+  fallback (`squareeight_speedrun_board_v1`).
 - Daily metrics: `hookshotDeliveries`, `hookshotMedals`.
+- **iPad & Multi-Touch Controls**:
+  - Bottom-corner multi-touch overlay (`Left`, `Right`, dedicated `Hook`, and
+    `Jump`) visible across all iPad portrait/landscape widths (no `md:hidden`
+    cutoff), plus a header **Touch On / Touch Off** toggle.
+  - Per-control `pointerId` tracking with `setPointerCapture` /
+    `onLostPointerCapture` / `onPointerCancel`, `data-touch-control="true"`,
+    context-menu suppression, `clearInputs()` on pause/blur/backgrounding,
+    `ResizeObserver` + `orientationchange` + `visualViewport` resizing, and iOS
+    Safari `'interrupted'` `AudioContext` recovery in `hookshotAudio.unlock()`.
 
 
 ================================================================================
@@ -589,7 +620,13 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
     `moderateUsers` can remove any player from `/leaderboards/{uid}` directly
     from `LeaderboardWorkspace.tsx` (Podium & Rankings table) or `AdminPanelModal.tsx`
     (Online Players rows, Public Leaderboard Entries moderation list, or direct
-    UID input), logging `LEADERBOARD_REMOVE` to `/adminAuditLogs`.
+    UID input), logging `LEADERBOARD_REMOVE` to `/adminAuditLogs`. A bulk
+    `Delete Guest / Player` action with inline two-step confirmation inside the
+    Admin Panel (`isGuestOrPlayerNickname`, `adminRemoveGuestAndPlayerEntries`
+    in `src/engine/adminService.ts`) removes generic `Guest`/`Player` entries
+    (including numbered variants like `Guest 123` or `player-2`, never matching
+    custom names like `PlayerPro`) across `/leaderboards`, `/onlinePresence`,
+    and `/speedrunRecords` while skipping the acting admin's own UID.
   * **Manual Stat Editing (`AdminEditStatsModal.tsx`, `adminSetPlayerStats`)**:
     Admins with `moderateUsers` can open the Stat Editor from any player row in
     `LeaderboardWorkspace.tsx` (Podium & Rankings table, with titles visible on
@@ -601,10 +638,14 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
     `xp` (live `getRankLevel` preview + quick chips `0`, `+100`..`+10k`), and
     `streakDays`, followed by a searchable grid of all remaining 31 game stats.
     Saving writes/updates `/leaderboards/{uid}` (preserving `uid` and
-    `accountType`), writes `/statOverrides/{uid}` (`overrideNonceMs`), logs
-    `STATS_OVERRIDE`, applies own-UID edits immediately, and synchronizes live
-    into the target player's `localStorage`, `App.tsx`, and `GamesHub.tsx` (via
-    `ARCADE_XP_CHANGED_EVENT` and `storage` events).
+    `accountType`, and auto-recreating drifted legacy entries via
+    `delete+setDoc`), writes `/statOverrides/{uid}` (`overrideNonceMs`), logs
+    `STATS_OVERRIDE`, best-effort syncs custom nicknames to `users/{uid}` and
+    `onlinePresence/{uid}`, applies own-UID edits immediately, and synchronizes
+    live into the target player's `localStorage`, `App.tsx`, and `GamesHub.tsx`
+    (via `ARCADE_XP_CHANGED_EVENT` and `storage` events). Delegated admins with
+    `moderateUsers` can access the player editor in `AdminPanelModal.tsx` even
+    without `viewOnlineUsers`.
 - **Live Room Management & Spectating**:
   Monitor/preview/abort/delete multiplayer rooms across Chess, Pool, Drift, and
   SketchRush; live spectate solo Chess matches (`/singleplayerChessGames`) and

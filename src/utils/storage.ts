@@ -59,6 +59,7 @@ import {
   type HookshotOutfitId,
   type HookshotProgressStats,
   type HookshotRunResult,
+  type HookshotWebSkinId,
 } from '../types/hookshot';
 import type {
   AutobahnCarId,
@@ -1209,13 +1210,29 @@ const HOOKSHOT_PROGRESS_KEY = 'squareeight_hookshot_v1';
 
 export function loadHookshotProgress(): HookshotProgressStats {
   const raw = safeReadJson<Partial<HookshotProgressStats>>(HOOKSHOT_PROGRESS_KEY, {});
+  const deliveries = typeof raw.deliveriesCompleted === 'number' ? raw.deliveriesCompleted : 0;
+  const parcels = typeof raw.totalParcels === 'number' ? raw.totalParcels : 0;
+  const ownedOutfits: HookshotOutfitId[] = Array.isArray(raw.ownedOutfits)
+    ? [...new Set(['emerald-courier' as HookshotOutfitId, ...(raw.ownedOutfits as HookshotOutfitId[])])]
+    : ['emerald-courier'];
+  const ownedWebs: HookshotWebSkinId[] = Array.isArray(raw.ownedWebs)
+    ? [...new Set(['hemp-braid' as HookshotWebSkinId, ...(raw.ownedWebs as HookshotWebSkinId[])])]
+    : ['hemp-braid'];
+  const defaultCoins = deliveries > 0 ? deliveries * 25 + parcels * 15 : 50;
   return {
-    deliveriesCompleted: typeof raw.deliveriesCompleted === 'number' ? raw.deliveriesCompleted : 0,
+    deliveriesCompleted: deliveries,
     totalAttempts: typeof raw.totalAttempts === 'number' ? raw.totalAttempts : 0,
-    totalParcels: typeof raw.totalParcels === 'number' ? raw.totalParcels : 0,
+    totalParcels: parcels,
     bestSpeedKmh: typeof raw.bestSpeedKmh === 'number' ? raw.bestSpeedKmh : 0,
+    coins:
+      typeof raw.coins === 'number' && Number.isFinite(raw.coins)
+        ? Math.max(0, Math.floor(raw.coins))
+        : defaultCoins,
     selectedDistrictId: raw.selectedDistrictId ?? 'dawn-terraces',
     selectedOutfitId: raw.selectedOutfitId ?? 'emerald-courier',
+    selectedWebId: raw.selectedWebId ?? 'hemp-braid',
+    ownedOutfits,
+    ownedWebs,
     records: raw.records && typeof raw.records === 'object' ? raw.records : {},
   };
 }
@@ -1223,15 +1240,63 @@ export function loadHookshotProgress(): HookshotProgressStats {
 export function saveHookshotSelection(updates: {
   selectedDistrictId?: HookshotDistrictId;
   selectedOutfitId?: HookshotOutfitId;
+  selectedWebId?: HookshotWebSkinId;
 }): HookshotProgressStats {
   const cur = loadHookshotProgress();
   const next: HookshotProgressStats = {
     ...cur,
     selectedDistrictId: updates.selectedDistrictId ?? cur.selectedDistrictId,
     selectedOutfitId: updates.selectedOutfitId ?? cur.selectedOutfitId,
+    selectedWebId: updates.selectedWebId ?? cur.selectedWebId,
   };
   safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
   return next;
+}
+
+export function purchaseHookshotOutfit(
+  outfitId: HookshotOutfitId,
+  priceCoins: number
+): { ok: boolean; progress: HookshotProgressStats } {
+  const cur = loadHookshotProgress();
+  if (cur.ownedOutfits.includes(outfitId)) {
+    const next: HookshotProgressStats = { ...cur, selectedOutfitId: outfitId };
+    safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
+    return { ok: true, progress: next };
+  }
+  if (cur.coins < priceCoins) {
+    return { ok: false, progress: cur };
+  }
+  const next: HookshotProgressStats = {
+    ...cur,
+    coins: Math.max(0, cur.coins - priceCoins),
+    ownedOutfits: [...cur.ownedOutfits, outfitId],
+    selectedOutfitId: outfitId,
+  };
+  safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
+  return { ok: true, progress: next };
+}
+
+export function purchaseHookshotWeb(
+  webId: HookshotWebSkinId,
+  priceCoins: number
+): { ok: boolean; progress: HookshotProgressStats } {
+  const cur = loadHookshotProgress();
+  if (cur.ownedWebs.includes(webId)) {
+    const next: HookshotProgressStats = { ...cur, selectedWebId: webId };
+    safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
+    return { ok: true, progress: next };
+  }
+  if (cur.coins < priceCoins) {
+    return { ok: false, progress: cur };
+  }
+  const next: HookshotProgressStats = {
+    ...cur,
+    coins: Math.max(0, cur.coins - priceCoins),
+    ownedWebs: [...cur.ownedWebs, webId],
+    selectedWebId: webId,
+  };
+  safeWriteJson(HOOKSHOT_PROGRESS_KEY, next);
+  return { ok: true, progress: next };
 }
 
 export function incrementHookshotAttempts(): void {
@@ -1257,6 +1322,7 @@ export function recordHookshotRun(result: HookshotRunResult): HookshotProgressSt
     totalAttempts: cur.totalAttempts + 1,
     totalParcels: cur.totalParcels + result.parcelsCollected,
     bestSpeedKmh: Math.max(cur.bestSpeedKmh, result.peakSpeedKmh),
+    coins: cur.coins + Math.max(0, Math.floor(result.coinsEarned)),
     records: {
       ...cur.records,
       [result.districtId]: {
@@ -1693,11 +1759,20 @@ export function recordPixelpfadLevelComplete(payload: {
   stars: number;
   enemiesDefeated: number;
   bonusFound: boolean;
+  clearTimeMs?: number;
 }): { progress: PixelpfadProgressStats; isNewBest: boolean } {
   const cur = loadPixelpfadProgress();
   const prevLvl = cur.levels[payload.levelId];
   const wasCompleted = Boolean(prevLvl?.completed);
   const isNewBest = payload.score > cur.highScore;
+  const incomingTime =
+    typeof payload.clearTimeMs === 'number' && Number.isFinite(payload.clearTimeMs) && payload.clearTimeMs > 0
+      ? Math.round(payload.clearTimeMs)
+      : undefined;
+  const bestTimeMs =
+    incomingTime !== undefined && prevLvl?.bestTimeMs !== undefined
+      ? Math.min(prevLvl.bestTimeMs, incomingTime)
+      : incomingTime ?? prevLvl?.bestTimeMs;
   const next: PixelpfadProgressStats = {
     ...cur,
     highScore: Math.max(cur.highScore, payload.score),
@@ -1714,6 +1789,7 @@ export function recordPixelpfadLevelComplete(payload: {
         bestStars: Math.max(prevLvl?.bestStars ?? 0, payload.stars),
         completed: true,
         bonusFound: Boolean(prevLvl?.bonusFound || payload.bonusFound),
+        ...(bestTimeMs !== undefined ? { bestTimeMs } : {}),
       },
     },
   };

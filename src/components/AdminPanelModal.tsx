@@ -65,7 +65,9 @@ import {
   adminFetchRoomPreview,
   adminPruneStalePresence,
   adminRemoveFromLeaderboard,
+  adminRemoveGuestAndPlayerEntries,
   adminRemovePresence,
+  isGuestOrPlayerNickname,
   adminResetAllPlayersXp,
   adminResetPlayerXp,
   adminResetUserNickname,
@@ -393,6 +395,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [directRemoveLbUid, setDirectRemoveLbUid] = useState('');
   const [confirmRemoveLbUid, setConfirmRemoveLbUid] = useState<string | null>(null);
   const [removingLbUid, setRemovingLbUid] = useState<string | null>(null);
+  const [confirmPurgeGuests, setConfirmPurgeGuests] = useState(false);
+  const [purgingGuests, setPurgingGuests] = useState(false);
   const [editStatsTarget, setEditStatsTarget] = useState<{
     uid: string;
     nickname?: string;
@@ -494,7 +498,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const tabAllowedMap: Record<AdminTab, boolean> = useMemo(
     () => ({
       controls: canViewAnyControls,
-      presence: perms.viewOnlineUsers,
+      presence: perms.viewOnlineUsers || perms.moderateUsers,
       rooms: perms.manageLiveRooms,
       inbox: perms.manageInbox,
       pms: perms.managePms,
@@ -1514,6 +1518,45 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       setFeedback({ tone: 'err', text: msg });
     } finally {
       setRemovingLbUid(null);
+    }
+  };
+
+  const guestPlayerLbCount = useMemo(
+    () =>
+      leaderboardEntries.filter(
+        (entry) => entry.uid !== user?.uid && isGuestOrPlayerNickname(entry.nickname)
+      ).length,
+    [leaderboardEntries, user?.uid]
+  );
+
+  const handlePurgeGuestAndPlayerEntries = async () => {
+    if (!user || !perms.moderateUsers) return;
+    setPurgingGuests(true);
+    setFeedback(null);
+    try {
+      const res = await adminRemoveGuestAndPlayerEntries({ adminUser: user });
+      if (res.removedUids.length > 0) {
+        const uidSet = new Set(res.removedUids);
+        setLeaderboardEntries((prev) => prev.filter((item) => !uidSet.has(item.uid)));
+      }
+      setConfirmPurgeGuests(false);
+      setFeedback({
+        tone: res.failedCount > 0 && res.removedLeaderboards === 0 ? 'err' : 'ok',
+        text: `Removed Guest/Player entries — Leaderboards: ${res.removedLeaderboards}, Presence: ${res.removedPresence}, Speedruns: ${res.removedSpeedruns}${res.failedCount > 0 ? ` (${res.failedCount} failed)` : ''}.`,
+      });
+    } catch (err) {
+      let msg = err instanceof Error ? err.message : 'Failed to purge Guest/Player entries.';
+      try {
+        const parsed = JSON.parse(msg) as { error?: string };
+        if (typeof parsed?.error === 'string' && parsed.error.trim()) {
+          msg = parsed.error;
+        }
+      } catch {
+        // plain string
+      }
+      setFeedback({ tone: 'err', text: msg });
+    } finally {
+      setPurgingGuests(false);
     }
   };
 
@@ -3348,7 +3391,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             {/* Tab 2: Live Online Users Tracker & Moderation */}
             {activeTab === 'presence' && (
               <div className="p-6 space-y-5 max-h-[68vh] overflow-y-auto">
-                {!perms.viewOnlineUsers ? (
+                {!perms.viewOnlineUsers && !perms.moderateUsers ? (
                   <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50 dark:bg-stone-900/50 p-4 flex items-start gap-3 text-xs text-stone-600 dark:text-stone-300">
                     <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                     <div>
@@ -3357,6 +3400,14 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   </div>
                 ) : (
                   <>
+                    {!perms.viewOnlineUsers && perms.moderateUsers && (
+                      <div className="rounded-xl border border-amber-200/80 dark:border-amber-900/70 bg-amber-50/60 dark:bg-amber-950/30 p-3 flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+                        <Lock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        <span>
+                          Live online list is restricted for your role, but you can still edit player titles, XP, and stats below.
+                        </span>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-600 dark:text-stone-300 tabular-nums">
                         <span>
@@ -3831,19 +3882,58 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                               Public Leaderboard Entries ({leaderboardEntries.length})
                             </h3>
                           </div>
-                          <button
-                            type="button"
-                            disabled={leaderboardLoading}
-                            onClick={() => void handleLoadLeaderboardEntries()}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50"
-                          >
-                            {leaderboardLoading ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
+                          <div className="flex flex-wrap items-center gap-2">
+                            {confirmPurgeGuests ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={purgingGuests}
+                                  onClick={() => void handlePurgeGuestAndPlayerEntries()}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  {purgingGuests ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Trash2 className="w-3 h-3" />
+                                  )}
+                                  <span>Confirm Delete ({guestPlayerLbCount})</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={purgingGuests}
+                                  onClick={() => setConfirmPurgeGuests(false)}
+                                  className="rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 whitespace-nowrap"
+                                >
+                                  Cancel
+                                </button>
+                              </>
                             ) : (
-                              <RefreshCw className="w-3 h-3" />
+                              <button
+                                type="button"
+                                disabled={purgingGuests || leaderboardLoading}
+                                onClick={() => setConfirmPurgeGuests(true)}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50/70 dark:bg-rose-950/35 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/50 disabled:opacity-50 whitespace-nowrap"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                                <span>
+                                  Delete Guest / Player{guestPlayerLbCount > 0 ? ` (${guestPlayerLbCount})` : ''}
+                                </span>
+                              </button>
                             )}
-                            <span>{leaderboardLoaded ? 'Refresh Entries' : 'Load Entries'}</span>
-                          </button>
+                            <button
+                              type="button"
+                              disabled={leaderboardLoading}
+                              onClick={() => void handleLoadLeaderboardEntries()}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 dark:border-stone-700 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50 whitespace-nowrap"
+                            >
+                              {leaderboardLoading ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3 h-3" />
+                              )}
+                              <span>{leaderboardLoaded ? 'Refresh Entries' : 'Load Entries'}</span>
+                            </button>
+                          </div>
                         </div>
 
                         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-3 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/50 dark:bg-stone-900/30 text-xs">

@@ -225,6 +225,7 @@ export interface EngineCallbacks {
     bonusFound: boolean;
     timeBonus: number;
     coinBonus: number;
+    clearTimeMs: number;
   }) => void;
   onGameOver: (payload: {
     levelId: string;
@@ -1696,6 +1697,10 @@ export class PixelpfadEngine {
     const coinRatio = this.levelCoins / Math.max(1, this.levelDef.coinTarget);
     this.clearStars = coinRatio >= 0.85 || this.bonusFound ? 3 : coinRatio >= 0.5 ? 2 : 1;
 
+    const clearTimeMs = Math.max(
+      100,
+      Math.round((this.levelDef.timeLimitSec - Math.max(0, this.timeLeft)) * 1000)
+    );
     this.gameState = 'LEVEL_COMPLETE';
     this.callbacks.onLevelComplete({
       levelId: this.levelDef.id,
@@ -1707,6 +1712,7 @@ export class PixelpfadEngine {
       bonusFound: this.bonusFound,
       timeBonus: this.clearTimeBonus,
       coinBonus: this.clearCoinBonus,
+      clearTimeMs,
     });
     this.emitHud();
   }

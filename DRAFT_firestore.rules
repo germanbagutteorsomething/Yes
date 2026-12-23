@@ -482,7 +482,6 @@ service cloud.firestore {
           && isValidUid(userId)
           && isValidOnlinePresence(incoming())
           && incoming().uid == existing().uid
-          && incoming().nickname == 'Player'
           && incoming().accountType == existing().accountType
           && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'lastSeenAt'])
         );
@@ -762,7 +761,6 @@ service cloud.firestore {
           && isValidUid(userId)
           && isValidUserProfile(incoming())
           && incoming().uid == existing().uid
-          && incoming().nickname == 'Player'
           && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'updatedAt'])
         );
       allow delete: if false;
@@ -2123,9 +2121,11 @@ service cloud.firestore {
     }
 
     match /leaderboards/{userId} {
-      allow get: if isAuthorizedPlayer()
-        && isValidUid(userId)
-        && (resource == null || resource.data.visibility == 'public' || resource.data.uid == request.auth.uid);
+      allow get: if (
+          isAuthorizedPlayer()
+          && isValidUid(userId)
+          && (resource == null || resource.data.visibility == 'public' || resource.data.uid == request.auth.uid)
+        ) || (hasAdminPerm('moderateUsers') && isValidUid(userId));
       allow list: if isAuthorizedPlayer() && resource.data.visibility == 'public';
       allow create: if (
           isAuthorizedPlayer()
@@ -2338,6 +2338,57 @@ service cloud.firestore {
           isEmailAdmin()
           || (isAdmin() && request.auth.uid == userId)
         );
+    }
+
+    function isValidSpeedrunRecord(data) {
+      return data.keys().hasAll([
+          'uid', 'nickname', 'accountType', 'gameId', 'stageId', 'stageName',
+          'timeMs', 'visibility', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'nickname', 'accountType', 'gameId', 'stageId', 'stageName',
+          'timeMs', 'visibility', 'updatedAt'
+        ])
+        && isValidUid(data.uid)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 32
+        && data.accountType in ['guest', 'google']
+        && data.gameId in ['hookshot', 'drift', 'pixelpfad']
+        && data.stageId is string && data.stageId.size() >= 1 && data.stageId.size() <= 48 && data.stageId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.stageName is string && data.stageName.size() >= 1 && data.stageName.size() <= 64
+        && data.timeMs is int && data.timeMs >= 100 && data.timeMs <= 3600000
+        && data.visibility == 'public'
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    match /speedrunRecords/{recordId} {
+      allow get: if isAuthorizedPlayer()
+        && recordId is string && recordId.size() >= 5 && recordId.size() <= 180
+        && (resource == null || resource.data.visibility == 'public' || resource.data.uid == request.auth.uid);
+      allow list: if isAuthorizedPlayer() && resource.data.visibility == 'public';
+      allow create: if isAuthorizedPlayer()
+        && recordId is string && recordId.size() >= 5 && recordId.size() <= 180
+        && isValidSpeedrunRecord(incoming())
+        && incoming().uid == request.auth.uid
+        && recordId == incoming().gameId + '__' + incoming().stageId + '__' + request.auth.uid
+        && (
+          (incoming().accountType == 'guest' && 'firebase' in request.auth.token && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous')
+          || (incoming().accountType == 'google' && isNonAnonymousToken())
+        );
+      allow update: if isAuthorizedPlayer()
+        && recordId is string && recordId.size() >= 5 && recordId.size() <= 180
+        && isValidSpeedrunRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().uid == request.auth.uid
+        && incoming().gameId == existing().gameId
+        && incoming().stageId == existing().stageId
+        && recordId == incoming().gameId + '__' + incoming().stageId + '__' + request.auth.uid
+        && incoming().timeMs <= existing().timeMs
+        && (
+          (incoming().accountType == 'guest' && 'firebase' in request.auth.token && request.auth.token.firebase.get('sign_in_provider', '') == 'anonymous')
+          || (incoming().accountType == 'google' && isNonAnonymousToken())
+        );
+      allow delete: if (isAuthorizedPlayer() && resource.data.uid == request.auth.uid)
+        || hasAdminPerm('moderateUsers');
     }
   }
 }

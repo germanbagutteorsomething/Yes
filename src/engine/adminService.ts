@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -930,6 +931,108 @@ export async function adminRemoveFromLeaderboard(params: {
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
+}
+
+const GUEST_OR_PLAYER_RE = /^(guest|player)([\s_\-#]*\d+)?$/i;
+
+export function isGuestOrPlayerNickname(nickname: string | null | undefined): boolean {
+  const cleaned = String(nickname ?? '').trim().replace(/\s+/g, ' ');
+  if (!cleaned) return false;
+  return GUEST_OR_PLAYER_RE.test(cleaned);
+}
+
+export async function adminRemoveGuestAndPlayerEntries(params: {
+  adminUser: User;
+}): Promise<{
+  removedLeaderboards: number;
+  removedPresence: number;
+  removedSpeedruns: number;
+  failedCount: number;
+  removedUids: string[];
+}> {
+  const { adminUser } = params;
+  const removedUids = new Set<string>();
+  let removedLeaderboards = 0;
+  let removedPresence = 0;
+  let removedSpeedruns = 0;
+  let failedCount = 0;
+
+  const { removeLeaderboardEntryFromCache } = await import('./leaderboardService');
+
+  // 1) Remove matching public leaderboard entries (never removing admin's own UID)
+  try {
+    const lbSnap = await getDocs(
+      query(collection(db, 'leaderboards'), where('visibility', '==', 'public'), limit(500))
+    );
+    for (const d of lbSnap.docs) {
+      if (d.id === adminUser.uid) continue;
+      const nick = String(d.data()?.nickname ?? '');
+      if (!isGuestOrPlayerNickname(nick)) continue;
+      try {
+        await deleteDoc(doc(db, 'leaderboards', d.id));
+        removeLeaderboardEntryFromCache(d.id);
+        removedUids.add(d.id);
+        removedLeaderboards += 1;
+      } catch {
+        failedCount += 1;
+      }
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'leaderboards');
+  }
+
+  // 2) Best-effort cleanup of matching onlinePresence docs
+  try {
+    const presSnap = await getDocs(query(collection(db, 'onlinePresence'), limit(500)));
+    for (const d of presSnap.docs) {
+      if (d.id === adminUser.uid) continue;
+      const nick = String(d.data()?.nickname ?? '');
+      if (!isGuestOrPlayerNickname(nick)) continue;
+      try {
+        await deleteDoc(doc(db, 'onlinePresence', d.id));
+        removedPresence += 1;
+      } catch {
+        failedCount += 1;
+      }
+    }
+  } catch {
+    // non-blocking if caller lacks viewOnlineUsers list permission
+  }
+
+  // 3) Best-effort cleanup of matching speedrunRecords docs (when deployed)
+  try {
+    const srSnap = await getDocs(
+      query(collection(db, 'speedrunRecords'), where('visibility', '==', 'public'), limit(500))
+    );
+    for (const d of srSnap.docs) {
+      if (String(d.data()?.uid ?? '') === adminUser.uid) continue;
+      const nick = String(d.data()?.nickname ?? '');
+      if (!isGuestOrPlayerNickname(nick)) continue;
+      try {
+        await deleteDoc(doc(db, 'speedrunRecords', d.id));
+        removedSpeedruns += 1;
+      } catch {
+        failedCount += 1;
+      }
+    }
+  } catch {
+    // speedrunRecords rules may not be deployed yet
+  }
+
+  void appendAdminAuditLog({
+    actorUser: adminUser,
+    action: 'LEADERBOARD_REMOVE',
+    target: 'bulk:guest-player',
+    detail: `Bulk removed Guest/Player entries (LB: ${removedLeaderboards}, Presence: ${removedPresence}, Speedruns: ${removedSpeedruns}, Failed: ${failedCount})`.slice(0, 220),
+  });
+
+  return {
+    removedLeaderboards,
+    removedPresence,
+    removedSpeedruns,
+    failedCount,
+    removedUids: Array.from(removedUids),
+  };
 }
 
 // ============================================================
@@ -2712,6 +2815,48 @@ export interface PlayerStatOverrideRecord {
   updatedAtMs: number;
 }
 
+const LEADERBOARD_ALLOWED_KEYS = new Set<string>([
+  'uid',
+  'nickname',
+  'title',
+  'accountType',
+  'visibility',
+  'xp',
+  'streakDays',
+  'chessRating',
+  'chessWins',
+  'skiBestScore',
+  'poolWins',
+  'poolBallsPotted',
+  'heistBestScore',
+  'heistBestCash',
+  'driftBestScore',
+  'driftChampWins',
+  'brawlWins',
+  'brawlTotalKos',
+  'strikerGoals',
+  'strikerBestSpeed',
+  'refereeXp',
+  'refereeBestAcc',
+  'sketchBestScore',
+  'sketchWins',
+  'hookshotParcels',
+  'hookshotBestSpeed',
+  'autobahnKm',
+  'autobahnBestSpeed',
+  'batcaveBestScore',
+  'blockblastBestScore',
+  'blockblastLines',
+  'brickblitzBestScore',
+  'brickblitzBricks',
+  'dinorunnerBestScore',
+  'dinorunnerDistance',
+  'casinoBestProfit',
+  'casinoBestWin',
+  'casinoBestDay',
+  'updatedAt',
+]);
+
 export async function adminSetPlayerStats(params: {
   adminUser: User;
   targetUid: string;
@@ -2719,9 +2864,13 @@ export async function adminSetPlayerStats(params: {
   accountType?: 'guest' | 'google';
 }): Promise<import('./leaderboardService').LeaderboardEntry> {
   const { adminUser, targetUid, stats, accountType } = params;
-  const cleanUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '');
-  if (!cleanUid || cleanUid.length > 128) {
-    throw new Error('Valid target UID is required.');
+  const trimmedUid = targetUid.trim();
+  const cleanUid = trimmedUid.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!cleanUid || cleanUid !== trimmedUid || cleanUid.length > 128 || cleanUid === 'local') {
+    throw new Error('A valid cloud player UID is required.');
+  }
+  if (adminUser.isAnonymous) {
+    throw new Error('Sign in with a verified Google admin account to edit players.');
   }
   const {
     sanitizeLeaderboardStats,
@@ -2732,6 +2881,8 @@ export async function adminSetPlayerStats(params: {
   const lbRef = doc(db, 'leaderboards', cleanUid);
   let resolvedAccountType: 'guest' | 'google' = accountType === 'google' ? 'google' : 'guest';
   let existsOnLb = false;
+  let needsRecreate = false;
+  let previousNickname = '';
   try {
     const existingSnap = await getDoc(lbRef);
     if (existingSnap.exists()) {
@@ -2739,6 +2890,20 @@ export async function adminSetPlayerStats(params: {
       const existingData = existingSnap.data() as Record<string, unknown>;
       if (existingData.accountType === 'google' || existingData.accountType === 'guest') {
         resolvedAccountType = existingData.accountType;
+      } else {
+        needsRecreate = true;
+      }
+      if (typeof existingData.nickname === 'string') {
+        previousNickname = existingData.nickname;
+      }
+      if (existingData.uid !== cleanUid || existingData.visibility !== 'public') {
+        needsRecreate = true;
+      }
+      for (const k of Object.keys(existingData)) {
+        if (!LEADERBOARD_ALLOWED_KEYS.has(k)) {
+          needsRecreate = true;
+          break;
+        }
       }
     }
   } catch (err) {
@@ -2790,16 +2955,31 @@ export async function adminSetPlayerStats(params: {
     updatedAt: serverTimestamp(),
   };
 
+  const fullLbDoc = {
+    uid: cleanUid,
+    accountType: resolvedAccountType,
+    visibility: 'public' as const,
+    ...statFields,
+  };
+
   try {
-    if (existsOnLb) {
-      await updateDoc(lbRef, statFields);
+    if (existsOnLb && !needsRecreate) {
+      try {
+        await updateDoc(lbRef, statFields);
+      } catch (updateErr) {
+        const msg = updateErr instanceof Error ? updateErr.message.toLowerCase() : '';
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          await deleteDoc(lbRef);
+          await setDoc(lbRef, fullLbDoc);
+        } else {
+          throw updateErr;
+        }
+      }
+    } else if (existsOnLb && needsRecreate) {
+      await deleteDoc(lbRef);
+      await setDoc(lbRef, fullLbDoc);
     } else {
-      await setDoc(lbRef, {
-        uid: cleanUid,
-        accountType: resolvedAccountType,
-        visibility: 'public',
-        ...statFields,
-      });
+      await setDoc(lbRef, fullLbDoc);
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, lbPath);
@@ -2817,12 +2997,42 @@ export async function adminSetPlayerStats(params: {
     handleFirestoreError(err, OperationType.WRITE, overridePath);
   }
 
+  // Best-effort sync of custom nickname to users/{uid} and onlinePresence/{uid}
+  if (sanitized.nickname && sanitized.nickname !== previousNickname) {
+    void (async () => {
+      try {
+        const userRef = doc(db, 'users', cleanUid);
+        const userSnap = await getDoc(userRef);
+        if (userSnap.exists()) {
+          await updateDoc(userRef, {
+            nickname: sanitized.nickname,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // Player may not have a users/{uid} doc (e.g. guest)
+      }
+      try {
+        const presRef = doc(db, 'onlinePresence', cleanUid);
+        const presSnap = await getDoc(presRef);
+        if (presSnap.exists()) {
+          await updateDoc(presRef, {
+            nickname: sanitized.nickname,
+            lastSeenAt: serverTimestamp(),
+          });
+        }
+      } catch {
+        // Player may be offline
+      }
+    })();
+  }
+
   upsertLeaderboardEntryInCache(sanitized);
   void appendAdminAuditLog({
     actorUser: adminUser,
     action: 'STATS_OVERRIDE',
     target: cleanUid.slice(0, 80),
-    detail: `Set stats for ${sanitized.nickname.slice(0, 28)} (XP ${sanitized.xp}, Chess ${sanitized.chessRating})`.slice(0, 220),
+    detail: `Set stats for ${sanitized.nickname.slice(0, 28)} (Title "${sanitized.title.slice(0, 20)}", XP ${sanitized.xp}, Chess ${sanitized.chessRating})`.slice(0, 220),
   });
   return sanitized;
 }
