@@ -34,6 +34,7 @@ import {
   UserMinus,
   X,
   Zap,
+  TrainFront,
 } from 'lucide-react';
 import { AdminEditStatsModal } from './AdminEditStatsModal';
 import { SpeedrunLeaderboardPanel } from './SpeedrunLeaderboardPanel';
@@ -61,6 +62,7 @@ import {
   type LeaderboardSyncErrorKind,
 } from '../engine/leaderboardService';
 import type { ArcadeGameId } from '../types/arcade';
+import type { AdminControlledGameId } from '../types/admin';
 
 interface LeaderboardWorkspaceProps {
   firebaseUser: User | null;
@@ -68,6 +70,7 @@ interface LeaderboardWorkspaceProps {
   initialCategory?: LeaderboardCategoryId;
   canModerateLeaderboard?: boolean;
   adminStatus?: AdminUserStatus | null;
+  disabledGames?: AdminControlledGameId[];
   onBackToHub: () => void;
   onLaunchGame: (game: ArcadeGameId) => void;
   onRequestGoogleSignIn?: () => void | Promise<void>;
@@ -91,6 +94,9 @@ const CATEGORY_ICONS: Record<LeaderboardCategoryId, React.ReactNode> = {
   brickblitz: <Blocks className="w-3.5 h-3.5" aria-hidden="true" />,
   dinorunner: <Rocket className="w-3.5 h-3.5" aria-hidden="true" />,
   casino: <Spade className="w-3.5 h-3.5" aria-hidden="true" />,
+  pixelpfad: <Mountain className="w-3.5 h-3.5" aria-hidden="true" />,
+  metrodash: <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />,
+  crownclash: <Crown className="w-3.5 h-3.5" aria-hidden="true" />,
 };
 
 function getInitials(name: string): string {
@@ -134,6 +140,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   initialCategory = 'xp',
   canModerateLeaderboard = false,
   adminStatus = null,
+  disabledGames = [],
   onBackToHub,
   onLaunchGame,
   onRequestGoogleSignIn,
@@ -513,6 +520,13 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           className="mt-6 flex items-center gap-1.5 overflow-x-auto pb-1 sq8-no-scrollbar"
         >
           {LEADERBOARD_CATEGORIES.map((cat) => {
+            if (
+              cat.id !== 'xp' &&
+              disabledGames?.includes(cat.id as AdminControlledGameId) &&
+              !adminStatus?.isAdmin
+            ) {
+              return null;
+            }
             const active = selectedCategory === cat.id;
             const isXp = cat.id === 'xp';
             return (

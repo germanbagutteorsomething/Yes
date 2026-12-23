@@ -259,6 +259,9 @@ const AREA_LABELS: Record<AdminActiveArea, string> = {
   brickblitz: 'Brick Blitz',
   dinorunner: 'Dino Runner',
   casino: 'Grand Salon Casino',
+  pixelpfad: "Pixelpfad (Jump'n'Run)",
+  metrodash: 'Metro Dash 3D',
+  crownclash: 'Crown Clash 3D',
 };
 
 const QUEST_METRICS_BY_GAME: Record<
@@ -328,6 +331,18 @@ const QUEST_METRICS_BY_GAME: Record<
   casino: [
     { id: 'casinoRounds', label: 'Grand Salon Casino Rounds Played' },
     { id: 'casinoBestWin', label: 'Grand Salon Best Single Win (€)' },
+  ],
+  pixelpfad: [
+    { id: 'dinorunnerRuns', label: 'Pixelpfad Runs Completed' },
+    { id: 'dinorunnerBestScore', label: 'Pixelpfad Best Score' },
+  ],
+  metrodash: [
+    { id: 'dinorunnerRuns', label: 'Metro Dash Runs Completed' },
+    { id: 'dinorunnerBestScore', label: 'Metro Dash Best Score' },
+  ],
+  crownclash: [
+    { id: 'chessWins', label: 'Crown Clash Wins' },
+    { id: 'puzzlesSolved', label: 'Crown Clash Trophies' },
   ],
 };
 

@@ -740,11 +740,27 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     },
   };
 
-  const totalGamesCount = Object.keys(spotlightGames).length;
-  const activeSpotlight = spotlightGames[spotlightId];
   const isGameOffline = (id: SpotlightId) =>
-    id !== 'pixelpfad' && id !== 'metrodash' && id !== 'crownclash' && disabledGames.includes(id);
+    disabledGames.includes(id as AdminControlledGameId);
+  const allSpotlightIds: SpotlightId[] = [
+    'crownclash', 'metrodash', 'pixelpfad', 'casino', 'dinorunner',
+    'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot',
+    'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'
+  ];
+  const visibleSpotlightIds = useMemo(
+    () => allSpotlightIds.filter((id) => !isGameOffline(id) || isAdminUser),
+    [disabledGames, isAdminUser]
+  );
+  const totalGamesCount = visibleSpotlightIds.length;
+  const activeSpotlight = spotlightGames[spotlightId] || spotlightGames['chess'];
   const spotlightOffline = isGameOffline(activeSpotlight.id);
+
+  useEffect(() => {
+    if (isGameOffline(spotlightId) && !isAdminUser) {
+      const firstValid = visibleSpotlightIds[0];
+      if (firstValid) setSpotlightId(firstValid);
+    }
+  }, [disabledGames, isAdminUser, spotlightId, visibleSpotlightIds]);
 
   const handleUnlock = (unlockId: string) => {
     const res = unlockArcadeItem(unlockId);
@@ -1119,7 +1135,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['crownclash', 'metrodash', 'pixelpfad', 'casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {visibleSpotlightIds.map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button

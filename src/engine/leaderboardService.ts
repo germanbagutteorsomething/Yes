@@ -1119,6 +1119,14 @@ function getSecondaryMetricValue(entry: LeaderboardEntry, categoryId: Leaderboar
       return entry.dinorunnerDistance;
     case 'casino':
       return (entry.casinoBestDay > 1 ? entry.casinoBestDay : 0) * 1_000_000 + entry.casinoBestWin;
+    case 'pixelpfad':
+      return entry.dinorunnerDistance;
+    case 'metrodash':
+      return entry.dinorunnerDistance;
+    case 'crownclash':
+      return entry.chessWins;
+    default:
+      return 0;
   }
 }
 

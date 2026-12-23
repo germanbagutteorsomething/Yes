@@ -60,6 +60,7 @@ import {
 } from 'lucide-react';
 import { ChessBoard } from './components/ChessBoard';
 import { ChessStartScreen, type SetupOpponentChoice } from './components/ChessStartScreen';
+import type { AdminControlledGameId } from './types/admin';
 import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
 import { EvalBar, formatEvalLabel } from './components/EvalBar';
 import { GamesHub } from './components/GamesHub';
@@ -6194,7 +6195,17 @@ export default function App() {
     },
   ];
 
-  const desktopGameNavItems = gameNavItems.filter(
+  const isGameDisabledForPlayer = (id: string) => {
+    if (adminStatus.isAdmin) return false;
+    return globalArcadeConfig.disabledGames.includes(id as AdminControlledGameId);
+  };
+
+  const visibleGameNavItems = gameNavItems.filter((item) => {
+    if (item.id === 'hub' || item.id === 'leaderboards') return true;
+    return !isGameDisabledForPlayer(item.id);
+  });
+
+  const desktopGameNavItems = visibleGameNavItems.filter(
     (item) => item.id !== 'hub' && item.id !== 'leaderboards'
   );
   const primaryDesktopNavIds = new Set(['chess', 'drift', 'sketch', 'autobahn', 'pool', 'ski']);
@@ -6210,11 +6221,13 @@ export default function App() {
   const activeGameBlockedForPlayer =
     activeGame !== 'hub' &&
     activeGame !== 'leaderboards' &&
-    activeGame !== 'pixelpfad' &&
-    activeGame !== 'metrodash' &&
-    activeGame !== 'crownclash' &&
-    globalArcadeConfig.disabledGames.includes(activeGame) &&
-    !adminStatus.isAdmin;
+    isGameDisabledForPlayer(activeGame);
+
+  useEffect(() => {
+    if (activeGameBlockedForPlayer) {
+      setActiveGame('hub');
+    }
+  }, [activeGameBlockedForPlayer]);
 
   const visiblePlayerAlerts = useMemo(() => {
     return playerAlerts.filter((a) => {
@@ -6642,7 +6655,7 @@ export default function App() {
           aria-label="Mobile games navigation"
           className="md:hidden border-t border-stone-200/80 dark:border-stone-800/80 flex items-center gap-1 overflow-x-auto scroll-smooth sq8-no-scrollbar px-3 bg-stone-50/80 dark:bg-stone-900/70"
         >
-          {gameNavItems.map((item) => {
+          {visibleGameNavItems.map((item) => {
             const active = activeGame === item.id;
             return (
               <button
@@ -6889,6 +6902,7 @@ export default function App() {
               firebaseUser={firebaseUser}
               playerNickname={onlineNickname}
               adminStatus={adminStatus}
+              disabledGames={globalArcadeConfig.disabledGames}
               canModerateLeaderboard={
                 adminStatus.isAdmin && Boolean(adminStatus.permissions?.moderateUsers)
               }

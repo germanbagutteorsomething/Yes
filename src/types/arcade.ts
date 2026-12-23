@@ -16,7 +16,10 @@ export type ArcadeGameId =
   | 'blockblast'
   | 'brickblitz'
   | 'dinorunner'
-  | 'casino';
+  | 'casino'
+  | 'pixelpfad'
+  | 'metrodash'
+  | 'crownclash';
 
 export type DailyChallengeMetric =
   | 'puzzlesSolved'
