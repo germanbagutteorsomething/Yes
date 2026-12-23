@@ -83,6 +83,21 @@ import {
   type MetroDashSkinId,
 } from '../types/metrodash';
 import type { CasinoProgressStats } from '../types/casino';
+import {
+  CROWN_CLASH_ARENAS,
+  CROWN_CLASH_CARD_MAP,
+  DEFAULT_CROWN_CLASH_DECK,
+  DEFAULT_CROWN_CLASH_LEVELS,
+  getCardUpgradeCost,
+  MAX_CARD_LEVEL,
+} from '../data/crownClashCards';
+import type {
+  CrownClashArenaId,
+  CrownClashCardId,
+  CrownClashChestReward,
+  CrownClashMatchResult,
+  CrownClashProgressStats,
+} from '../types/crownclash';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
 const MATCHES_KEY = 'squareeight_matches_v1';
@@ -1938,5 +1953,252 @@ export function purchaseOrEquipMetroDashSkin(
   return next;
 }
 
+const CROWN_CLASH_PROGRESS_KEY = 'squareeight_crownclash_v1';
 
+export function loadCrownClashProgress(): CrownClashProgressStats {
+  const raw = safeReadJson<Partial<CrownClashProgressStats>>(CROWN_CLASH_PROGRESS_KEY, {});
+  const validArenaIds = new Set<CrownClashArenaId>(CROWN_CLASH_ARENAS.map((a) => a.id));
 
+  const rawUnlocked = Array.isArray(raw.unlockedCards)
+    ? raw.unlockedCards.filter((id): id is CrownClashCardId => CROWN_CLASH_CARD_MAP.has(id as CrownClashCardId))
+    : [];
+
+  // Default starter collection: strictly DEFAULT_CROWN_CLASH_DECK (plus any cards previously equipped in raw.deck for backwards compatibility)
+  const fallbackStarter = Array.isArray(raw.deck) && raw.deck.length > 0
+    ? Array.from(new Set([...DEFAULT_CROWN_CLASH_DECK, ...raw.deck.filter((id): id is CrownClashCardId => CROWN_CLASH_CARD_MAP.has(id as CrownClashCardId))]))
+    : [...DEFAULT_CROWN_CLASH_DECK];
+
+  const unlockedSet = new Set<CrownClashCardId>(rawUnlocked.length > 0 ? rawUnlocked : fallbackStarter);
+
+  // Deck must be 8 unique cards all belonging to unlockedSet
+  const rawDeck = Array.isArray(raw.deck)
+    ? Array.from(
+        new Set(raw.deck.filter((id): id is CrownClashCardId => CROWN_CLASH_CARD_MAP.has(id as CrownClashCardId)))
+      )
+    : [];
+  let deck = rawDeck.filter((id) => unlockedSet.has(id)).slice(0, 8);
+  if (deck.length < 8) {
+    for (const fallbackId of DEFAULT_CROWN_CLASH_DECK) {
+      if (deck.length >= 8) break;
+      if (!deck.includes(fallbackId)) {
+        deck.push(fallbackId);
+        unlockedSet.add(fallbackId);
+      }
+    }
+  }
+
+  const unlockedCards = Array.from(unlockedSet);
+
+  const cardLevels: Record<CrownClashCardId, number> = { ...DEFAULT_CROWN_CLASH_LEVELS };
+  if (raw.cardLevels && typeof raw.cardLevels === 'object') {
+    for (const key of Object.keys(cardLevels) as CrownClashCardId[]) {
+      const val = (raw.cardLevels as Partial<Record<CrownClashCardId, unknown>>)[key];
+      if (typeof val === 'number' && Number.isFinite(val)) {
+        cardLevels[key] = Math.max(1, Math.min(MAX_CARD_LEVEL, Math.round(val)));
+      }
+    }
+  }
+
+  const trophies = Math.max(0, Math.round(typeof raw.trophies === 'number' ? raw.trophies : 0));
+  const bestTrophies = Math.max(
+    trophies,
+    Math.round(typeof raw.bestTrophies === 'number' ? raw.bestTrophies : 0)
+  );
+  const selectedArena: CrownClashArenaId =
+    raw.selectedArena && validArenaIds.has(raw.selectedArena)
+      ? raw.selectedArena
+      : 'courtyard';
+
+  return {
+    trophies,
+    bestTrophies,
+    wins: Math.max(0, Math.round(typeof raw.wins === 'number' ? raw.wins : 0)),
+    losses: Math.max(0, Math.round(typeof raw.losses === 'number' ? raw.losses : 0)),
+    draws: Math.max(0, Math.round(typeof raw.draws === 'number' ? raw.draws : 0)),
+    totalCrowns: Math.max(0, Math.round(typeof raw.totalCrowns === 'number' ? raw.totalCrowns : 0)),
+    gold: Math.max(0, Math.round(typeof raw.gold === 'number' ? raw.gold : 150)),
+    deck,
+    unlockedCards,
+    cardLevels,
+    selectedArena,
+    chests: {
+      wooden: Math.max(0, Math.round(typeof raw.chests?.wooden === 'number' ? raw.chests.wooden : 1)),
+      silver: Math.max(0, Math.round(typeof raw.chests?.silver === 'number' ? raw.chests.silver : 0)),
+      golden: Math.max(0, Math.round(typeof raw.chests?.golden === 'number' ? raw.chests.golden : 0)),
+    },
+    soundEnabled: typeof raw.soundEnabled === 'boolean' ? raw.soundEnabled : true,
+    musicEnabled: typeof raw.musicEnabled === 'boolean' ? raw.musicEnabled : true,
+  };
+}
+
+export function recordCrownClashMatch(result: CrownClashMatchResult): CrownClashProgressStats {
+  const cur = loadCrownClashProgress();
+  const nextTrophies = Math.max(0, cur.trophies + result.trophyDelta);
+  const nextChests = { ...cur.chests };
+  if (result.chestEarned !== 'none') {
+    nextChests[result.chestEarned] = Math.min(99, nextChests[result.chestEarned] + 1);
+  }
+  const next: CrownClashProgressStats = {
+    ...cur,
+    trophies: nextTrophies,
+    bestTrophies: Math.max(cur.bestTrophies, nextTrophies),
+    wins: cur.wins + (result.outcome === 'win' ? 1 : 0),
+    losses: cur.losses + (result.outcome === 'loss' ? 1 : 0),
+    draws: cur.draws + (result.outcome === 'draw' ? 1 : 0),
+    totalCrowns: cur.totalCrowns + result.playerCrowns,
+    gold: Math.min(999999, cur.gold + result.goldEarned),
+    chests: nextChests,
+  };
+  safeWriteJson(CROWN_CLASH_PROGRESS_KEY, next);
+  return next;
+}
+
+export function saveCrownClashDeck(deck: CrownClashCardId[]): CrownClashProgressStats {
+  const cur = loadCrownClashProgress();
+  const unlockedSet = new Set(cur.unlockedCards);
+  const unique = Array.from(new Set(deck.filter((id) => CROWN_CLASH_CARD_MAP.has(id) && unlockedSet.has(id)))).slice(0, 8);
+  if (unique.length !== 8) return cur;
+  const next: CrownClashProgressStats = { ...cur, deck: unique };
+  safeWriteJson(CROWN_CLASH_PROGRESS_KEY, next);
+  return next;
+}
+
+export function upgradeCrownClashCard(cardId: CrownClashCardId): CrownClashProgressStats | null {
+  if (!CROWN_CLASH_CARD_MAP.has(cardId)) return null;
+  const cur = loadCrownClashProgress();
+  if (!cur.unlockedCards.includes(cardId)) return null;
+  const lvl = cur.cardLevels[cardId] ?? 1;
+  if (lvl >= MAX_CARD_LEVEL) return null;
+  const cost = getCardUpgradeCost(lvl);
+  if (cur.gold < cost) return null;
+  const next: CrownClashProgressStats = {
+    ...cur,
+    gold: cur.gold - cost,
+    cardLevels: {
+      ...cur.cardLevels,
+      [cardId]: lvl + 1,
+    },
+  };
+  safeWriteJson(CROWN_CLASH_PROGRESS_KEY, next);
+  return next;
+}
+
+export function selectCrownClashArena(arenaId: CrownClashArenaId): CrownClashProgressStats {
+  const cur = loadCrownClashProgress();
+  const arena = CROWN_CLASH_ARENAS.find((a) => a.id === arenaId);
+  if (!arena || cur.trophies < arena.trophiesRequired) return cur;
+  const next: CrownClashProgressStats = { ...cur, selectedArena: arenaId };
+  safeWriteJson(CROWN_CLASH_PROGRESS_KEY, next);
+  return next;
+}
+
+export function openCrownClashChest(
+  kind: 'wooden' | 'silver' | 'golden'
+): CrownClashChestReward | null {
+  const cur = loadCrownClashProgress();
+  if ((cur.chests[kind] ?? 0) <= 0) return null;
+  const goldReward =
+    kind === 'golden' ? 220 + Math.floor(Math.random() * 90) : kind === 'silver' ? 110 + Math.floor(Math.random() * 50) : 55 + Math.floor(Math.random() * 30);
+  
+  const allIds = Array.from(CROWN_CLASH_CARD_MAP.keys());
+  const unlockedSet = new Set(cur.unlockedCards);
+  const lockedIds = allIds.filter((id) => !unlockedSet.has(id));
+
+  // High chance to draw a new card when locked cards remain
+  const shouldUnlockNew =
+    lockedIds.length > 0 &&
+    (kind === 'golden' ? true : kind === 'silver' ? Math.random() < 0.72 : Math.random() < 0.42);
+
+  let bonusCardId: CrownClashCardId;
+  let isNewUnlock = false;
+  let nextLvl = 1;
+  const nextUnlocked = [...cur.unlockedCards];
+
+  if (shouldUnlockNew) {
+    bonusCardId = lockedIds[Math.floor(Math.random() * lockedIds.length)];
+    isNewUnlock = true;
+    nextUnlocked.push(bonusCardId);
+    nextLvl = 1;
+  } else {
+    const pool = cur.unlockedCards.length > 0 ? cur.unlockedCards : allIds;
+    bonusCardId = pool[Math.floor(Math.random() * pool.length)];
+    const curLvl = cur.cardLevels[bonusCardId] ?? 1;
+    nextLvl = (kind === 'golden' || Math.random() < 0.5) && curLvl < MAX_CARD_LEVEL ? curLvl + 1 : curLvl;
+  }
+
+  const next: CrownClashProgressStats = {
+    ...cur,
+    gold: Math.min(999999, cur.gold + goldReward),
+    unlockedCards: nextUnlocked,
+    chests: {
+      ...cur.chests,
+      [kind]: cur.chests[kind] - 1,
+    },
+    cardLevels: {
+      ...cur.cardLevels,
+      [bonusCardId]: nextLvl,
+    },
+  };
+  safeWriteJson(CROWN_CLASH_PROGRESS_KEY, next);
+  return { progress: next, goldReward, bonusCardId, isNewUnlock, newLevel: nextLvl };
+}
+
+export const CROWN_CLASH_CHEST_BUY_COST = {
+  silver: 180,
+  golden: 420,
+} as const;
+
+export function buyCrownClashChest(
+  kind: 'silver' | 'golden'
+): CrownClashChestReward | null {
+  const cur = loadCrownClashProgress();
+  const cost = CROWN_CLASH_CHEST_BUY_COST[kind];
+  if (cur.gold < cost) return null;
+
+  const goldReward =
+    kind === 'golden' ? 120 + Math.floor(Math.random() * 80) : 60 + Math.floor(Math.random() * 40);
+
+  const allIds = Array.from(CROWN_CLASH_CARD_MAP.keys());
+  const unlockedSet = new Set(cur.unlockedCards);
+  const lockedIds = allIds.filter((id) => !unlockedSet.has(id));
+
+  const shouldUnlockNew =
+    lockedIds.length > 0 &&
+    (kind === 'golden' ? true : Math.random() < 0.72);
+
+  let bonusCardId: CrownClashCardId;
+  let isNewUnlock = false;
+  let nextLvl = 1;
+  const nextUnlocked = [...cur.unlockedCards];
+
+  if (shouldUnlockNew) {
+    bonusCardId = lockedIds[Math.floor(Math.random() * lockedIds.length)];
+    isNewUnlock = true;
+    nextUnlocked.push(bonusCardId);
+    nextLvl = 1;
+  } else {
+    const pool = cur.unlockedCards.length > 0 ? cur.unlockedCards : allIds;
+    bonusCardId = pool[Math.floor(Math.random() * pool.length)];
+    const curLvl = cur.cardLevels[bonusCardId] ?? 1;
+    nextLvl = (kind === 'golden' || Math.random() < 0.5) && curLvl < MAX_CARD_LEVEL ? curLvl + 1 : curLvl;
+  }
+
+  const next: CrownClashProgressStats = {
+    ...cur,
+    gold: Math.max(0, cur.gold - cost + goldReward),
+    unlockedCards: nextUnlocked,
+    cardLevels: {
+      ...cur.cardLevels,
+      [bonusCardId]: nextLvl,
+    },
+  };
+  safeWriteJson(CROWN_CLASH_PROGRESS_KEY, next);
+  return { progress: next, goldReward, bonusCardId, isNewUnlock, newLevel: nextLvl };
+}
+
+export function saveCrownClashAudioPrefs(soundEnabled: boolean): CrownClashProgressStats {
+  const cur = loadCrownClashProgress();
+  const next: CrownClashProgressStats = { ...cur, soundEnabled };
+  safeWriteJson(CROWN_CLASH_PROGRESS_KEY, next);
+  return next;
+}

@@ -85,6 +85,7 @@ import {
   loadBrickBlitzProgress,
   loadCasinoProgress,
   loadDinoRunnerProgress,
+  loadCrownClashProgress,
   loadMetroDashProgress,
   loadPixelpfadProgress,
   loadBrawlProgress,
@@ -142,6 +143,7 @@ interface GamesHubProps {
   onSelectDinoRunner: () => void;
   onSelectPixelpfad: () => void;
   onSelectMetroDash: () => void;
+  onSelectCrownClash: () => void;
   onSelectCasino: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -169,7 +171,7 @@ interface GamesHubProps {
   onPrefetchGame?: (key: PrefetchableGameKey) => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'casino';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'crownclash' | 'casino';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -189,6 +191,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectDinoRunner,
   onSelectPixelpfad,
   onSelectMetroDash,
+  onSelectCrownClash,
   onSelectCasino,
   darkMode,
   onToggleDarkMode,
@@ -250,6 +253,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     dinorunner: true,
     pixelpfad: true,
     metrodash: true,
+    crownclash: false,
     casino: true,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
@@ -335,6 +339,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const dinorunner = loadDinoRunnerProgress();
     const pixelpfad = loadPixelpfadProgress();
     const metrodash = loadMetroDashProgress();
+    const crownclash = loadCrownClashProgress();
     const casino = loadCasinoProgress();
     const chessElo = loadChessElo();
 
@@ -386,6 +391,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       dinorunner,
       pixelpfad,
       metrodash,
+      crownclash,
       casino,
       chessElo,
     };
@@ -706,6 +712,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <TrainFront className="w-12 h-12 text-amber-300 opacity-95" aria-hidden="true" />,
       onLaunch: onSelectMetroDash,
     },
+    crownclash: {
+      id: 'crownclash',
+      shortLabel: 'Crown Clash',
+      title: 'Crown Clash',
+      kicker: 'Echtzeit-Kartenkampf · 12 Karten · 4 Arenen',
+      hook: 'Baue dein 8-Karten-Deck, setze Ritter, Riese, Drache, Feuerball & Zap mit Elixier ein und zerstöre die feindlichen Kronentürme!',
+      ctaLabel: 'Crown Clash spielen',
+      cover: '/src/assets/images/crown_clash_banner_1798037988248.jpg',
+      alt: 'Crown Clash sunlit medieval royal battle arena with two bridges over a river and blue vs red castle towers',
+      fallbackGradient: 'from-[#1e3a8a] via-[#15803d] to-[#7c2d12]',
+      icon: <Crown className="w-12 h-12 text-amber-300 opacity-95" aria-hidden="true" />,
+      onLaunch: onSelectCrownClash,
+    },
     casino: {
       id: 'casino',
       shortLabel: 'Grand Salon',
@@ -724,7 +743,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   const totalGamesCount = Object.keys(spotlightGames).length;
   const activeSpotlight = spotlightGames[spotlightId];
   const isGameOffline = (id: SpotlightId) =>
-    id !== 'pixelpfad' && id !== 'metrodash' && disabledGames.includes(id);
+    id !== 'pixelpfad' && id !== 'metrodash' && id !== 'crownclash' && disabledGames.includes(id);
   const spotlightOffline = isGameOffline(activeSpotlight.id);
 
   const handleUnlock = (unlockId: string) => {
@@ -1100,7 +1119,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['metrodash', 'pixelpfad', 'casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['crownclash', 'metrodash', 'pixelpfad', 'casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -3045,6 +3064,71 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-sky-600 dark:hover:bg-sky-500 dark:hover:text-white transition-colors whitespace-nowrap"
                 >
                   <span>Metro Dash spielen</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 19: Crown Clash Real-Time Card Arena */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('crownclash')}
+            onFocus={() => onPrefetchGame?.('crownclash')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-colors hover:border-amber-500/60"
+          >
+            <div className="relative h-44 w-full overflow-hidden bg-gradient-to-br from-blue-950 via-emerald-900 to-amber-900">
+              {!imgErrors.crownclash ? (
+                <img
+                  src="/src/assets/images/crown_clash_banner_1798037988248.jpg"
+                  alt="Crown Clash medieval courtyard battle arena with two bridges and royal towers"
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setImgErrors((prev) => ({ ...prev, crownclash: true }))
+                  }
+                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center">
+                  <Crown className="w-12 h-12 text-amber-300" aria-hidden="true" />
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-5 gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                  <Swords className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Echtzeit-Strategie</span>
+                  <span aria-hidden="true">·</span>
+                  <span>12 Karten</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Crown Clash
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Taktische Zwei-Brücken-Arena mit Elixier, 8-Karten-Deck, Upgrades, 4 Arenen, Doppel-Elixier, Truhen &amp; smartem KI-Gegner.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Trophäen{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.crownclash.trophies}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.crownclash.wins} Siege · {summary.crownclash.totalCrowns} Kronen
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onSelectCrownClash}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-amber-600 dark:hover:bg-amber-500 dark:hover:text-stone-950 transition-colors whitespace-nowrap"
+                >
+                  <span>Crown Clash spielen</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>

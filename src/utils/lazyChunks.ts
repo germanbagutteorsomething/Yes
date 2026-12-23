@@ -15,6 +15,7 @@ export type PrefetchableGameKey =
   | 'dinorunner'
   | 'pixelpfad'
   | 'metrodash'
+  | 'crownclash'
   | 'casino'
   | 'puzzles'
   | 'learn'
@@ -42,6 +43,7 @@ export const chunkLoaders = {
   dinorunner: () => import('../components/DinoRunnerGameWorkspace'),
   pixelpfad: () => import('../components/PixelpfadGameWorkspace'),
   metrodash: () => import('../components/MetroDashGameWorkspace'),
+  crownclash: () => import('../components/CrownClashGameWorkspace'),
   casino: () => import('../components/CasinoGameWorkspace'),
   puzzles: () => import('../components/PuzzlesWorkspace'),
   learn: () => import('../components/LearnWorkspace'),

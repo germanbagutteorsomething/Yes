@@ -46,6 +46,7 @@ export type LoadingSceneKey =
   | 'dinorunner'
   | 'pixelpfad'
   | 'metrodash'
+  | 'crownclash'
   | 'casino'
   | 'default';
 
@@ -205,6 +206,13 @@ const SCENE_META: Record<
     accentBg: 'bg-sky-600/12 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
     barClass: 'bg-sky-600 dark:bg-sky-400',
     Icon: TrainFront,
+  },
+  crownclash: {
+    title: 'Crown Clash',
+    subtitle: 'Arena, Karten-Deck, Türme & Elixier werden vorbereitet…',
+    accentBg: 'bg-amber-600/12 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+    barClass: 'bg-amber-600 dark:bg-amber-400',
+    Icon: Crown,
   },
   casino: {
     title: 'Grand Salon Casino',

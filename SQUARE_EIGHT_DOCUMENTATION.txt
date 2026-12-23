@@ -68,6 +68,11 @@ overlays, and all 16 playable game modules (`ArcadeGameId`):
   18. `metrodash`  -> `src/components/MetroDashGameWorkspace.tsx`  + `src/metrodash/metroEngine.ts`
                       + `src/metrodash/metroModels.ts` + `src/utils/metroDashAudio.ts`
                       + `src/types/metrodash.ts` (local-only, 3D Endless Subway Runner)
+  19. `crownclash` -> `src/components/CrownClashGameWorkspace.tsx` + `src/components/CrownClashCardArt.tsx`
+                      + `src/engine/crownClashEngine.ts` + `src/engine/crownClashModels.ts`
+                      + `src/data/crownClashCards.ts` + `src/utils/crownClashAudio.ts`
+                      + `src/types/crownclash.ts`
+                      (local-only, Real-Time Card Arena / Lane Battler)
 
 Core Architectural Principles:
 - Client-side first & offline-capable: Stockfish 19 WASM, all 2D/3D engines,
@@ -794,6 +799,7 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - `grand_salon_casino_v3`             -> Embedded Grand Salon Casino bankroll & state
 - `squareeight_pixelpfad_v1`          -> Pixelpfad unlocked level (0..11), stars, highscores
 - `squareeight_metrodash_v1`          -> Metro Dash 3D highscore, best distance, coins, hoverboards, unlocked/equipped skins & audio prefs
+- `squareeight_crownclash_v1`         -> Crown Clash trophies, best trophies, wins/losses/draws, crowns, gold, 8-card deck, card levels, selected arena, chests & audio prefs
 - `squareeight_my_leaderboard_v1`       -> Cached local leaderboard snapshot
 - `squareeight_leaderboards_cache_v1`   -> Cached public leaderboard rankings
 - `squareeight_leaderboard_champions_v1`-> Cached category champions
@@ -871,6 +877,43 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
     shop-only Hoverboards (start with 0, no track drops, double-click/double-tap
     to activate), 5 skins, tabbed Coin Shop, swipe + keyboard controls,
     procedural Web Audio SFX & music, and software-GL pacing.
+
+- `crownclash` (Crown Clash 3D — Real-Time Lane-Battler / Card Arena):
+  * `src/components/CrownClashGameWorkspace.tsx`, `src/components/CrownClashCardArt.tsx`,
+    `src/engine/crownClashEngine.ts`, `src/engine/crownClashModels.ts`,
+    `src/data/crownClashCards.ts`, `src/utils/crownClashAudio.ts`,
+    `src/types/crownclash.ts`.
+  * Local-only (`localStorage` key `squareeight_crownclash_v1`, excluded from
+    `AdminControlledGameId` and `firestore.rules`).
+  * 18×32 two-bridge medieval courtyard **Three.js PBR 3D** arena with
+    gradient shader sky dome, distant hills, bump-mapped brick castle walls &
+    towers, flickering bridge braziers with additive glow halos, soft ground
+    contact shadows, lily pads, wildflowers, crystalline freeze shells,
+    `RoomEnvironment` PMREM reflections, ground-plane raycast deploy,
+    `3D` / `High` camera toggle, and software-GL `afterDraw` pacing.
+  * **20 playable cards** (Knight, Archers, Giant, Goblins, Musketeer, Sky
+    Drake, Boar Rider, Valkyrie, Bone Horde, Iron Cannon, Fireball, Storm Zap,
+    P.E.K.K.A., Flame Wizard, Sky Imps ×3, Lancer Prince w/ 2× Charge, Grave
+    Witch w/ Skeleton summons, Stone Golem w/ death explosion & Golemite split,
+    Arc Tesla anti-air tower, and Frost Nova Freeze spell), Starter-Deck-Only
+    Collection System (players initially own only the 8 cards in
+    `DEFAULT_CROWN_CLASH_DECK`, remaining 12 cards are locked and drawn via
+    Wooden, Silver, Golden battle chests or Gold shop chests; Golden chest 100%
+    guarantees new card unlocks while unowned cards remain), celebratory Chest
+    Reveal modal with card showcase & level-up bonuses, 8-card Deck Builder
+    with Gold upgrades (Lv 1–10), **4 architecturally distinct 3D Arenas**
+    with custom sky/fog/lighting & procedural textures (`Sunlit Courtyard`:
+    emerald-tiled wooden spectator pavilions w/ red north & blue south trim,
+    east wooden cliff stairway, pale grey bridge boulders, golden-post wood
+    bridges & 2 giant stone guardian statues; `Stone Keep`: tall crenellated
+    castle walls, watchtowers, portcullis arches, iron-bound bridges & barrels;
+    `River Citadel`: stepped sandstone ziggurat temples, bamboo/rope bridges w/
+    totems, pink lotus lily pads, obelisks & jungle palms; `Royal Summit`: white
+    marble colonnades w/ gold-domed cupolas, crystal-gold bridges, golden royal
+    archways, frost crystals & snow-capped peaks), Wooden/Silver/Golden chests,
+    dynamic pocket deployment, 2× Elixir & Sudden Death Overtime, pointer
+    drag-and-drop/tap deploy + `1–4` hotkeys, custom SVG card portraits, and
+    procedural Web Audio SFX.
 
 
 ================================================================================

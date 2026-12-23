@@ -2,7 +2,7 @@ import type { DailyChallengeMetric } from './arcade';
 
 export type AdminBannerTone = 'info' | 'event' | 'warning';
 
-export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino';
+export type AdminControlledGameId = 'chess' | 'drift' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'casino' | 'pixelpfad' | 'metrodash' | 'crownclash';
 
 export type AdminActiveArea = 'hub' | AdminControlledGameId;
 
@@ -488,6 +488,9 @@ export const ADMIN_CONTROLLED_GAMES: {
   { id: 'brickblitz', label: 'Brick Blitz', subtitle: '12-Level Brick Breaker & Power-Ups' },
   { id: 'dinorunner', label: 'Dino Runner', subtitle: 'Pixel Endless Runner · T-Rex, Flieger & Rakete' },
   { id: 'casino', label: 'Grand Salon Casino', subtitle: 'Spielautomat, Blackjack & Europäisches Roulette' },
+  { id: 'pixelpfad', label: "Pixelpfad (Jump'n'Run)", subtitle: 'Pixel Precision Platformer & Coin Run' },
+  { id: 'metrodash', label: 'Metro Dash 3D', subtitle: 'Subway Surfers-style 3D Endless Runner' },
+  { id: 'crownclash', label: 'Crown Clash 3D', subtitle: 'Real-time 3D Card Strategy Tower Defense' },
 ];
 
 export const DEFAULT_UPDATE_MESSAGE =

@@ -38,6 +38,9 @@ const GAME_TITLES: Record<AdminControlledGameId, string> = {
   brickblitz: 'Brick Blitz',
   dinorunner: 'Dino Runner',
   casino: 'Grand Salon Casino',
+  pixelpfad: "Pixelpfad (Jump'n'Run)",
+  metrodash: 'Metro Dash 3D',
+  crownclash: 'Crown Clash 3D',
 };
 
 const POOL_BALL_COLORS: Record<number, string> = {

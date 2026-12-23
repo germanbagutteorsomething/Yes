@@ -138,6 +138,9 @@ const PixelpfadGameWorkspace = lazy(() =>
 const MetroDashGameWorkspace = lazy(() =>
   chunkLoaders.metrodash().then((m) => ({ default: m.MetroDashGameWorkspace }))
 );
+const CrownClashGameWorkspace = lazy(() =>
+  chunkLoaders.crownclash().then((m) => ({ default: m.CrownClashGameWorkspace }))
+);
 const CasinoGameWorkspace = lazy(() =>
   chunkLoaders.casino().then((m) => ({ default: m.CasinoGameWorkspace }))
 );
@@ -523,7 +526,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'casino'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'crownclash' | 'casino'>('hub');
   const [allGamesMenuOpen, setAllGamesMenuOpen] = useState(false);
   const allGamesMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
@@ -1166,7 +1169,7 @@ export default function App() {
       void publishOnlinePresence({
         user: firebaseUser,
         nickname: onlineNickname,
-        activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'leaderboards' ? 'hub' : activeGame,
+        activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'crownclash' || activeGame === 'leaderboards' ? 'hub' : activeGame,
       });
     };
     sendBeat();
@@ -5919,6 +5922,15 @@ export default function App() {
     setActiveGame('metrodash');
   }, []);
 
+  const handleSelectCrownClash = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('crownclash');
+  }, []);
+
   const handleSelectCasino = useCallback(() => {
     engineAbortRef.current?.abort();
     hintAbortRef.current?.abort();
@@ -5951,7 +5963,7 @@ export default function App() {
         void publishOnlinePresence({
           user: firebaseUser,
           nickname: saved,
-          activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'leaderboards' ? 'hub' : activeGame,
+          activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'crownclash' || activeGame === 'leaderboards' ? 'hub' : activeGame,
         });
       }
       return saved;
@@ -6049,7 +6061,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'casino';
+    id: 'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'crownclash' | 'casino';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -6169,6 +6181,12 @@ export default function App() {
       onClick: handleSelectMetroDash,
     },
     {
+      id: 'crownclash',
+      label: 'Crown Clash',
+      icon: <Crown className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectCrownClash,
+    },
+    {
       id: 'casino',
       label: 'Grand Salon',
       icon: <Spade className="w-3.5 h-3.5" aria-hidden="true" />,
@@ -6194,6 +6212,7 @@ export default function App() {
     activeGame !== 'leaderboards' &&
     activeGame !== 'pixelpfad' &&
     activeGame !== 'metrodash' &&
+    activeGame !== 'crownclash' &&
     globalArcadeConfig.disabledGames.includes(activeGame) &&
     !adminStatus.isAdmin;
 
@@ -6596,7 +6615,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'leaderboards' || activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'casino' ? (
+            ) : activeGame === 'leaderboards' || activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'crownclash' || activeGame === 'casino' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -6823,6 +6842,7 @@ export default function App() {
             onSelectDinoRunner={handleSelectDinoRunner}
             onSelectPixelpfad={handleSelectPixelpfad}
             onSelectMetroDash={handleSelectMetroDash}
+            onSelectCrownClash={handleSelectCrownClash}
             onSelectCasino={handleSelectCasino}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={handleToggleDarkMode}
@@ -7073,6 +7093,12 @@ export default function App() {
         {activeGame === 'metrodash' && (
           <Suspense fallback={<GameLoadingScreen scene="metrodash" />}>
             <MetroDashGameWorkspace onBackToHub={handleSelectHub} />
+          </Suspense>
+        )}
+
+        {activeGame === 'crownclash' && (
+          <Suspense fallback={<GameLoadingScreen scene="crownclash" />}>
+            <CrownClashGameWorkspace onBackToHub={handleSelectHub} />
           </Suspense>
         )}
 
@@ -9018,7 +9044,7 @@ export default function App() {
             onClose={() => setReportModalOpen(false)}
             user={firebaseUser}
             playerName={onlineNickname}
-            currentArea={activeGame === 'leaderboards' || activeGame === 'pixelpfad' || activeGame === 'metrodash' ? 'hub' : activeGame}
+            currentArea={activeGame === 'leaderboards' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'crownclash' ? 'hub' : activeGame}
             onEnsureAuth={async () => {
               if (auth.currentUser) return auth.currentUser;
               try {

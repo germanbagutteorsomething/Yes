@@ -88,6 +88,9 @@ const VALID_ACTIVE_AREAS = new Set<AdminActiveArea>([
   'brickblitz',
   'dinorunner',
   'casino',
+  'pixelpfad',
+  'metrodash',
+  'crownclash',
 ]);
 
 const VALID_QUEST_METRICS = new Set<DailyChallengeMetric>([
