@@ -31,6 +31,7 @@ import {
   Sun,
   Swords,
   Target,
+  TrainFront,
   Trophy,
   Unlock,
   Volume2,
@@ -66,6 +67,7 @@ import {
 import { GAME_VARIANTS, type AppView } from '../types/chess';
 import type { SkiMapId } from '../types/ski';
 import {
+  ARCADE_XP_CHANGED_EVENT,
   equipArcadeCosmetic,
   getChallengeMetricValue,
   getDailyChallenges,
@@ -83,6 +85,7 @@ import {
   loadBrickBlitzProgress,
   loadCasinoProgress,
   loadDinoRunnerProgress,
+  loadMetroDashProgress,
   loadPixelpfadProgress,
   loadBrawlProgress,
   loadChessElo,
@@ -138,6 +141,7 @@ interface GamesHubProps {
   onSelectBrickBlitz: () => void;
   onSelectDinoRunner: () => void;
   onSelectPixelpfad: () => void;
+  onSelectMetroDash: () => void;
   onSelectCasino: () => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -165,7 +169,7 @@ interface GamesHubProps {
   onPrefetchGame?: (key: PrefetchableGameKey) => void;
 }
 
-type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'casino';
+type SpotlightId = 'drift' | 'chess' | 'ski' | 'pool' | 'heist' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'casino';
 
 export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectChess,
@@ -184,6 +188,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
   onSelectBrickBlitz,
   onSelectDinoRunner,
   onSelectPixelpfad,
+  onSelectMetroDash,
   onSelectCasino,
   darkMode,
   onToggleDarkMode,
@@ -225,7 +230,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     return null;
   }, [adminStatus, isAdminUser]);
   const [spotlightId, setSpotlightId] = useState<SpotlightId>(
-    featuredSpotlight !== 'default' ? featuredSpotlight : 'pixelpfad'
+    featuredSpotlight !== 'default' ? featuredSpotlight : 'metrodash'
   );
   const [imgErrors, setImgErrors] = useState<Record<SpotlightId, boolean>>({
     drift: false,
@@ -244,6 +249,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     brickblitz: true,
     dinorunner: true,
     pixelpfad: true,
+    metrodash: true,
     casino: true,
   });
   const [arcade, setArcade] = useState<StoredArcadeState>(() => loadArcadeState());
@@ -268,6 +274,23 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       setSpotlightId(featuredSpotlight);
     }
   }, [featuredSpotlight]);
+
+  useEffect(() => {
+    const refreshArcade = () => {
+      setArcade(loadArcadeState());
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.key || e.key === 'squareeight_arcade_v1') {
+        refreshArcade();
+      }
+    };
+    window.addEventListener(ARCADE_XP_CHANGED_EVENT, refreshArcade);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(ARCADE_XP_CHANGED_EVENT, refreshArcade);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (!bonusQuest || !bonusQuest.enabled || !bonusQuest.title.trim()) {
@@ -311,6 +334,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     const brickblitz = loadBrickBlitzProgress();
     const dinorunner = loadDinoRunnerProgress();
     const pixelpfad = loadPixelpfadProgress();
+    const metrodash = loadMetroDashProgress();
     const casino = loadCasinoProgress();
     const chessElo = loadChessElo();
 
@@ -361,6 +385,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       brickblitz,
       dinorunner,
       pixelpfad,
+      metrodash,
       casino,
       chessElo,
     };
@@ -668,6 +693,19 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       icon: <Mountain className="w-12 h-12 text-amber-300 opacity-90" aria-hidden="true" />,
       onLaunch: onSelectPixelpfad,
     },
+    metrodash: {
+      id: 'metrodash',
+      shortLabel: 'Metro Dash',
+      title: 'Metro Dash 3D',
+      kicker: '3D Endless Runner · 3 Gleise · Hoverboards & Skins',
+      hook: 'Weiche rasenden Zügen aus, laufe über Zugdächer, sammle Münzen, Magnet & Jetpack und schalte 5 Runner-Skins frei!',
+      ctaLabel: 'Metro Dash spielen',
+      cover: '',
+      alt: 'Metro Dash 3D endless subway runner with sunlit tracks, approaching train, coins, and city skyline',
+      fallbackGradient: 'from-[#0284C7] via-[#0EA5E9] to-[#065F46]',
+      icon: <TrainFront className="w-12 h-12 text-amber-300 opacity-95" aria-hidden="true" />,
+      onLaunch: onSelectMetroDash,
+    },
     casino: {
       id: 'casino',
       shortLabel: 'Grand Salon',
@@ -683,9 +721,10 @@ export const GamesHub: React.FC<GamesHubProps> = ({
     },
   };
 
+  const totalGamesCount = Object.keys(spotlightGames).length;
   const activeSpotlight = spotlightGames[spotlightId];
   const isGameOffline = (id: SpotlightId) =>
-    id !== 'pixelpfad' && disabledGames.includes(id);
+    id !== 'pixelpfad' && id !== 'metrodash' && disabledGames.includes(id);
   const spotlightOffline = isGameOffline(activeSpotlight.id);
 
   const handleUnlock = (unlockId: string) => {
@@ -759,7 +798,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500 dark:text-stone-400">
               <span className="font-medium text-stone-700 dark:text-stone-200">SquareEight Arcade <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400 font-semibold">v1.0</span></span>
               <span aria-hidden="true">·</span>
-              <span>11 Games</span>
+              <span>{totalGamesCount} Games</span>
               <span aria-hidden="true">·</span>
               <span>Offline &amp; Online Ready</span>
             </div>
@@ -1061,7 +1100,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
               {/* Interactive Spotlight Picker */}
               <div className="space-y-4">
                 <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-stone-100 dark:bg-stone-900 p-1 border border-stone-200/70 dark:border-stone-800">
-                  {(['pixelpfad', 'casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
+                  {(['metrodash', 'pixelpfad', 'casino', 'dinorunner', 'brickblitz', 'blockblast', 'batcave', 'autobahn', 'hookshot', 'sketch', 'referee', 'striker', 'drift', 'brawl', 'chess', 'ski', 'pool', 'heist'] as SpotlightId[]).map((id) => {
                     const active = spotlightId === id;
                     return (
                       <button
@@ -1109,7 +1148,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                     href="#arcade-games"
                     className="inline-flex items-center gap-1.5 px-2 py-2 text-sm font-medium text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>Browse all 11 games</span>
+                    <span>Browse all {totalGamesCount} games</span>
                   </a>
                 </div>
               </div>
@@ -2885,6 +2924,127 @@ export const GamesHub: React.FC<GamesHubProps> = ({
                   className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-emerald-600 dark:hover:bg-emerald-500 dark:hover:text-white transition-colors whitespace-nowrap"
                 >
                   <span>Pixelpfad spielen</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </article>
+
+          {/* Card 18: Metro Dash 3D Endless Runner */}
+          <article
+            onPointerEnter={() => onPrefetchGame?.('metrodash')}
+            onFocus={() => onPrefetchGame?.('metrodash')}
+            className="group flex flex-col rounded-2xl border border-stone-200/80 dark:border-stone-800/80 bg-white dark:bg-[#161614] overflow-hidden transition-colors hover:border-sky-500/60"
+          >
+            <div className="relative h-44 w-full overflow-hidden bg-gradient-to-b from-[#38bdf8] via-[#7dd3fc] to-[#e0f2fe]">
+              <svg
+                viewBox="0 0 400 180"
+                className="h-full w-full"
+                preserveAspectRatio="xMidYMid slice"
+                aria-hidden="true"
+              >
+                <defs>
+                  <linearGradient id="mdSky" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0284c7" />
+                    <stop offset="65%" stopColor="#38bdf8" />
+                    <stop offset="100%" stopColor="#bae6fd" />
+                  </linearGradient>
+                  <linearGradient id="mdBallast" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#64748b" />
+                    <stop offset="100%" stopColor="#334155" />
+                  </linearGradient>
+                </defs>
+                <rect width="400" height="180" fill="url(#mdSky)" />
+                {/* City Skyline */}
+                <g fill="#1e3a8a" opacity="0.28">
+                  <rect x="0" y="54" width="44" height="60" />
+                  <rect x="48" y="34" width="38" height="80" />
+                  <rect x="92" y="62" width="34" height="52" />
+                  <rect x="276" y="42" width="42" height="72" />
+                  <rect x="322" y="26" width="38" height="88" />
+                  <rect x="364" y="52" width="36" height="62" />
+                </g>
+                {/* Perspective Track Bed */}
+                <polygon points="155,88 245,88 395,180 5,180" fill="url(#mdBallast)" />
+                {/* Rails */}
+                <g stroke="#e2e8f0" strokeWidth="2.5" opacity="0.9">
+                  <line x1="168" y1="88" x2="62" y2="180" />
+                  <line x1="184" y1="88" x2="112" y2="180" />
+                  <line x1="194" y1="88" x2="178" y2="180" />
+                  <line x1="206" y1="88" x2="222" y2="180" />
+                  <line x1="216" y1="88" x2="288" y2="180" />
+                  <line x1="232" y1="88" x2="338" y2="180" />
+                </g>
+                {/* Catenary Gantry */}
+                <path d="M90,120 L90,34 L310,34 L310,120" fill="none" stroke="#334155" strokeWidth="4" />
+                {/* Approaching Train on Left Lane */}
+                <g>
+                  <polygon points="122,72 172,72 162,130 92,130" fill="#ef4444" />
+                  <rect x="116" y="76" width="46" height="22" rx="3" fill="#0f172a" />
+                  <rect x="118" y="106" width="42" height="10" rx="2" fill="#f8fafc" opacity="0.9" />
+                  <circle cx="116" cy="122" r="4" fill="#fef08a" />
+                  <circle cx="152" cy="122" r="4" fill="#fef08a" />
+                </g>
+                {/* Gold Coins Arc */}
+                <g fill="#facc15" stroke="#b45309" strokeWidth="1.5">
+                  <circle cx="200" cy="108" r="5" />
+                  <circle cx="200" cy="122" r="6" />
+                  <circle cx="200" cy="138" r="7" />
+                </g>
+                {/* Runner Silhouette & Hoverboard on Right Lane */}
+                <g>
+                  <ellipse cx="268" cy="156" rx="18" ry="5" fill="#10b981" />
+                  <rect x="260" y="128" width="16" height="18" rx="4" fill="#10b981" />
+                  <circle cx="268" cy="119" r="7" fill="#fed7aa" />
+                  <path d="M260,117 Q268,108 276,117" fill="#0f172a" />
+                  <rect x="259" y="146" width="7" height="10" rx="2" fill="#1e3a8a" />
+                  <rect x="270" y="146" width="7" height="10" rx="2" fill="#1e3a8a" />
+                </g>
+                {/* Top Corner Accent Badge */}
+                <g transform="translate(14 14)">
+                  <rect width="108" height="24" rx="12" fill="#0f172a" opacity="0.72" />
+                  <text x="12" y="16" fill="#fef08a" fontSize="11" fontWeight="700" fontFamily="sans-serif">
+                    3D RUNNER
+                  </text>
+                </g>
+              </svg>
+            </div>
+
+            <div className="flex flex-1 flex-col justify-between p-5 gap-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-sky-700 dark:text-sky-400">
+                  <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>3D Arcade</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Touch &amp; Tastatur</span>
+                </div>
+                <h3 className="font-display text-xl font-bold tracking-tight text-stone-900 dark:text-stone-100">
+                  Metro Dash 3D
+                </h3>
+                <p className="text-sm text-stone-600 dark:text-stone-400 leading-relaxed">
+                  Rasender 3D-Endlosläufer auf drei Gleisen: Rampen, Zugdächer, Jetpack, Magnet, Hoverboards, 5 Skins &amp; Kontrolleur-Verfolgungsjagd.
+                </p>
+              </div>
+
+              <div className="space-y-4 pt-4 border-t border-stone-200/70 dark:border-stone-800/70">
+                <div className="flex items-center justify-between gap-2 text-xs text-stone-500 dark:text-stone-400 font-mono tabular-nums">
+                  <span>
+                    Rekord{' '}
+                    <strong className="text-stone-900 dark:text-stone-100">
+                      {summary.metrodash.highScore.toLocaleString('de-DE')}
+                    </strong>
+                  </span>
+                  <span>
+                    {summary.metrodash.bestDistanceM} m · {summary.metrodash.totalCoins} Münzen
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onSelectMetroDash}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-stone-900 dark:bg-stone-100 py-2.5 px-4 text-sm font-semibold text-white dark:text-stone-900 hover:bg-sky-600 dark:hover:bg-sky-500 dark:hover:text-white transition-colors whitespace-nowrap"
+                >
+                  <span>Metro Dash spielen</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>

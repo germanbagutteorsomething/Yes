@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from '../firebase';
+import { Chess, type Square } from 'chess.js';
 import {
   TIME_CONTROLS,
   type CrazyhouseSetupMode,
@@ -23,11 +24,23 @@ import {
   type GameVariant,
   type MoveRecord,
   type PlayerColor,
+  type PromotionPiece,
   type SideChoice,
   type TimeControlId,
 } from '../types/chess';
 import { buildAppInviteUrl } from '../utils/appUrl';
-import { generateVariantStartFen } from '../utils/variants';
+import { executeBombMoveOnChess } from '../utils/bombChess';
+import { recordChessBugAbuseAttempt } from '../utils/chessAbuseMonitor';
+import {
+  computeCrazyhouseState,
+  executeCrazyhouseDropOnChess,
+  parseCrazyhouseDropNotation,
+} from '../utils/crazyhouse';
+import {
+  evaluateVariantGameEnd,
+  generateVariantStartFen,
+  isVariantMoveLegal,
+} from '../utils/variants';
 
 export type OnlineGameStatus = 'open' | 'active' | 'finished' | 'aborted';
 export type OnlineVisibility = 'public' | 'link';
@@ -133,6 +146,10 @@ export function buildChallengeInviteUrl(gameId: string): string {
   return buildAppInviteUrl('room', gameId);
 }
 
+function sanitizeTokenField(val: string, maxLen: number): string {
+  return String(val ?? '').replace(/\|/g, '').trim().slice(0, maxLen);
+}
+
 export function encodeMoveRecordToken(m: MoveRecord): string {
   const flags = [
     m.isCheck ? '1' : '0',
@@ -141,7 +158,16 @@ export function encodeMoveRecordToken(m: MoveRecord): string {
     m.isCastle ? '1' : '0',
     m.isPromotion ? '1' : '0',
   ].join('');
-  return `${m.ply}|${m.san}|${m.lan}|${m.from}|${m.to}|${m.fen}|${m.color}|${flags}`;
+  return [
+    m.ply,
+    sanitizeTokenField(m.san, 32),
+    sanitizeTokenField(m.lan, 20),
+    sanitizeTokenField(m.from, 4),
+    sanitizeTokenField(m.to, 4),
+    sanitizeTokenField(m.fen, 160),
+    m.color === 'b' ? 'b' : 'w',
+    flags,
+  ].join('|');
 }
 
 export function decodeMoveRecordToken(token: string): MoveRecord {
@@ -560,6 +586,233 @@ export async function cancelOnlineChallenge(gameId: string): Promise<void> {
   }
 }
 
+const CLOCK_DRIFT_TOLERANCE_MS = 1500;
+const TIMEOUT_GRACE_MS = 3500;
+
+function getCallerColor(game: OnlineChessGame, uid: string | undefined): PlayerColor | null {
+  if (!uid) return null;
+  if (game.whiteUid === uid) return 'w';
+  if (game.blackUid === uid) return 'b';
+  return null;
+}
+
+function getPlayerNameForUid(game: OnlineChessGame, uid: string): string {
+  if (game.hostUid === uid) return game.hostName;
+  if (game.guestUid === uid) return game.guestName;
+  return 'Player';
+}
+
+function validateAndComputeOnlineMove(
+  serverGame: OnlineChessGame,
+  move: MoveRecord,
+  nextFen: string,
+  nextTurn: PlayerColor,
+  result: GameResult | null
+): {
+  ok: true;
+  authoritativeFen: string;
+  authoritativeTurn: PlayerColor;
+  authoritativeMove: MoveRecord;
+  authoritativeResult: GameResult | null;
+} | {
+  ok: false;
+  code: 'illegal-move' | 'out-of-pocket-drop' | 'fake-result' | 'turn-skip-attempt';
+  reason: string;
+} {
+  const expectedColor = serverGame.turn;
+  const expectedOpp: PlayerColor = expectedColor === 'w' ? 'b' : 'w';
+  if (move.color !== expectedColor || nextTurn !== expectedOpp || move.ply !== serverGame.ply + 1) {
+    return {
+      ok: false,
+      code: 'turn-skip-attempt',
+      reason: 'Move color, turn, or ply does not match server state.',
+    };
+  }
+
+  const decodedHistory = serverGame.moves.map(decodeMoveRecordToken);
+  const sim = new Chess();
+  try {
+    sim.load(serverGame.fen, { skipValidation: true });
+  } catch {
+    return {
+      ok: false,
+      code: 'illegal-move',
+      reason: 'Server board position could not be loaded for validation.',
+    };
+  }
+
+  let validatedMove: MoveRecord;
+
+  if (serverGame.variant === 'crazyhouse') {
+    const drop = parseCrazyhouseDropNotation(move.lan || move.san);
+    if (drop) {
+      const chState = computeCrazyhouseState(
+        serverGame.startFen,
+        decodedHistory,
+        serverGame.crazyhouseSetup
+      );
+      if ((chState[expectedColor][drop.piece] ?? 0) <= 0) {
+        return {
+          ok: false,
+          code: 'out-of-pocket-drop',
+          reason: `Attempted Crazyhouse drop @${drop.piece}${drop.to} without piece in pocket.`,
+        };
+      }
+      const dropped = executeCrazyhouseDropOnChess(sim, drop.piece, drop.to, chState[expectedOpp]);
+      if (!dropped) {
+        return {
+          ok: false,
+          code: 'illegal-move',
+          reason: `Illegal Crazyhouse drop ${move.lan} rejected.`,
+        };
+      }
+      validatedMove = {
+        ply: serverGame.ply + 1,
+        san: dropped.san,
+        lan: dropped.lan,
+        from: drop.to,
+        to: drop.to,
+        fen: dropped.fen,
+        color: dropped.color,
+        isCheck: dropped.isCheck,
+        isCheckmate: dropped.isCheckmate,
+        isCapture: false,
+        isCastle: false,
+        isPromotion: false,
+      };
+    } else {
+      const from = move.from as Square;
+      const to = move.to as Square;
+      const promo = move.lan.length === 5 ? (move.lan[4] as PromotionPiece) : undefined;
+      const legal = isVariantMoveLegal(sim, from, to, 'crazyhouse');
+      if (legal.length === 0) {
+        return {
+          ok: false,
+          code: 'illegal-move',
+          reason: `Illegal Crazyhouse move ${move.lan} rejected.`,
+        };
+      }
+      const executed = sim.move({ from, to, promotion: promo });
+      validatedMove = {
+        ply: serverGame.ply + 1,
+        san: executed.san,
+        lan: executed.lan,
+        from: executed.from,
+        to: executed.to,
+        fen: sim.fen(),
+        color: executed.color,
+        isCheck: sim.isCheck(),
+        isCheckmate: sim.isCheckmate(),
+        isCapture: executed.isCapture(),
+        isCastle: executed.isKingsideCastle() || executed.isQueensideCastle(),
+        isPromotion: executed.isPromotion(),
+      };
+    }
+  } else if (serverGame.variant === 'bomb') {
+    const promo = move.lan.length === 5 ? (move.lan[4] as PromotionPiece) : undefined;
+    const bombExec = executeBombMoveOnChess(sim, {
+      from: move.from as Square,
+      to: move.to as Square,
+      promotion: promo,
+    });
+    if (!bombExec) {
+      return {
+        ok: false,
+        code: 'illegal-move',
+        reason: `Illegal Bomb Chess move ${move.lan} rejected.`,
+      };
+    }
+    validatedMove = {
+      ply: serverGame.ply + 1,
+      san: bombExec.san,
+      lan: bombExec.move.lan,
+      from: bombExec.move.from,
+      to: bombExec.move.to,
+      fen: sim.fen(),
+      color: bombExec.move.color,
+      isCheck: bombExec.isCheck,
+      isCheckmate: bombExec.isCheckmate,
+      isCapture: bombExec.move.isCapture(),
+      isCastle: bombExec.move.isKingsideCastle() || bombExec.move.isQueensideCastle(),
+      isPromotion: bombExec.move.isPromotion(),
+    };
+  } else {
+    const from = move.from as Square;
+    const to = move.to as Square;
+    const promo = move.lan.length === 5 ? (move.lan[4] as PromotionPiece) : undefined;
+    const legal = isVariantMoveLegal(sim, from, to, serverGame.variant);
+    if (legal.length === 0) {
+      return {
+        ok: false,
+        code: 'illegal-move',
+        reason: `Illegal move ${move.lan || move.san} rejected for ${serverGame.variant}.`,
+      };
+    }
+    let executed;
+    try {
+      executed = sim.move({ from, to, promotion: promo });
+    } catch {
+      return {
+        ok: false,
+        code: 'illegal-move',
+        reason: `Invalid move specification ${move.lan || move.san}.`,
+      };
+    }
+    validatedMove = {
+      ply: serverGame.ply + 1,
+      san: executed.san,
+      lan: executed.lan,
+      from: executed.from,
+      to: executed.to,
+      fen: sim.fen(),
+      color: executed.color,
+      isCheck: sim.isCheck(),
+      isCheckmate: sim.isCheckmate(),
+      isCapture: executed.isCapture(),
+      isCastle: executed.isKingsideCastle() || executed.isQueensideCastle(),
+      isPromotion: executed.isPromotion(),
+    };
+  }
+
+  const authoritativeFen = sim.fen().slice(0, 160);
+  const authPlacement = authoritativeFen.split(' ')[0];
+  const clientPlacement = nextFen.trim().split(' ')[0];
+  if (clientPlacement !== authPlacement) {
+    return {
+      ok: false,
+      code: 'illegal-move',
+      reason: 'Submitted board FEN does not match legal move result.',
+    };
+  }
+
+  const nextHistory = [...decodedHistory, validatedMove];
+  const authoritativeResult = evaluateVariantGameEnd(
+    sim,
+    serverGame.variant,
+    nextHistory,
+    undefined,
+    serverGame.startFen,
+    serverGame.crazyhouseSetup
+  );
+
+  // Reject forged win/draw claims when authoritative evaluation disagrees
+  if (result && (!authoritativeResult || result.winner !== authoritativeResult.winner)) {
+    return {
+      ok: false,
+      code: 'fake-result',
+      reason: `Forged end result (${result.winner}/${result.reason}) rejected.`,
+    };
+  }
+
+  return {
+    ok: true,
+    authoritativeFen,
+    authoritativeTurn: sim.turn(),
+    authoritativeMove: validatedMove,
+    authoritativeResult,
+  };
+}
+
 export async function submitOnlineMove(params: {
   game: OnlineChessGame;
   callerUid: string;
@@ -592,6 +845,15 @@ export async function submitOnlineMove(params: {
       const expectedActiveUid =
         serverGame.turn === 'w' ? serverGame.whiteUid : serverGame.blackUid;
       if (expectedActiveUid !== callerUid) {
+        if (serverGame.whiteUid === callerUid || serverGame.blackUid === callerUid) {
+          recordChessBugAbuseAttempt({
+            code: 'turn-skip-attempt',
+            reportedUid: callerUid,
+            reportedName: getPlayerNameForUid(serverGame, callerUid),
+            gameId: serverGame.id,
+            detail: `Tried to move on ply ${expectedPly} while turn belongs to ${serverGame.turn}.`,
+          });
+        }
         throw new OnlineSyncConflictError('Board updated by opponent — resyncing.', serverGame);
       }
 
@@ -603,31 +865,92 @@ export async function submitOnlineMove(params: {
         throw new OnlineSyncConflictError('Maximum 500-ply move limit reached — agree to a draw.', serverGame);
       }
 
-      const nextMoves = [...serverGame.moves, encodeMoveRecordToken(move)].slice(0, 500);
+      const validation = validateAndComputeOnlineMove(
+        serverGame,
+        move,
+        nextFen,
+        nextTurn,
+        result
+      );
+      if (!validation.ok) {
+        recordChessBugAbuseAttempt({
+          code: validation.code,
+          reportedUid: callerUid,
+          reportedName: getPlayerNameForUid(serverGame, callerUid),
+          gameId: serverGame.id,
+          detail: validation.reason,
+        });
+        throw new OnlineSyncConflictError(`Move rejected: ${validation.reason}`, serverGame);
+      }
+
+      // Clamp & validate clock monotonicity against server timestamps
+      let committedWhiteMs = safeWhiteMs;
+      let committedBlackMs = safeBlackMs;
+      if (serverGame.baseMs > 0) {
+        const mover = serverGame.turn;
+        const maxMoverMs = serverGame.perMove
+          ? Math.min(3600000, serverGame.baseMs + CLOCK_DRIFT_TOLERANCE_MS)
+          : Math.min(
+              3600000,
+              (mover === 'w' ? serverGame.whiteClockMs : serverGame.blackClockMs) +
+                serverGame.incrementMs +
+                CLOCK_DRIFT_TOLERANCE_MS
+            );
+        const maxOppMs =
+          (mover === 'w' ? serverGame.blackClockMs : serverGame.whiteClockMs) +
+          CLOCK_DRIFT_TOLERANCE_MS;
+
+        const submittedMoverMs = mover === 'w' ? safeWhiteMs : safeBlackMs;
+        const submittedOppMs = mover === 'w' ? safeBlackMs : safeWhiteMs;
+
+        if (submittedMoverMs > maxMoverMs || submittedOppMs > maxOppMs) {
+          recordChessBugAbuseAttempt({
+            code: 'clock-inflation',
+            reportedUid: callerUid,
+            reportedName: getPlayerNameForUid(serverGame, callerUid),
+            gameId: serverGame.id,
+            detail: `Clock jump W:${serverGame.whiteClockMs}->${safeWhiteMs} B:${serverGame.blackClockMs}->${safeBlackMs}`,
+          });
+          committedWhiteMs = Math.min(safeWhiteMs, mover === 'w' ? maxMoverMs : maxOppMs);
+          committedBlackMs = Math.min(safeBlackMs, mover === 'b' ? maxMoverMs : maxOppMs);
+        }
+        // Keep opponent's server clock authoritative when mover plays
+        if (mover === 'w') {
+          committedBlackMs = serverGame.blackClockMs;
+          committedWhiteMs = Math.min(committedWhiteMs, serverGame.perMove ? serverGame.baseMs : serverGame.whiteClockMs + serverGame.incrementMs);
+        } else {
+          committedWhiteMs = serverGame.whiteClockMs;
+          committedBlackMs = Math.min(committedBlackMs, serverGame.perMove ? serverGame.baseMs : serverGame.blackClockMs + serverGame.incrementMs);
+        }
+      }
+
+      const authMove = validation.authoritativeMove;
+      const authResult = validation.authoritativeResult;
+      const nextMoves = [...serverGame.moves, encodeMoveRecordToken(authMove)].slice(0, 500);
       const nextPly = serverGame.ply + 1;
-      const nextStatus: OnlineGameStatus = result ? 'finished' : 'active';
-      const nextWinner: OnlineChessGame['winner'] = result ? result.winner : '';
-      const nextEndReason: OnlineChessGame['endReason'] = result ? result.reason : '';
-      const nextEndHeadline = result ? result.headline.slice(0, 100) : '';
-      const nextEndDetail = result ? result.detail.slice(0, 180) : '';
+      const nextStatus: OnlineGameStatus = authResult ? 'finished' : 'active';
+      const nextWinner: OnlineChessGame['winner'] = authResult ? authResult.winner : '';
+      const nextEndReason: OnlineChessGame['endReason'] = authResult ? authResult.reason : '';
+      const nextEndHeadline = authResult ? authResult.headline.slice(0, 100) : '';
+      const nextEndDetail = authResult ? authResult.detail.slice(0, 180) : '';
 
       tx.update(ref, {
-        fen: nextFen.slice(0, 160),
-        turn: nextTurn,
+        fen: validation.authoritativeFen,
+        turn: validation.authoritativeTurn,
         ply: nextPly,
         moves: nextMoves,
-        lastMoveSan: move.san.slice(0, 32),
-        lastMoveLan: move.lan.slice(0, 20),
-        lastMoveFrom: move.from.slice(0, 4),
-        lastMoveTo: move.to.slice(0, 4),
-        lastMoveColor: move.color,
-        lastMoveIsCheck: move.isCheck,
-        lastMoveIsCheckmate: move.isCheckmate,
-        lastMoveIsCapture: move.isCapture,
-        lastMoveIsCastle: move.isCastle,
-        lastMoveIsPromotion: Boolean(move.isPromotion),
-        whiteClockMs: safeWhiteMs,
-        blackClockMs: safeBlackMs,
+        lastMoveSan: authMove.san.slice(0, 32),
+        lastMoveLan: authMove.lan.slice(0, 20),
+        lastMoveFrom: authMove.from.slice(0, 4),
+        lastMoveTo: authMove.to.slice(0, 4),
+        lastMoveColor: authMove.color,
+        lastMoveIsCheck: authMove.isCheck,
+        lastMoveIsCheckmate: authMove.isCheckmate,
+        lastMoveIsCapture: authMove.isCapture,
+        lastMoveIsCastle: authMove.isCastle,
+        lastMoveIsPromotion: Boolean(authMove.isPromotion),
+        whiteClockMs: Math.max(0, Math.round(committedWhiteMs)),
+        blackClockMs: Math.max(0, Math.round(committedBlackMs)),
         drawOfferBy: '',
         status: nextStatus,
         winner: nextWinner,
@@ -639,22 +962,22 @@ export async function submitOnlineMove(params: {
 
       return {
         ...serverGame,
-        fen: nextFen.slice(0, 160),
-        turn: nextTurn,
+        fen: validation.authoritativeFen,
+        turn: validation.authoritativeTurn,
         ply: nextPly,
         moves: nextMoves,
-        lastMoveSan: move.san.slice(0, 32),
-        lastMoveLan: move.lan.slice(0, 20),
-        lastMoveFrom: move.from.slice(0, 4),
-        lastMoveTo: move.to.slice(0, 4),
-        lastMoveColor: move.color,
-        lastMoveIsCheck: move.isCheck,
-        lastMoveIsCheckmate: move.isCheckmate,
-        lastMoveIsCapture: move.isCapture,
-        lastMoveIsCastle: move.isCastle,
-        lastMoveIsPromotion: Boolean(move.isPromotion),
-        whiteClockMs: safeWhiteMs,
-        blackClockMs: safeBlackMs,
+        lastMoveSan: authMove.san.slice(0, 32),
+        lastMoveLan: authMove.lan.slice(0, 20),
+        lastMoveFrom: authMove.from.slice(0, 4),
+        lastMoveTo: authMove.to.slice(0, 4),
+        lastMoveColor: authMove.color,
+        lastMoveIsCheck: authMove.isCheck,
+        lastMoveIsCheckmate: authMove.isCheckmate,
+        lastMoveIsCapture: authMove.isCapture,
+        lastMoveIsCastle: authMove.isCastle,
+        lastMoveIsPromotion: Boolean(authMove.isPromotion),
+        whiteClockMs: Math.max(0, Math.round(committedWhiteMs)),
+        blackClockMs: Math.max(0, Math.round(committedBlackMs)),
         drawOfferBy: '' as const,
         status: nextStatus,
         winner: nextWinner,
@@ -686,8 +1009,28 @@ export async function sendOnlineDrawOffer(
       if (!snap.exists()) return;
       const serverGame = docToOnlineGame(snap.data() as Record<string, unknown>);
       if (serverGame.status !== 'active') return;
-      if (callerUid && serverGame.whiteUid !== callerUid && serverGame.blackUid !== callerUid) {
+      const callerColor = getCallerColor(serverGame, callerUid);
+      if (!callerColor) {
         throw new OnlineSyncConflictError('Only match participants can offer or respond to a draw.', serverGame);
+      }
+      if (color !== '' && color !== callerColor) {
+        recordChessBugAbuseAttempt({
+          code: 'unilateral-draw',
+          reportedUid: callerUid,
+          reportedName: callerUid ? getPlayerNameForUid(serverGame, callerUid) : 'Player',
+          gameId: serverGame.id,
+          detail: `Tried to send drawOfferBy=${color} as ${callerColor}.`,
+        });
+        throw new OnlineSyncConflictError('Invalid draw offer side.', serverGame);
+      }
+      if (color === callerColor) {
+        recordChessBugAbuseAttempt({
+          code: 'draw-offer-spam',
+          reportedUid: callerUid,
+          reportedName: callerUid ? getPlayerNameForUid(serverGame, callerUid) : 'Player',
+          gameId: serverGame.id,
+          detail: 'Repeated rapid draw offers.',
+        });
       }
       if (serverGame.drawOfferBy === color) return;
       tx.update(ref, {
@@ -713,8 +1056,6 @@ export async function finishOnlineGame(params: {
 }): Promise<OnlineChessGame | null> {
   const path = `chessGames/${params.gameId}`;
   const ref = doc(db, 'chessGames', params.gameId);
-  const safeWhiteMs = safeClockMs(params.whiteClockMs);
-  const safeBlackMs = safeClockMs(params.blackClockMs);
   const callerUid = auth.currentUser?.uid;
   try {
     return await runTransaction(db, async (tx) => {
@@ -724,12 +1065,87 @@ export async function finishOnlineGame(params: {
       if (serverGame.status !== 'active') {
         return serverGame;
       }
-      if (callerUid && serverGame.whiteUid !== callerUid && serverGame.blackUid !== callerUid) {
+      const callerColor = getCallerColor(serverGame, callerUid);
+      if (!callerColor) {
         throw new OnlineSyncConflictError('Only match participants can end this online match.', serverGame);
       }
-      if (params.reason === 'timeout' && params.loserColor && serverGame.turn !== params.loserColor) {
-        return serverGame;
+      const oppColor: PlayerColor = callerColor === 'w' ? 'b' : 'w';
+
+      if (params.reason === 'resignation') {
+        // Players may only resign their own side
+        if (params.winner !== oppColor) {
+          recordChessBugAbuseAttempt({
+            code: 'forced-resign',
+            reportedUid: callerUid,
+            reportedName: callerUid ? getPlayerNameForUid(serverGame, callerUid) : 'Player',
+            gameId: serverGame.id,
+            detail: `Caller (${callerColor}) attempted resignation with winner=${params.winner}.`,
+          });
+          throw new OnlineSyncConflictError('You can only resign your own side.', serverGame);
+        }
+      } else if (params.reason === 'agreement') {
+        if (params.winner !== 'draw' || serverGame.drawOfferBy !== oppColor) {
+          recordChessBugAbuseAttempt({
+            code: 'unilateral-draw',
+            reportedUid: callerUid,
+            reportedName: callerUid ? getPlayerNameForUid(serverGame, callerUid) : 'Player',
+            gameId: serverGame.id,
+            detail: `Caller (${callerColor}) tried draw agreement while drawOfferBy='${serverGame.drawOfferBy}'.`,
+          });
+          throw new OnlineSyncConflictError('No active draw offer from your opponent.', serverGame);
+        }
+      } else if (params.reason === 'timeout') {
+        if (serverGame.baseMs <= 0 || serverGame.ply === 0) {
+          recordChessBugAbuseAttempt({
+            code: 'premature-timeout',
+            reportedUid: callerUid,
+            reportedName: callerUid ? getPlayerNameForUid(serverGame, callerUid) : 'Player',
+            gameId: serverGame.id,
+            detail: `Timeout claimed in untimed/unstarted game (baseMs=${serverGame.baseMs}, ply=${serverGame.ply}).`,
+          });
+          throw new OnlineSyncConflictError('Cannot claim timeout before the clock starts.', serverGame);
+        }
+        const loserColor = params.loserColor ?? serverGame.turn;
+        if (serverGame.turn !== loserColor) {
+          return serverGame;
+        }
+        const remainingMs =
+          loserColor === 'w' ? serverGame.whiteClockMs : serverGame.blackClockMs;
+        const elapsedMs = Math.max(0, Date.now() - serverGame.updatedAtMs);
+        if (remainingMs - elapsedMs > TIMEOUT_GRACE_MS) {
+          if (remainingMs - elapsedMs > 15_000) {
+            recordChessBugAbuseAttempt({
+              code: 'premature-timeout',
+              reportedUid: callerUid,
+              reportedName: callerUid ? getPlayerNameForUid(serverGame, callerUid) : 'Player',
+              gameId: serverGame.id,
+              detail: `Timeout claimed with ~${Math.round((remainingMs - elapsedMs) / 1000)}s remaining.`,
+            });
+          }
+          throw new OnlineSyncConflictError('Opponent still has time remaining on the server clock.', serverGame);
+        }
+        const expectedTimeoutWinner: PlayerColor = loserColor === 'w' ? 'b' : 'w';
+        if (params.winner !== expectedTimeoutWinner && params.winner !== 'draw') {
+          recordChessBugAbuseAttempt({
+            code: 'fake-result',
+            reportedUid: callerUid,
+            reportedName: callerUid ? getPlayerNameForUid(serverGame, callerUid) : 'Player',
+            gameId: serverGame.id,
+            detail: `Invalid timeout winner=${params.winner} for loser=${loserColor}.`,
+          });
+          throw new OnlineSyncConflictError('Invalid timeout result.', serverGame);
+        }
       }
+
+      const safeWhiteMs =
+        params.reason === 'timeout' && (params.loserColor ?? serverGame.turn) === 'w'
+          ? 0
+          : safeClockMs(serverGame.whiteClockMs, serverGame.baseMs);
+      const safeBlackMs =
+        params.reason === 'timeout' && (params.loserColor ?? serverGame.turn) === 'b'
+          ? 0
+          : safeClockMs(serverGame.blackClockMs, serverGame.baseMs);
+
       const nextHeadline = params.headline.slice(0, 100);
       const nextDetail = params.detail.slice(0, 180);
       tx.update(ref, {

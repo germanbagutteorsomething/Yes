@@ -18,7 +18,7 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import type { ArcadeGameId } from '../types/arcade';
+import { ARCADE_UNLOCKABLES, type ArcadeGameId } from '../types/arcade';
 import { ARCADE_XP_CHANGED_EVENT, loadArcadeState } from '../utils/arcadeProgress';
 import {
   loadAutobahnProgress,
@@ -1810,6 +1810,17 @@ export function applyManualStatsToLocalStorage(
 
   // 1. Arcade Core & Counters (`squareeight_arcade_v1`)
   const arcade = loadArcadeState();
+  const matchedTitleUnlock = stats.title
+    ? ARCADE_UNLOCKABLES.find(
+        (u) =>
+          u.category === 'profile-title' &&
+          u.targetId.toLowerCase() === stats.title.trim().toLowerCase()
+      )
+    : undefined;
+  const nextUnlockedIds =
+    matchedTitleUnlock && !arcade.unlockedIds.includes(matchedTitleUnlock.id)
+      ? [...arcade.unlockedIds, matchedTitleUnlock.id]
+      : arcade.unlockedIds;
   const nextArcade = {
     ...arcade,
     xp: stats.xp,
@@ -1817,6 +1828,7 @@ export function applyManualStatsToLocalStorage(
     streakDays: stats.streakDays,
     bestStreakDays: Math.max(stats.streakDays, Math.min(arcade.bestStreakDays, stats.streakDays)),
     equippedTitleId: stats.title,
+    unlockedIds: nextUnlockedIds,
     poolStats: {
       ...arcade.poolStats,
       wins: stats.poolWins,

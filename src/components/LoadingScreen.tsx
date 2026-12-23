@@ -20,6 +20,7 @@ import {
   Spade,
   Swords,
   Target,
+  TrainFront,
   Zap,
 } from 'lucide-react';
 
@@ -44,6 +45,7 @@ export type LoadingSceneKey =
   | 'brickblitz'
   | 'dinorunner'
   | 'pixelpfad'
+  | 'metrodash'
   | 'casino'
   | 'default';
 
@@ -196,6 +198,13 @@ const SCENE_META: Record<
     accentBg: 'bg-emerald-600/12 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
     barClass: 'bg-emerald-600 dark:bg-emerald-400',
     Icon: Mountain,
+  },
+  metrodash: {
+    title: 'Metro Dash 3D',
+    subtitle: '3D-Gleise, Züge, Hoverboards & Power-ups werden geladen…',
+    accentBg: 'bg-sky-600/12 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+    barClass: 'bg-sky-600 dark:bg-sky-400',
+    Icon: TrainFront,
   },
   casino: {
     title: 'Grand Salon Casino',

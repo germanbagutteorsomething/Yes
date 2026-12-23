@@ -178,7 +178,9 @@ export function getBombLegalMoves(chess: Chess, square?: Square): Move[] {
       sim.load(baseFen, { skipValidation: true });
       sim.move({ from: m.from, to: m.to, promotion: m.promotion });
       applyExplosionAfterMove(sim, m.to);
-      return !sim.isAttacked(ownKing, opp);
+      const survivingOwnKing = findKingSquareSafe(sim, mover);
+      if (!survivingOwnKing) return false;
+      return !sim.isAttacked(survivingOwnKing, opp);
     } catch {
       return false;
     }

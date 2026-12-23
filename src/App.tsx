@@ -50,6 +50,7 @@ import {
   Sun,
   Swords,
   Target,
+  TrainFront,
   Trophy,
   Undo2,
   Volume2,
@@ -131,6 +132,9 @@ const DinoRunnerGameWorkspace = lazy(() =>
 );
 const PixelpfadGameWorkspace = lazy(() =>
   chunkLoaders.pixelpfad().then((m) => ({ default: m.PixelpfadGameWorkspace }))
+);
+const MetroDashGameWorkspace = lazy(() =>
+  chunkLoaders.metrodash().then((m) => ({ default: m.MetroDashGameWorkspace }))
 );
 const CasinoGameWorkspace = lazy(() =>
   chunkLoaders.casino().then((m) => ({ default: m.CasinoGameWorkspace }))
@@ -291,6 +295,7 @@ import {
   parseCrazyhouseDropNotation,
   replayCrazyhouseChess,
 } from './utils/crazyhouse';
+import { recordChessBugAbuseAttempt } from './utils/chessAbuseMonitor';
 import { getChessRankTitle } from './utils/elo';
 import {
   buildCoachPositionPlanTip,
@@ -484,7 +489,7 @@ export default function App() {
   const isLoadedArchiveRef = useRef<boolean>(false);
 
   // Top-Level Game Hub & Studio Layout
-  const [activeGame, setActiveGame] = useState<'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'casino'>('hub');
+  const [activeGame, setActiveGame] = useState<'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'casino'>('hub');
   const [allGamesMenuOpen, setAllGamesMenuOpen] = useState(false);
   const allGamesMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeView, setActiveView] = useState<AppView>('play');
@@ -1078,7 +1083,7 @@ export default function App() {
       void publishOnlinePresence({
         user: firebaseUser,
         nickname: onlineNickname,
-        activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'leaderboards' ? 'hub' : activeGame,
+        activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'leaderboards' ? 'hub' : activeGame,
       });
     };
     sendBeat();
@@ -1432,7 +1437,16 @@ export default function App() {
           : g.variant === 'bomb'
             ? replayBombChess(g.startFen, decodedMoves)
             : (() => {
-                const r = new Chess(g.startFen);
+                const r = new Chess();
+                try {
+                  r.load(g.startFen);
+                } catch {
+                  try {
+                    r.load(g.startFen, { skipValidation: true });
+                  } catch {
+                    r.reset();
+                  }
+                }
                 for (const rec of decodedMoves) {
                   let moved = false;
                   if (rec.from && rec.to) {
@@ -1479,6 +1493,21 @@ export default function App() {
         const localPlacement = replay.fen().split(' ')[0];
         const serverPlacement = g.fen.split(' ')[0];
         if (localPlacement !== serverPlacement || replay.turn() !== g.turn) {
+          const latestRec = decodedMoves[decodedMoves.length - 1];
+          const suspectUid = latestRec
+            ? latestRec.color === 'w'
+              ? g.whiteUid
+              : g.blackUid
+            : g.hostUid;
+          if (suspectUid && firebaseUser && suspectUid !== firebaseUser.uid && g.status === 'active') {
+            recordChessBugAbuseAttempt({
+              code: 'tampered-room-state',
+              reportedUid: suspectUid,
+              reportedName: suspectUid === g.hostUid ? g.hostName : g.guestName,
+              gameId: g.id,
+              detail: `Ply ${g.ply} replay diverged from server FEN.`,
+            });
+          }
           const authChess = new Chess();
           try {
             authChess.load(g.fen, { skipValidation: true });
@@ -1753,7 +1782,25 @@ export default function App() {
   };
 
   const handleAcceptOnlineDraw = async () => {
-    if (!activeOnlineGame) return;
+    if (!activeOnlineGame || !firebaseUser) return;
+    const myColor =
+      activeOnlineGame.whiteUid === firebaseUser.uid
+        ? 'w'
+        : activeOnlineGame.blackUid === firebaseUser.uid
+          ? 'b'
+          : null;
+    const oppColor = myColor === 'w' ? 'b' : myColor === 'b' ? 'w' : null;
+    if (!myColor || !oppColor || activeOnlineGame.drawOfferBy !== oppColor) {
+      recordChessBugAbuseAttempt({
+        code: 'unilateral-draw',
+        reportedUid: firebaseUser.uid,
+        reportedName: onlineNicknameRef.current,
+        gameId: activeOnlineGame.id,
+        detail: `Tried to accept draw without active opponent offer (drawOfferBy='${activeOnlineGame.drawOfferBy}').`,
+      });
+      setOnlineError('No active draw offer from your opponent.');
+      return;
+    }
     try {
       const finished = await finishOnlineGame({
         gameId: activeOnlineGame.id,
@@ -2230,33 +2277,50 @@ export default function App() {
           const uid = firebaseUser?.uid;
           const isParticipant = Boolean(room && uid && (room.whiteUid === uid || room.blackUid === uid));
 
-          if (
-            gameMode === 'online' &&
-            room?.status === 'active' &&
-            isParticipant &&
-            timeoutSubmittedForRoomRef.current !== room.id
-          ) {
-            timeoutSubmittedForRoomRef.current = room.id;
-            const winnerName = opponent === 'w' ? 'White' : 'Black';
-            const loserName = turn === 'w' ? 'White' : 'Black';
-            void finishOnlineGame({
-              gameId: room.id,
-              winner: opponentCanWin ? opponent : 'draw',
-              reason: 'timeout',
-              headline: opponentCanWin
-                ? `${winnerName} wins on Time`
-                : 'Draw by Timeout vs Insufficient Material',
-              detail: opponentCanWin
-                ? `${loserName}'s move timer expired.`
-                : 'Timer expired, but the opponent lacks mating material.',
-              whiteClockMs: turn === 'w' ? 0 : Math.round(prev.w),
-              blackClockMs: turn === 'b' ? 0 : Math.round(prev.b),
-              loserColor: turn,
-            })
-              .then((finished) => {
-                if (finished) setActiveOnlineGame(finished);
+          if (gameMode === 'online') {
+            if (
+              room?.status === 'active' &&
+              isParticipant &&
+              timeoutSubmittedForRoomRef.current !== room.id
+            ) {
+              timeoutSubmittedForRoomRef.current = room.id;
+              const winnerName = opponent === 'w' ? 'White' : 'Black';
+              const loserName = turn === 'w' ? 'White' : 'Black';
+              void finishOnlineGame({
+                gameId: room.id,
+                winner: opponentCanWin ? opponent : 'draw',
+                reason: 'timeout',
+                headline: opponentCanWin
+                  ? `${winnerName} wins on Time`
+                  : 'Draw by Timeout vs Insufficient Material',
+                detail: opponentCanWin
+                  ? `${loserName}'s move timer expired.`
+                  : 'Timer expired, but the opponent lacks mating material.',
+                whiteClockMs: turn === 'w' ? 0 : Math.round(prev.w),
+                blackClockMs: turn === 'b' ? 0 : Math.round(prev.b),
+                loserColor: turn,
               })
-              .catch(() => {});
+                .then((finished) => {
+                  if (finished) {
+                    setActiveOnlineGame(finished);
+                    if (finished.status === 'finished') {
+                      setGameResult({
+                        winner: finished.winner === 'w' || finished.winner === 'b' ? finished.winner : 'draw',
+                        reason: 'timeout',
+                        headline: finished.endHeadline || (opponentCanWin ? `${winnerName} wins on Time` : 'Draw by Timeout vs Insufficient Material'),
+                        detail: finished.endDetail || (opponentCanWin ? `${loserName}'s move timer expired.` : 'Timer expired, but the opponent lacks mating material.'),
+                      });
+                      playChessSound(finished.winner === 'draw' ? 'draw' : 'gameover', soundEnabled);
+                    }
+                  }
+                })
+                .catch(() => {
+                  // Allow retry / server resync if local clock drifted ahead of server
+                  timeoutSubmittedForRoomRef.current = null;
+                  void handleSyncOnlineRoomNow(true);
+                });
+            }
+            return { ...prev, [turn]: nextRemaining };
           }
 
           if (opponentCanWin) {
@@ -2284,7 +2348,7 @@ export default function App() {
     }, 100);
 
     return () => window.clearInterval(interval);
-  }, [activeGame, activeOnlineGame, activeView, chessPlayPhase, currentTimeControl.id, firebaseUser?.uid, gameMode, gameResult, moves.length, soundEnabled, turn, variant]);
+  }, [activeGame, activeOnlineGame, activeView, chessPlayPhase, currentTimeControl.id, firebaseUser?.uid, gameMode, gameResult, handleSyncOnlineRoomNow, moves.length, soundEnabled, turn, variant]);
 
   const startNewGame = useCallback(
     (overrides?: {
@@ -3561,6 +3625,18 @@ export default function App() {
   ]);
 
   const handleUndo = useCallback(() => {
+    if (gameMode === 'online') {
+      if (activeOnlineGameRef.current?.status === 'active' && firebaseUser) {
+        recordChessBugAbuseAttempt({
+          code: 'online-undo-attempt',
+          reportedUid: firebaseUser.uid,
+          reportedName: onlineNicknameRef.current,
+          gameId: activeOnlineGameRef.current.id,
+          detail: 'Attempted to undo moves during an active online match.',
+        });
+      }
+      return;
+    }
     if (moves.length === 0 || gameResult) return;
 
     engineAbortRef.current?.abort();
@@ -3635,7 +3711,7 @@ export default function App() {
       syncFromChess(undefined, nextMoves);
       playChessSound('move', soundEnabled);
     }
-  }, [gameMode, gameResult, humanColor, moves, opponentKind, soundEnabled, startFen, syncFromChess, turn, variant]);
+  }, [firebaseUser, gameMode, gameResult, humanColor, moves, opponentKind, soundEnabled, startFen, syncFromChess, turn, variant]);
 
   const handleAskCoachPlan = useCallback(async () => {
     if (gameMode !== 'stockfish' || opponentKind !== 'coach' || gameResult || isCoachFetchingPlan) {
@@ -4991,6 +5067,15 @@ export default function App() {
     setActiveGame('pixelpfad');
   }, []);
 
+  const handleSelectMetroDash = useCallback(() => {
+    engineAbortRef.current?.abort();
+    hintAbortRef.current?.abort();
+    stockfishService.cancelPending();
+    setIsEngineThinking(false);
+    setIsFetchingHint(false);
+    setActiveGame('metrodash');
+  }, []);
+
   const handleSelectCasino = useCallback(() => {
     engineAbortRef.current?.abort();
     hintAbortRef.current?.abort();
@@ -5023,7 +5108,7 @@ export default function App() {
         void publishOnlinePresence({
           user: firebaseUser,
           nickname: saved,
-          activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'leaderboards' ? 'hub' : activeGame,
+          activeGame: activeGame === 'casino' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'leaderboards' ? 'hub' : activeGame,
         });
       }
       return saved;
@@ -5121,7 +5206,7 @@ export default function App() {
   ];
 
   const gameNavItems: {
-    id: 'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'casino';
+    id: 'hub' | 'leaderboards' | 'chess' | 'ski' | 'pool' | 'heist' | 'drift' | 'brawl' | 'striker' | 'referee' | 'sketch' | 'hookshot' | 'autobahn' | 'batcave' | 'blockblast' | 'brickblitz' | 'dinorunner' | 'pixelpfad' | 'metrodash' | 'casino';
     label: string;
     icon: React.ReactNode;
     onClick: () => void;
@@ -5235,6 +5320,12 @@ export default function App() {
       onClick: handleSelectPixelpfad,
     },
     {
+      id: 'metrodash',
+      label: 'Metro Dash',
+      icon: <TrainFront className="w-3.5 h-3.5" aria-hidden="true" />,
+      onClick: handleSelectMetroDash,
+    },
+    {
       id: 'casino',
       label: 'Grand Salon',
       icon: <Spade className="w-3.5 h-3.5" aria-hidden="true" />,
@@ -5259,6 +5350,7 @@ export default function App() {
     activeGame !== 'hub' &&
     activeGame !== 'leaderboards' &&
     activeGame !== 'pixelpfad' &&
+    activeGame !== 'metrodash' &&
     globalArcadeConfig.disabledGames.includes(activeGame) &&
     !adminStatus.isAdmin;
 
@@ -5661,7 +5753,7 @@ export default function App() {
                   <span>New Match</span>
                 </button>
               )
-            ) : activeGame === 'leaderboards' || activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'pixelpfad' || activeGame === 'casino' ? (
+            ) : activeGame === 'leaderboards' || activeGame === 'ski' || activeGame === 'pool' || activeGame === 'heist' || activeGame === 'drift' || activeGame === 'brawl' || activeGame === 'striker' || activeGame === 'referee' || activeGame === 'sketch' || activeGame === 'hookshot' || activeGame === 'autobahn' || activeGame === 'batcave' || activeGame === 'blockblast' || activeGame === 'brickblitz' || activeGame === 'dinorunner' || activeGame === 'pixelpfad' || activeGame === 'metrodash' || activeGame === 'casino' ? (
               <button
                 type="button"
                 onClick={handleSelectHub}
@@ -5887,6 +5979,7 @@ export default function App() {
             onSelectBrickBlitz={handleSelectBrickBlitz}
             onSelectDinoRunner={handleSelectDinoRunner}
             onSelectPixelpfad={handleSelectPixelpfad}
+            onSelectMetroDash={handleSelectMetroDash}
             onSelectCasino={handleSelectCasino}
             darkMode={effectiveDarkMode}
             onToggleDarkMode={handleToggleDarkMode}
@@ -6131,6 +6224,12 @@ export default function App() {
         {activeGame === 'pixelpfad' && (
           <Suspense fallback={<GameLoadingScreen scene="pixelpfad" />}>
             <PixelpfadGameWorkspace onBackToHub={handleSelectHub} />
+          </Suspense>
+        )}
+
+        {activeGame === 'metrodash' && (
+          <Suspense fallback={<GameLoadingScreen scene="metrodash" />}>
+            <MetroDashGameWorkspace onBackToHub={handleSelectHub} />
           </Suspense>
         )}
 
@@ -7873,7 +7972,7 @@ export default function App() {
             onClose={() => setReportModalOpen(false)}
             user={firebaseUser}
             playerName={onlineNickname}
-            currentArea={activeGame === 'leaderboards' || activeGame === 'pixelpfad' ? 'hub' : activeGame}
+            currentArea={activeGame === 'leaderboards' || activeGame === 'pixelpfad' || activeGame === 'metrodash' ? 'hub' : activeGame}
             onEnsureAuth={async () => {
               if (auth.currentUser) return auth.currentUser;
               try {

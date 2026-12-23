@@ -44,6 +44,7 @@ import {
 import { adminRemoveFromLeaderboard, type AdminUserStatus } from '../engine/adminService';
 import { useStaffBadges } from '../hooks/useStaffBadges';
 import {
+  applyManualStatsToLocalStorage,
   buildLocalLeaderboardEntry,
   fetchLeaderboard,
   isLeaderboardSelfHidden,
@@ -784,7 +785,8 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                         <button
                           type="button"
                           onClick={() => setEditStatsTarget(entry)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
+                          title="Edit nickname, title, XP & stats"
+                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors whitespace-nowrap"
                         >
                           <Pencil className="w-3 h-3" aria-hidden="true" />
                           <span>Edit</span>
@@ -975,6 +977,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                               )}
                             </div>
                             <div className="text-xs text-stone-500 dark:text-stone-400 sm:hidden truncate">
+                              {entry.title ? `“${entry.title}” · ` : ''}
                               {meta.formatSecondary(entry)}
                             </div>
                           </div>
@@ -1025,7 +1028,8 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setEditStatsTarget(entry)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors"
+                                title="Edit nickname, title, XP & stats"
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200/80 dark:border-indigo-900/70 px-2.5 py-1 text-[11px] font-medium text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/30 transition-colors whitespace-nowrap"
                               >
                                 <Pencil className="w-3 h-3" aria-hidden="true" />
                                 <span>Edit</span>
@@ -1059,8 +1063,9 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
         initialNickname={editStatsTarget?.nickname ?? 'Player'}
         onClose={() => setEditStatsTarget(null)}
         onSaved={(updated) => {
-          setSyncMessage(`Updated stats for "${updated.nickname}".`);
+          setSyncMessage(`Updated "${updated.nickname}" (Title, XP & stats).`);
           if (updated.uid === myUid) {
+            applyManualStatsToLocalStorage(updated);
             setSyncedEntry(updated);
             setSelfHidden(false);
           }

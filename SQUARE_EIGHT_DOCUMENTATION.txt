@@ -62,6 +62,12 @@ overlays, and all 16 playable game modules (`ArcadeGameId`):
   15. `dinorunner` -> `src/components/DinoRunnerGameWorkspace.tsx` + `src/types/dinorunner.ts`
   16. `casino`     -> `src/components/CasinoGameWorkspace.tsx`     + `src/types/casino.ts`
                       + `public/assets/aistudio/grand-salon-casino_2_2765cee7.html`
+  17. `pixelpfad`  -> `src/components/PixelpfadGameWorkspace.tsx`  + `src/engine/pixelpfadEngine.ts`
+                      + `src/data/pixelpfadLevels.ts` + `src/utils/pixelpfad{Audio,Sprites}.ts`
+                      + `src/types/pixelpfad.ts` (local-only, German 2D Jump'n'Run)
+  18. `metrodash`  -> `src/components/MetroDashGameWorkspace.tsx`  + `src/metrodash/metroEngine.ts`
+                      + `src/metrodash/metroModels.ts` + `src/utils/metroDashAudio.ts`
+                      + `src/types/metrodash.ts` (local-only, 3D Endless Subway Runner)
 
 Core Architectural Principles:
 - Client-side first & offline-capable: Stockfish 19 WASM, all 2D/3D engines,
@@ -79,7 +85,7 @@ Core Architectural Principles:
   * `src/types/`      -> TypeScript contracts, specs, catalogs (17 files)
   * `src/data/`       -> Static courses, lessons, puzzles, words, tracks (11 files)
   * `src/engine/`     -> Headless engines, Stockfish/AI, Firestore APIs (15 files)
-  * `src/utils/`      -> Storage, XP/dailies, Elo, variants, explainers, audio (22 files)
+  * `src/utils/`      -> Storage, XP/dailies, Elo, variants, anti-abuse, explainers, audio (28 files)
   * `src/components/` -> Workspace UIs, HUDs, lobbies, admin modals (46 files)
   * `src/ski/`, `src/heist/`, `src/drift/`, `src/striker/`, `src/referee/` -> Viewports & models
   * `src/hooks/`      -> Fullscreen, live spectator reporting, online status, PWA install (4 files)
@@ -147,7 +153,7 @@ Implemented across `src/components/GamesHub.tsx`, `src/types/arcade.ts`, and
 `src/utils/arcadeProgress.ts`.
 
 3.1 Hub Dashboard (`GamesHub.tsx`)
-- Displays launch cards for all 16 games (Chess + 15 Arcade/Casino worlds) with
+- Displays launch cards for all 17 games (Chess + 16 Arcade/Casino/Jump'n'Run worlds; count computed dynamically via `totalGamesCount`) with
   cover art, live per-game stats pulled from `localStorage`, featured game
   spotlight switcher (configurable via Admin Live-Ops `arcadeConfig.featuredGame`,
   with defensive fallback), disabled-game maintenance gating (`disabledGames`),
@@ -263,6 +269,15 @@ Files: `src/App.tsx`, `src/types/chess.ts`, `src/engine/stockfishService.ts`,
 - Real-time move tokens, clocks, draw offers, resignations, timeouts, deterministic
   rematches, in-game chat (`/chessGames/{gameId}/messages`), and live spectator sync
   for singleplayer matches (`/singleplayerChessGames/{matchId}`).
+- **Bug Fixes & Anti-Abuse Guard** (`src/utils/chessAbuseMonitor.ts`): Bomb Chess
+  threefold repetition tracks `moves[]` FENs (unaffected by `chess.load()` castling
+  repair), Crazyhouse replay skips forged/out-of-pocket drops, Racing Kings & Fog
+  of War guard edge-case FEN loads, `handleUndo` is blocked online, online
+  transactions validate move legality/FEN/result/clock monotonicity, resignation
+  (own side only), draw agreement (requires active opponent offer), and server-elapsed
+  timeouts (retrying cleanly on local clock drift). Repeated exploit attempts
+  automatically submit `[AUTO-ABUSE]` reports to `/feedbackReports` (highlighted
+  in `AdminPanelModal.tsx` Inbox with a 5-minute cooldown per UID/exploit type).
 
 
 ================================================================================
@@ -577,13 +592,19 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
     UID input), logging `LEADERBOARD_REMOVE` to `/adminAuditLogs`.
   * **Manual Stat Editing (`AdminEditStatsModal.tsx`, `adminSetPlayerStats`)**:
     Admins with `moderateUsers` can open the Stat Editor from any player row in
-    `LeaderboardWorkspace.tsx` or `AdminPanelModal.tsx` (or by pasting any UID)
-    to view, search, reset, and set `nickname`, `title`, and all 33 metrics across
-    all 16 games. Saving writes/updates `/leaderboards/{uid}` (preserving `uid`
-    and `accountType`), writes `/statOverrides/{uid}` (`overrideNonceMs`), logs
-    `STATS_OVERRIDE`, and synchronizes values directly to the target user's
-    `localStorage` + `arcadeState` via `subscribeToMyStatOverride` and
-    `applyManualStatsToLocalStorage` in `App.tsx`.
+    `LeaderboardWorkspace.tsx` (Podium & Rankings table, with titles visible on
+    mobile rows too) or `AdminPanelModal.tsx` (`Edit Title & XP` on online
+    players, leaderboard list, or pasted UID; `Edit Reporter` / `Edit Reported`
+    in Inbox; `Edit Player` in PM threads). A promoted top section highlights
+    `nickname`, `title` (custom free-text with clear button + one-tap preset
+    chips from `ARCADE_UNLOCKABLES`, automatically unlocked locally on apply),
+    `xp` (live `getRankLevel` preview + quick chips `0`, `+100`..`+10k`), and
+    `streakDays`, followed by a searchable grid of all remaining 31 game stats.
+    Saving writes/updates `/leaderboards/{uid}` (preserving `uid` and
+    `accountType`), writes `/statOverrides/{uid}` (`overrideNonceMs`), logs
+    `STATS_OVERRIDE`, applies own-UID edits immediately, and synchronizes live
+    into the target player's `localStorage`, `App.tsx`, and `GamesHub.tsx` (via
+    `ARCADE_XP_CHANGED_EVENT` and `storage` events).
 - **Live Room Management & Spectating**:
   Monitor/preview/abort/delete multiplayer rooms across Chess, Pool, Drift, and
   SketchRush; live spectate solo Chess matches (`/singleplayerChessGames`) and
@@ -704,6 +725,8 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
 - `squareeight_dinorunner_v1`         -> Dino Runner progress, runs, best scores
 - `squareeight_casino_v1`             -> Grand Salon Casino progress & peak stats
 - `grand_salon_casino_v3`             -> Embedded Grand Salon Casino bankroll & state
+- `squareeight_pixelpfad_v1`          -> Pixelpfad unlocked level (0..11), stars, highscores
+- `squareeight_metrodash_v1`          -> Metro Dash 3D highscore, best distance, coins, hoverboards, unlocked/equipped skins & audio prefs
 - `squareeight_my_leaderboard_v1`       -> Cached local leaderboard snapshot
 - `squareeight_leaderboards_cache_v1`   -> Cached public leaderboard rankings
 - `squareeight_leaderboard_champions_v1`-> Cached category champions
@@ -749,9 +772,61 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
   * Hub card copy preserved in German.
 
 
+- `pixelpfad` (Pixelpfad — 2D Jump'n'Run, German):
+  * `src/components/PixelpfadGameWorkspace.tsx`, `src/engine/pixelpfadEngine.ts`,
+    `src/data/pixelpfadLevels.ts`, `src/utils/pixelpfadSprites.ts`,
+    `src/utils/pixelpfadAudio.ts`, `src/types/pixelpfad.ts`.
+  * Local-only (`localStorage` key `squareeight_pixelpfad_v1`, excluded from
+    `AdminControlledGameId` and `firestore.rules`).
+  * 4 worlds × 3 levels (12 total, `unlockedLevel` clamped `0..11`) with 4
+    milestone Boss fights (`1-3` Kronen-Panzer, `2-3` Magma-Panzer, `3-3`
+    Dünen-Koloss, `4-3` Frost-Titan) and golden bridge switch (`'A'`).
+  * Classic yellow `?`-blocks with mushroom power-ups including guaranteed
+    Feuer-Pilz (`'R'`), Eis-Pilz, Mega-Pilz, Mini-Pilz, `berry`, `oneup`, `jump`,
+    `magnet`, and `speed`.
+  * Separate touch **Power** button (`FEUER`/`EIS`) positioned above the
+    permanent **DASH** button (`Shift` = Dash, `E`/`X`/`F` = Fireball/Frostball).
+  * Strict sequential unlocking and 2-step **World Select → Level Select** UI.
+
+- `metrodash` (Metro Dash 3D — 3D Endless Subway Runner):
+  * `src/components/MetroDashGameWorkspace.tsx`, `src/metrodash/metroEngine.ts`,
+    `src/metrodash/metroModels.ts`, `src/utils/metroDashAudio.ts`,
+    `src/types/metrodash.ts`.
+  * Local-only (`localStorage` key `squareeight_metrodash_v1`, excluded from
+    `AdminControlledGameId` and `firestore.rules`).
+  * Live full-screen Subway Surfers–style menu (tap playfield or bottom bar:
+    Rekorde / Shop / Spielen / Skins), 3-lane Three.js endless runner with ramps
+    & roof running (normal jump 1.80m clears low barriers only; 2.65m train roofs
+    require a boarding ramp or Super-Sneakers 4.30m jump), aligned rail/bogie
+    UVs, dual-scrolling retaining walls, overhead wires above Jetpack height,
+    raised sidewalks, moving-train overlap braking, side-swipe bounce, rare
+    power-ups (6–8% after 45m, min 95m cooldown; magnet/jetpack/sneakers/2x),
+    shop-only Hoverboards (start with 0, no track drops, double-click/double-tap
+    to activate), 5 skins, tabbed Coin Shop, swipe + keyboard controls,
+    procedural Web Audio SFX & music, and software-GL pacing.
+
+
 ================================================================================
-21. ACCENT COLOR THEME SYSTEM & ARCADE HUB UI ARCHITECTURE
+21. DARK MODE, ACCENT COLOR THEME SYSTEM & ARCADE HUB UI ARCHITECTURE
 ================================================================================
+21.0 System-Synced Dark Mode (`ThemeMode`: `'system' | 'light' | 'dark'`)
+- Files: `src/utils/storage.ts`, `src/index.css`, `index.html`, `src/App.tsx`,
+  `src/components/AdminPanelModal.tsx`.
+- Defaults to `'system'` (reads device/iPad `prefers-color-scheme: dark`), even
+  for existing `squareeight_prefs_v1` saves without an explicit `themeMode`.
+- Live `matchMedia('(prefers-color-scheme: dark)')` listener (with legacy
+  `addListener` fallback for older iPad Safari) updates the site immediately
+  when the OS switches between Light and Dark mode.
+- Pre-paint `<script>` in `index.html` applies `html.dark` and syncs
+  `<meta name="theme-color">` (`#0E0E0D` / `#F7F6F2`) before first paint.
+- `src/index.css` declares `color-scheme: light/dark`, base `html`/`body`
+  backgrounds (eliminating light overscroll rims), dark `<select option>`
+  colors, and dark `scrollbar-color`.
+- Global Dark/Light toggle button added to the top `<header>` (accessible from
+  every page/game) alongside Hub toolbar, Chess sub-nav, and Footer toggles;
+  Preferences modal provides an **Auto / Light / Dark** segmented switch.
+- User toggles are never blocked or disabled by `globalArcadeConfig.forceTheme`.
+
 21.1 Persistent Accent Color System
 - Files: `src/utils/storage.ts`, `src/index.css`, `index.html`, `src/App.tsx`,
   `src/components/GamesHub.tsx`.
@@ -780,9 +855,9 @@ Files: `src/firebase.ts`, `firebase-applet-config.json`, `firebase-blueprint.jso
     toggle, inline Accent Color popover, Preferences, Leaderboards, Report, and
     Admin shortcut, plus inline first-time player nickname setup banner.
   * 2-column split hero (`grid-cols-1 lg:grid-cols-12`) with interactive
-    spotlight selector covering all 16 games, live preview panel, focal accent
+    spotlight selector covering all 17 games, live preview panel, focal accent
     Launch CTA, status bar (Rank/Level, equipped title, XP, streak, multiplier),
-    daily/bonus quests, promo redemption, XP Locker, and 16-world game grid.
+    daily/bonus quests, promo redemption, XP Locker, and 17-world game grid (dynamic `totalGamesCount`).
 - **Boot Shell & Loop-Safe Service Worker (`index.html`, `src/main.tsx`, `vite.config.ts`)**:
   * `index.html` sends `no-cache, no-store, must-revalidate` meta directives,
     runs pre-paint theme/accent script + iOS zoom guards, and renders `.sq8-boot`
@@ -841,7 +916,7 @@ Hooks (`src/hooks/`):
   useAndroidBackButton.ts, useFullscreen.ts, useLiveArcadeReporter.ts,
   useOnlineStatus.ts, usePWAInstall.ts, useStaffBadges.ts
 
-Components (`src/components/` — 48 files):
+Components (`src/components/` — 49 files):
   AdminEditStatsModal.tsx, AdminLiveSpectatorView.tsx, AdminPanelModal.tsx,
   ArchiveWorkspace.tsx, AutobahnGameWorkspace.tsx, BatCaveGameWorkspace.tsx,
   BlockBlastGameWorkspace.tsx, BrawlCanvasArena.tsx, BrawlFighterSpriteBadge.tsx,
@@ -852,42 +927,46 @@ Components (`src/components/` — 48 files):
   ErrorBoundary.tsx, EvalBar.tsx, GamesHub.tsx, HeistGameWorkspace.tsx,
   HookshotGameWorkspace.tsx, JumpscareOverlay.tsx, LeaderboardWorkspace.tsx,
   LearnWorkspace.tsx, LiveCoachPanel.tsx, LoadingScreen.tsx,
-  MatchAnalysisPanel.tsx, MoveHistoryPanel.tsx, OfflineIndicator.tsx,
-  OnlineChessChatPanel.tsx, OnlineChessPanel.tsx, OpeningCoachPanel.tsx,
-  PlayerBar.tsx, PlayerPmModal.tsx, PlayerReportModal.tsx,
-  PoolGameWorkspace.tsx, PuzzlesWorkspace.tsx, PWAInstallButton.tsx,
-  RefereeGameWorkspace.tsx, SketchCanvasBoard.tsx, SketchGameWorkspace.tsx,
-  SkiGameWorkspace.tsx, StaffBadge.tsx, StrikerGameWorkspace.tsx
+  MatchAnalysisPanel.tsx, MetroDashGameWorkspace.tsx, MoveHistoryPanel.tsx,
+  OfflineIndicator.tsx, OnlineChessChatPanel.tsx, OnlineChessPanel.tsx,
+  OpeningCoachPanel.tsx, PixelpfadGameWorkspace.tsx, PlayerBar.tsx,
+  PlayerPmModal.tsx, PlayerReportModal.tsx, PoolGameWorkspace.tsx,
+  PuzzlesWorkspace.tsx, PWAInstallButton.tsx, RefereeGameWorkspace.tsx,
+  SketchCanvasBoard.tsx, SketchGameWorkspace.tsx, SkiGameWorkspace.tsx,
+  StaffBadge.tsx, StrikerGameWorkspace.tsx
 
 3D / Canvas Game Submodules:
   src/drift/    -> DriftViewport.tsx, driftModels.ts
   src/heist/    -> HeistViewport.tsx, cityLayout.ts, heistModels.ts
+  src/metrodash/-> metroEngine.ts, metroModels.ts
   src/referee/  -> RefereePitchCanvas.tsx, VarReplayModal.tsx, refereeModels.ts,
                    refereePoses.ts, refereeSimulation.ts
   src/ski/      -> SkiViewport.tsx, skierModel.ts
   src/striker/  -> StrikerViewport.tsx, strikerModels.ts
 
-Engines & Services (`src/engine/` — 15 files):
+Engines & Services (`src/engine/` — 16 files):
   adminService.ts, autobahnAudio.ts, autobahnEngine.ts, autobahnModels.ts,
   autobahnWorld.ts, botService.ts, hookshotAudio.ts, hookshotEngine.ts,
   leaderboardService.ts, onlineChessService.ts, onlineDriftService.ts,
-  onlinePoolService.ts, onlineSketchService.ts, stockfishService.ts, variantAi.ts
+  onlinePoolService.ts, onlineSketchService.ts, pixelpfadEngine.ts,
+  stockfishService.ts, variantAi.ts
 
-Data Catalogs (`src/data/` — 11 files):
+Data Catalogs (`src/data/` — 12 files):
   brawlData.ts, driftTracks.ts, endgames.ts, hookshotLevels.ts, learnLessons.ts,
-  openingCoach.ts, openings.ts, poolTrickShots.ts, puzzles.ts, sketchWords.ts,
-  skiMaps.ts
+  openingCoach.ts, openings.ts, pixelpfadLevels.ts, poolTrickShots.ts,
+  puzzles.ts, sketchWords.ts, skiMaps.ts
 
-Types (`src/types/` — 17 files):
+Types (`src/types/` — 19 files):
   admin.ts, arcade.ts, autobahn.ts, batcave.ts, blockblast.ts, brawl.ts,
   brickblitz.ts, casino.ts, chess.ts, dinorunner.ts, drift.ts, heist.ts,
-  hookshot.ts, referee.ts, sketch.ts, ski.ts, striker.ts
+  hookshot.ts, metrodash.ts, pixelpfad.ts, referee.ts, sketch.ts, ski.ts, striker.ts
 
-Utilities (`src/utils/` — 25 files):
+Utilities (`src/utils/` — 29 files):
   appUrl.ts, arcadeProgress.ts, batCaveAudio.ts, blockBlastAudio.ts, bombChess.ts,
-  brawlAudio.ts, brickBlitzAudio.ts, chessMoveExplainer.ts, crazyhouse.ts,
-  dinoRunnerAudio.ts, driftAudio.ts, elo.ts, haptics.ts, heistAudio.ts,
-  lazyChunks.ts, liveCoachEngine.ts, mobilePerf.ts, poolAudio.ts,
+  brawlAudio.ts, brickBlitzAudio.ts, chessAbuseMonitor.ts, chessMoveExplainer.ts,
+  crazyhouse.ts, dinoRunnerAudio.ts, driftAudio.ts, elo.ts, haptics.ts,
+  heistAudio.ts, lazyChunks.ts, liveCoachEngine.ts, metroDashAudio.ts,
+  mobilePerf.ts, pixelpfadAudio.ts, pixelpfadSprites.ts, poolAudio.ts,
   refereeAudio.ts, sketchAudio.ts, skiAudio.ts, sound.ts, storage.ts,
   strikerAudio.ts, variants.ts
 

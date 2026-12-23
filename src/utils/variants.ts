@@ -292,9 +292,14 @@ export function getVariantLegalMoves(
 
   const fen = chess.fen();
   return baseMoves.filter((m) => {
-    const sim = new Chess(fen);
-    sim.move(m);
-    return !sim.isCheck();
+    try {
+      const sim = new Chess();
+      sim.load(fen, { skipValidation: true });
+      sim.move(m);
+      return !sim.isCheck();
+    } catch {
+      return false;
+    }
   });
 }
 
@@ -367,7 +372,29 @@ export function evaluateVariantGameEnd(
       };
     }
 
-    if (chess.isThreefoldRepetition()) {
+    // Count repetitions across startFen + moves[] because chess.load() after blast castling repair wipes chess.js history
+    const repCounts = new Map<string, number>();
+    const addBombKey = (rawFen: string) => {
+      const parts = rawFen.trim().split(/\s+/);
+      const key = `${parts[0] ?? ''} ${parts[1] ?? 'w'} ${parts[2] ?? '-'} ${parts[3] ?? '-'}`;
+      repCounts.set(key, (repCounts.get(key) ?? 0) + 1);
+    };
+    if (startFen) addBombKey(startFen);
+    for (const m of moves) {
+      if (m.fen) addBombKey(m.fen);
+    }
+    let bombThreefold = false;
+    if (moves.length === 0) {
+      bombThreefold = chess.isThreefoldRepetition();
+    } else {
+      for (const count of repCounts.values()) {
+        if (count >= 3) {
+          bombThreefold = true;
+          break;
+        }
+      }
+    }
+    if (bombThreefold) {
       return {
         winner: 'draw',
         reason: 'threefold',
@@ -607,7 +634,11 @@ export function computeFogVisibleSquares(fen: string, viewerColor: PlayerColor):
   try {
     chess.load(fen);
   } catch {
-    return visible;
+    try {
+      chess.load(fen, { skipValidation: true });
+    } catch {
+      return visible;
+    }
   }
 
   const board = chess.board();
@@ -705,7 +736,13 @@ export function computeFogVisibleSquares(fen: string, viewerColor: PlayerColor):
   }
 
   // Reveal enemy pieces that are currently giving check to viewerColor's king
-  if (chess.turn() === viewerColor && chess.isCheck()) {
+  let viewerInCheck = false;
+  try {
+    viewerInCheck = chess.turn() === viewerColor && chess.isCheck();
+  } catch {
+    viewerInCheck = false;
+  }
+  if (viewerInCheck) {
     const kingSq = findKingSquare(chess, viewerColor);
     if (kingSq) {
       const kf = FILES.indexOf(kingSq[0] as (typeof FILES)[number]);

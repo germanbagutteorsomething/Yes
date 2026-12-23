@@ -249,9 +249,16 @@ export function computeCrazyhouseState(
   for (const m of moves) {
     const drop = parseCrazyhouseDropNotation(m.lan || m.san);
     if (drop) {
-      if (pockets[m.color][drop.piece] > 0) {
-        pockets[m.color][drop.piece] -= 1;
+      if (pockets[m.color][drop.piece] <= 0) {
+        continue;
       }
+      if (drop.piece === 'p' && (drop.to[1] === '1' || drop.to[1] === '8')) {
+        continue;
+      }
+      if (sim.get(drop.to)) {
+        continue;
+      }
+      pockets[m.color][drop.piece] -= 1;
       sim.put({ type: drop.piece, color: m.color }, drop.to);
       sim.load(buildNextFenAfterDrop(sim.fen(), m.color, drop.piece), {
         skipValidation: true,

@@ -75,6 +75,12 @@ import type { BlockBlastProgressStats } from '../types/blockblast';
 import type { BrickBlitzProgressStats } from '../types/brickblitz';
 import type { DinoRunnerProgressStats, DinoRunnerSkinId } from '../types/dinorunner';
 import type { PixelpfadProgressStats } from '../types/pixelpfad';
+import {
+  METRO_DASH_HOVERBOARD_COST,
+  METRO_DASH_SKINS,
+  type MetroDashProgressStats,
+  type MetroDashSkinId,
+} from '../types/metrodash';
 import type { CasinoProgressStats } from '../types/casino';
 import { calculateEloUpdate, createInitialChessElo, DEFAULT_CHESS_ELO } from './elo';
 
@@ -1744,6 +1750,116 @@ export function recordPixelpfadGameOver(payload: {
   };
   safeWriteJson(PIXELPFAD_PROGRESS_KEY, next);
   return { progress: next, isNewBest };
+}
+
+const METRO_DASH_PROGRESS_KEY = 'squareeight_metrodash_v1';
+
+export function loadMetroDashProgress(): MetroDashProgressStats {
+  const raw = safeReadJson<Partial<MetroDashProgressStats>>(METRO_DASH_PROGRESS_KEY, {});
+  const validSkinIds = new Set(METRO_DASH_SKINS.map((s) => s.id));
+  const unlockedRaw = Array.isArray(raw.unlockedSkins) ? raw.unlockedSkins : [];
+  const unlockedSkins: MetroDashSkinId[] = Array.from(
+    new Set<MetroDashSkinId>([
+      'street-emerald',
+      ...unlockedRaw.filter((id): id is MetroDashSkinId => validSkinIds.has(id as MetroDashSkinId)),
+    ])
+  );
+  const equippedSkin: MetroDashSkinId =
+    raw.equippedSkin && unlockedSkins.includes(raw.equippedSkin)
+      ? raw.equippedSkin
+      : 'street-emerald';
+
+  return {
+    highScore:
+      typeof raw.highScore === 'number' && Number.isFinite(raw.highScore)
+        ? Math.max(0, Math.round(raw.highScore))
+        : 0,
+    bestDistanceM:
+      typeof raw.bestDistanceM === 'number' && Number.isFinite(raw.bestDistanceM)
+        ? Math.max(0, Math.round(raw.bestDistanceM))
+        : 0,
+    totalCoins:
+      typeof raw.totalCoins === 'number' && Number.isFinite(raw.totalCoins)
+        ? Math.max(0, Math.round(raw.totalCoins))
+        : 0,
+    totalRuns:
+      typeof raw.totalRuns === 'number' && Number.isFinite(raw.totalRuns)
+        ? Math.max(0, Math.round(raw.totalRuns))
+        : 0,
+    hoverboards:
+      typeof raw.hoverboards === 'number' && Number.isFinite(raw.hoverboards)
+        ? Math.max(0, Math.min(99, Math.round(raw.hoverboards)))
+        : 0,
+    unlockedSkins,
+    equippedSkin,
+    soundEnabled: raw.soundEnabled !== false,
+    musicEnabled: raw.musicEnabled !== false,
+  };
+}
+
+export function saveMetroDashAudioPrefs(
+  soundEnabled: boolean,
+  musicEnabled: boolean
+): MetroDashProgressStats {
+  const cur = loadMetroDashProgress();
+  const next: MetroDashProgressStats = { ...cur, soundEnabled, musicEnabled };
+  safeWriteJson(METRO_DASH_PROGRESS_KEY, next);
+  return next;
+}
+
+export function recordMetroDashRun(payload: {
+  score: number;
+  distanceM: number;
+  coinsEarned: number;
+  hoverboardsLeft: number;
+}): { progress: MetroDashProgressStats; isNewBest: boolean } {
+  const cur = loadMetroDashProgress();
+  const isNewBest = payload.score > cur.highScore;
+  const next: MetroDashProgressStats = {
+    ...cur,
+    highScore: Math.max(cur.highScore, Math.round(payload.score)),
+    bestDistanceM: Math.max(cur.bestDistanceM, Math.round(payload.distanceM)),
+    totalCoins: cur.totalCoins + Math.max(0, Math.round(payload.coinsEarned)),
+    totalRuns: cur.totalRuns + 1,
+    hoverboards: Math.max(0, Math.min(99, Math.round(payload.hoverboardsLeft))),
+  };
+  safeWriteJson(METRO_DASH_PROGRESS_KEY, next);
+  return { progress: next, isNewBest };
+}
+
+export function buyMetroDashHoverboard(qty = 1): MetroDashProgressStats | null {
+  const cur = loadMetroDashProgress();
+  const cost = METRO_DASH_HOVERBOARD_COST * qty;
+  if (cur.totalCoins < cost || cur.hoverboards >= 99) return null;
+  const next: MetroDashProgressStats = {
+    ...cur,
+    totalCoins: cur.totalCoins - cost,
+    hoverboards: Math.min(99, cur.hoverboards + qty),
+  };
+  safeWriteJson(METRO_DASH_PROGRESS_KEY, next);
+  return next;
+}
+
+export function purchaseOrEquipMetroDashSkin(
+  skinId: MetroDashSkinId
+): MetroDashProgressStats | null {
+  const def = METRO_DASH_SKINS.find((s) => s.id === skinId);
+  if (!def) return null;
+  const cur = loadMetroDashProgress();
+  if (cur.unlockedSkins.includes(skinId)) {
+    const next: MetroDashProgressStats = { ...cur, equippedSkin: skinId };
+    safeWriteJson(METRO_DASH_PROGRESS_KEY, next);
+    return next;
+  }
+  if (cur.totalCoins < def.costCoins) return null;
+  const next: MetroDashProgressStats = {
+    ...cur,
+    totalCoins: cur.totalCoins - def.costCoins,
+    unlockedSkins: [...cur.unlockedSkins, skinId],
+    equippedSkin: skinId,
+  };
+  safeWriteJson(METRO_DASH_PROGRESS_KEY, next);
+  return next;
 }
 
 
