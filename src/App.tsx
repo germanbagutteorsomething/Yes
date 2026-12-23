@@ -246,9 +246,11 @@ import {
   startLichessPkceLogin,
   subscribeLichessEvents,
   subscribeLichessGame,
+  subscribeNativeLichessOAuthCallback,
   verifyAndSaveLichessToken,
   type StoredLichessAuth,
 } from './engine/lichessService';
+import { isNativeApp } from './utils/appUrl';
 import type {
   LichessChallenge,
   LichessChatMessage,
@@ -1515,8 +1517,27 @@ export default function App() {
         }
       }
     })();
+    const unsubscribeNativeOAuth = subscribeNativeLichessOAuthCallback({
+      onProcessingChange: (busy) => {
+        if (mounted) setLichessAuthBusy(busy);
+      },
+      onResult: (callbackRes) => {
+        if (!mounted || !callbackRes.handled) return;
+        if (callbackRes.auth) {
+          setLichessAuth(callbackRes.auth);
+          setLichessError(null);
+        } else if (callbackRes.error) {
+          setLichessError(callbackRes.error);
+        }
+        setGameMode('lichess');
+        setActiveGame('chess');
+        setActiveView('play');
+        setChessPlayPhase('setup');
+      },
+    });
     return () => {
       mounted = false;
+      unsubscribeNativeOAuth();
     };
   }, []);
 
@@ -2298,6 +2319,9 @@ export default function App() {
     setLichessError(null);
     try {
       await startLichessPkceLogin();
+      if (isNativeApp()) {
+        setLichessAuthBusy(false);
+      }
     } catch (err) {
       setLichessAuthBusy(false);
       setLichessError(err instanceof Error ? err.message : 'Failed to open Lichess login.');

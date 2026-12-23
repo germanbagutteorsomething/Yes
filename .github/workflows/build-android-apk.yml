@@ -1,11 +1,14 @@
 name: Build Android APK
 
 on:
-  release:
-    types: [published]
   push:
+    branches:
+      - main
+      - master
     tags:
       - 'v*'
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version_name:
@@ -85,10 +88,18 @@ jobs:
             VERSION_NAME="1.0.0"
           fi
           VERSION_CODE="${GITHUB_RUN_NUMBER:-1}"
+          SAFE_VERSION="${VERSION_NAME}"
+          if [ "$EVENT_NAME" = "push" ] && [ "${GITHUB_REF#refs/heads/}" != "$GITHUB_REF" ]; then
+            SAFE_VERSION="${VERSION_NAME}-b${VERSION_CODE}"
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            SAFE_VERSION="${VERSION_NAME}-b${VERSION_CODE}"
+          fi
+          SHORT_SHA="$(git rev-parse --short HEAD 2>/dev/null || echo "${GITHUB_SHA::7}")"
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "safe_version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "safe_version=${SAFE_VERSION}" >> "$GITHUB_OUTPUT"
           echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "Building SquareEight APK version=${VERSION_NAME} (code=${VERSION_CODE})"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Building SquareEight APK version=${VERSION_NAME} (code=${VERSION_CODE}, file-tag=${SAFE_VERSION})"
 
       - name: Install web dependencies
         run: |
@@ -113,7 +124,7 @@ jobs:
 
       - name: Install Capacitor 7 and generate Android project
         run: |
-          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7
+          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/browser@7
           npx cap add android
           npx cap sync android
 
@@ -178,12 +189,73 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      - name: Attach APK to GitHub Release
+      - name: Attach APK to published GitHub Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
           files: ${{ steps.compile.outputs.apk_file }}
 
-      - name: Clean up temporary keystore
+      - name: Create or update GitHub Release for version tag
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: ${{ steps.compile.outputs.apk_file }}
+
+      - name: Prepare rolling latest release and replace old APK asset
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          APK_FILE: ${{ steps.compile.outputs.apk_file }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+          IS_SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest "${GITHUB_SHA}"
+          git push origin refs/tags/latest --force
+
+          if gh release view latest -R "$REPO" >/dev/null 2>&1; then
+            OLD_ASSETS="$(gh release view latest -R "$REPO" --json assets --jq '.assets[].name')"
+            if [ -n "$OLD_ASSETS" ]; then
+              while IFS= read -r asset; do
+                if [ -n "$asset" ]; then
+                  echo "Removing old asset from latest release: ${asset}"
+                  gh release delete-asset latest "$asset" -R "$REPO" --yes
+                fi
+              done <<< "$OLD_ASSETS"
+            fi
+          fi
+
+          COMMIT_MSG="$(git log -1 --pretty=%s 2>/dev/null || echo 'Update')"
+          SIGN_NOTE="Debug-signed APK (add ANDROID_KEYSTORE_* secrets for release signing)"
+          if [ "$IS_SIGNED" = "true" ]; then
+            SIGN_NOTE="Release-signed APK (supports in-place updates)"
+          fi
+
+          {
+            echo "Automated Android APK build from \`${GITHUB_REF_NAME}\` (\`${SHORT_SHA}\`)."
+            echo ""
+            echo "**Latest commit:** ${COMMIT_MSG}"
+            echo "**Version:** \`v${VERSION_NAME}\` (build \`#${VERSION_CODE}\`)"
+            echo "**File:** \`${APK_FILE}\`"
+            echo "**Signing:** ${SIGN_NOTE}"
+          } > "${RUNNER_TEMP}/release-body.md"
+
+      - name: Publish rolling latest GitHub Release
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: "SquareEight Android (Latest · v${{ steps.meta.outputs.version_name }} build #${{ steps.meta.outputs.version_code }})"
+          body_path: ${{ runner.temp }}/release-body.md
+          make_latest: 'true'
+          files: ${{ steps.compile.outputs.apk_file }}
+
+      - name: Clean up temporary files
         if: always()
-        run: rm -f "${RUNNER_TEMP}/squareeight-release.keystore"
+        run: rm -f "${RUNNER_TEMP}/squareeight-release.keystore" "${RUNNER_TEMP}/release-body.md"

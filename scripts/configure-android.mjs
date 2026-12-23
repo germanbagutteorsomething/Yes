@@ -150,24 +150,50 @@ function patchAndroidManifest() {
     return updated;
   });
 
-  // Prevent rotation / keyboard / theme changes from reloading active matches.
+  // Prevent rotation / keyboard / theme changes from reloading active matches,
+  // enforce singleTask launchMode, and register Lichess OAuth deep-link callback.
   let patchedMainActivity = false;
   manifest = manifest.replace(/<activity\b[\s\S]*?>/g, (activityTag) => {
     if (patchedMainActivity) return activityTag;
     if (/MainActivity/.test(activityTag)) {
       patchedMainActivity = true;
-      return setXmlAttribute(activityTag, 'android:configChanges', REQUIRED_CONFIG_CHANGES);
+      let updated = setXmlAttribute(activityTag, 'android:configChanges', REQUIRED_CONFIG_CHANGES);
+      updated = setXmlAttribute(updated, 'android:launchMode', 'singleTask');
+      updated = setXmlAttribute(updated, 'android:exported', 'true');
+      return updated;
     }
     return activityTag;
   });
   if (!patchedMainActivity) {
-    manifest = manifest.replace(/<activity\b[\s\S]*?>/, (activityTag) =>
-      setXmlAttribute(activityTag, 'android:configChanges', REQUIRED_CONFIG_CHANGES)
+    manifest = manifest.replace(/<activity\b[\s\S]*?>/, (activityTag) => {
+      let updated = setXmlAttribute(activityTag, 'android:configChanges', REQUIRED_CONFIG_CHANGES);
+      updated = setXmlAttribute(updated, 'android:launchMode', 'singleTask');
+      updated = setXmlAttribute(updated, 'android:exported', 'true');
+      return updated;
+    });
+  }
+
+  if (!manifest.includes('android:host="lichess-auth"')) {
+    const lichessIntentFilter = [
+      '            <intent-filter>',
+      '                <action android:name="android.intent.action.VIEW" />',
+      '                <category android:name="android.intent.category.DEFAULT" />',
+      '                <category android:name="android.intent.category.BROWSABLE" />',
+      '                <data android:scheme="dev.runson.squareeight" android:host="lichess-auth" />',
+      '            </intent-filter>',
+      '        </activity>',
+    ].join('\n');
+
+    manifest = manifest.replace(
+      /(<activity\b[\s\S]*?MainActivity[\s\S]*?)<\/activity>/,
+      `$1${lichessIntentFilter}`
     );
   }
 
   fs.writeFileSync(MANIFEST_PATH, manifest, 'utf8');
-  console.log('[configure-android] Updated AndroidManifest.xml permissions, WebGL, and configChanges.');
+  console.log(
+    '[configure-android] Updated AndroidManifest.xml permissions, WebGL, configChanges, and Lichess OAuth deep link.'
+  );
 }
 
 function commandExists(cmd, args = ['--version']) {

@@ -289,9 +289,9 @@ components `ChessBoard.tsx`, `ChessPieceSvg.tsx`, `ChessStartScreen.tsx`,
 
 4.7 Lichess Live Play (`lichessService.ts`, `LichessPanel.tsx`, `LichessChatPanel.tsx`, `src/types/lichess.ts`)
 - **Account Authentication (Zero-Backend)**:
-  * **1-Click OAuth 2.0 PKCE** for top-level browser contexts (`canUseLichessPkceRedirect()`).
+  * **1-Click OAuth 2.0 PKCE** for top-level browser contexts AND inside the Android APK (`Browser.open()` Custom Tabs redirecting back to `dev.runson.squareeight://lichess-auth` via `appUrlOpen` / `getLaunchUrl()`).
   * **Personal API Token** (`board:play`, `challenge:read`, `challenge:write`) working across all contexts including embedded iframes and the Capacitor Android APK.
-  * Includes an expanded-by-default **3-step beginner guide** (`https://lichess.org/signup` + pre-scoped token creation link + Fair-Play overview) for players without a Lichess account.
+  * Includes an expanded-by-default bilingual (**EN / DE**, auto-detecting German browser locale) **3-step beginner guide** (`https://lichess.org/signup` + pre-scoped token creation link + Fair-Play overview) for players without a Lichess account.
 - **Matchmaking & Real-Time Gameplay**:
   * Streams `/api/stream/event` and `/api/board/game/stream/{gameId}` via NDJSON.
   * Quick Match public seeks for Rapid & Classical controls (`10+0`, `10+5`, `15+10`, `30+0`, `30+20` per Board API rules), Maia neural bots (`maia1`, `maia5`, `maia9`), Lichess Stockfish AI Levels 1–8, direct username challenges (Blitz + Rapid), incoming/outgoing challenge actions, and resume support for ongoing standard games.
@@ -1095,24 +1095,30 @@ generated Gradle/keystore files (android/, *.keystore, *.jks, *.apk gitignored).
   Zero-dependency Node ESM script that sets Gradle `versionCode`/`versionName`,
   wires optional env-based `signingConfigs.release`, ensures `INTERNET`,
   `ACCESS_NETWORK_STATE`, and `VIBRATE` permissions, enables
-  `hardwareAccelerated="true"`, sets `usesCleartextTraffic="false"`, locks
+  `hardwareAccelerated="true"`, sets `usesCleartextTraffic="false"`, enforces
+  `android:launchMode="singleTask"`, registers the Lichess OAuth deep-link
+  `<intent-filter>` (`dev.runson.squareeight://lichess-auth`), locks
   `configChanges` so screen rotation does not reload active games, patches
   `MainActivity.java` with `FLAG_KEEP_SCREEN_ON`, sticky immersive system bars
   (`WindowInsetsControllerCompat`), and `OVER_SCROLL_NEVER`, and generates
   mipmap-* launcher icons (plus `#1C1917` adaptive background) from
   `public/pwa-512x512.png` and `public/pwa-maskable-512x512.png`.
 - .github/workflows/build-android-apk.yml:
-  Triggers on GitHub Release publication (`release: [published]`), `v*` tag
-  pushes, and manual `workflow_dispatch` (optional `version_name` input).
+  Triggers automatically on every push to `main` / `master` (updates the
+  rolling `latest` tag & GitHub Release after deleting any old APK asset, named
+  `SquareEight-<version>-b<run>.apk` / `-debug.apk`), on `v*` tag pushes
+  (creates/updates the tagged GitHub Release with generated notes), on GitHub
+  Release publication (`release: [published]`, attaches APK directly), and on
+  manual `workflow_dispatch` (optional `version_name` input; updates `latest`).
   Uses the runner's pre-installed `sdkmanager` directly (installs
   `platform-tools`, `platforms;android-35`, `build-tools;35.0.0`), runs
   `npm run lint`, `npm run build`, verifies `dist/index.html`, Stockfish
   WASM (`dist/stockfish/stockfish-19-lite-single.wasm`), and the Grand Salon
   Casino iframe (`dist/assets/aistudio/grand-salon-casino_2_2765cee7.html`),
   installs Capacitor 7 ephemerally (`@capacitor/core@7`, `@capacitor/cli@7`,
-  `@capacitor/android@7`, `@capacitor/app@7`), builds the APK with Java 21,
-  uploads the APK as a 90-day artifact, and attaches it to the GitHub Release
-  when triggered by a published release.
+  `@capacitor/android@7`, `@capacitor/app@7`, `@capacitor/browser@7`), builds the
+  APK with Java 21, and uploads the APK as a 90-day workflow artifact alongside
+  publishing it to GitHub Releases.
   If all four GitHub Secrets (`ANDROID_KEYSTORE_BASE64`,
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) are
   set, it compiles a release-signed APK (allowing seamless in-place updates
@@ -1122,7 +1128,7 @@ generated Gradle/keystore files (android/, *.keystore, *.jks, *.apk gitignored).
     `1.15` Ski medium, `2` desktop, `1` software GL) and disables heavy
     `EffectComposer` bloom on mobile/APK in `HeistViewport`, `DriftViewport`,
     and `SkiViewport`. Also caps DPR in `StrikerViewport`, `RefereePitchCanvas`,
-    and `VarReplayModal`.
+    `VarReplayModal`, and `CrownClashEngine`.
   - `src/hooks/useAndroidBackButton.ts`: Closes open overlays or returns to the
     Hub when pressing Android Back before minimizing the app cleanly.
   - `src/utils/haptics.ts`: Safe Vibration API haptics triggered on Chess

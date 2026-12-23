@@ -34,6 +34,7 @@ import type {
   CrownClashTower,
 } from '../types/crownclash';
 import { crownClashAudio } from '../utils/crownClashAudio';
+import { getRecommendedPixelRatio } from '../utils/mobilePerf';
 import {
   type ArenaWorld3D,
   buildArenaWorld3D,
@@ -323,7 +324,7 @@ export class CrownClashEngine {
     this.renderer.toneMappingExposure = 1.08;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(getRecommendedPixelRatio(this.isSoftwareGl));
     this.maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
     const glCanvas = this.renderer.domElement;

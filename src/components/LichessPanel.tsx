@@ -120,6 +120,12 @@ export const LichessPanel: React.FC<LichessPanelProps> = ({
 }) => {
   const [tokenInput, setTokenInput] = useState<string>('');
   const [showGuide, setShowGuide] = useState<boolean>(true);
+  const [guideLang, setGuideLang] = useState<'en' | 'de'>(() => {
+    if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('de')) {
+      return 'de';
+    }
+    return 'en';
+  });
   const [lobbyTab, setLobbyTab] = useState<LobbyTab>('seek');
 
   // Shared matchmaking controls
@@ -195,11 +201,43 @@ export const LichessPanel: React.FC<LichessPanelProps> = ({
               <div>
                 <div className="flex items-center gap-1.5 text-sm font-bold text-stone-900 dark:text-stone-100">
                   <Globe className="w-4 h-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-                  <span>Connect Your Lichess Account</span>
+                  <span>
+                    {guideLang === 'de' ? 'Lichess-Konto verbinden' : 'Connect Your Lichess Account'}
+                  </span>
                 </div>
                 <p className="mt-1 text-xs text-stone-600 dark:text-stone-400 leading-relaxed">
-                  Play real rated or casual games on Lichess servers directly from SquareEight&apos;s board.
+                  {guideLang === 'de'
+                    ? 'Spiele echte gewertete oder ungewertete Partien auf Lichess-Servern direkt über das SquareEight-Brett.'
+                    : "Play real rated or casual games on Lichess servers directly from SquareEight's board."}
                 </p>
+              </div>
+              <div
+                role="group"
+                aria-label="Guide language"
+                className="inline-flex shrink-0 rounded-lg bg-stone-200/80 dark:bg-stone-800 p-0.5 text-[10px] font-bold"
+              >
+                <button
+                  type="button"
+                  onClick={() => setGuideLang('en')}
+                  className={`rounded-md px-2 py-1 transition-colors ${
+                    guideLang === 'en'
+                      ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGuideLang('de')}
+                  className={`rounded-md px-2 py-1 transition-colors ${
+                    guideLang === 'de'
+                      ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                      : 'text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-200'
+                  }`}
+                >
+                  DE
+                </button>
               </div>
             </div>
 
@@ -215,14 +253,24 @@ export const LichessPanel: React.FC<LichessPanelProps> = ({
                 ) : (
                   <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-                <span>Sign in with Lichess (1-Click)</span>
+                <span>
+                  {guideLang === 'de'
+                    ? 'Mit Lichess anmelden (1-Klick)'
+                    : 'Sign in with Lichess (1-Click)'}
+                </span>
               </button>
             )}
 
             <div className="space-y-2 pt-1 border-t border-stone-200/70 dark:border-stone-800">
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-semibold text-stone-700 dark:text-stone-300">
-                  {canPkceLogin ? 'Or paste a Personal API Token' : 'Connect via Personal API Token'}
+                  {guideLang === 'de'
+                    ? canPkceLogin
+                      ? 'Oder persönlichen API-Token einfügen'
+                      : 'Über persönlichen API-Token verbinden'
+                    : canPkceLogin
+                      ? 'Or paste a Personal API Token'
+                      : 'Connect via Personal API Token'}
                 </span>
                 <a
                   href={LICHESS_CREATE_TOKEN_URL}
@@ -230,7 +278,9 @@ export const LichessPanel: React.FC<LichessPanelProps> = ({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap"
                 >
-                  <span>Get Token on Lichess</span>
+                  <span>
+                    {guideLang === 'de' ? 'Token auf Lichess holen' : 'Get Token on Lichess'}
+                  </span>
                   <ArrowRight className="w-3 h-3" aria-hidden="true" />
                 </a>
               </div>
@@ -240,7 +290,9 @@ export const LichessPanel: React.FC<LichessPanelProps> = ({
                   type="password"
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
-                  placeholder="Paste lip_... token here"
+                  placeholder={
+                    guideLang === 'de' ? 'lip_... Token hier einfügen' : 'Paste lip_... token here'
+                  }
                   autoComplete="off"
                   spellCheck={false}
                   className="min-w-0 flex-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 px-3 py-2 font-mono text-xs text-stone-900 dark:text-stone-100 placeholder:text-stone-400 focus:outline-none focus:ring-1 focus:ring-emerald-600"
@@ -255,107 +307,192 @@ export const LichessPanel: React.FC<LichessPanelProps> = ({
                   ) : (
                     <Check className="w-3.5 h-3.5" aria-hidden="true" />
                   )}
-                  <span>Connect</span>
+                  <span>{guideLang === 'de' ? 'Verbinden' : 'Connect'}</span>
                 </button>
               </form>
               {!canPkceLogin && (
                 <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
-                  Token sign-in works inside embedded previews, mobile apps, and every web browser without leaving the page.
+                  {guideLang === 'de'
+                    ? 'Die Token-Anmeldung funktioniert in eingebetteten Vorschauen, mobilen Apps und jedem Browser direkt auf dieser Seite.'
+                    : 'Token sign-in works inside embedded previews, mobile apps, and every web browser without leaving the page.'}
                 </p>
               )}
             </div>
           </div>
 
-          {/* Beginner 3-Step Setup Instructions */}
+          {/* Beginner 3-Step Setup Instructions (EN / DE) */}
           <div className="rounded-xl border border-stone-200/90 dark:border-stone-800 bg-white dark:bg-stone-900/70 overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setShowGuide((v) => !v)}
-              className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-semibold text-stone-900 dark:text-stone-100 hover:bg-stone-50 dark:hover:bg-stone-800/60 transition-colors"
-            >
-              <span className="inline-flex items-center gap-1.5">
-                <HelpCircle className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                <span>New to Lichess? 3-Step Setup Guide (~1 min)</span>
-              </span>
-              {showGuide ? (
-                <ChevronUp className="w-4 h-4 text-stone-400 shrink-0" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="w-4 h-4 text-stone-400 shrink-0" aria-hidden="true" />
-              )}
-            </button>
+            <div className="flex items-center justify-between gap-2 px-4 py-3 hover:bg-stone-50 dark:hover:bg-stone-800/60 transition-colors">
+              <button
+                type="button"
+                onClick={() => setShowGuide((v) => !v)}
+                className="flex flex-1 min-w-0 items-center justify-between gap-2 text-left text-xs font-semibold text-stone-900 dark:text-stone-100"
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <HelpCircle className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {guideLang === 'de'
+                      ? 'Neu bei Lichess? Anleitung in 3 Schritten (~1 Min.)'
+                      : 'New to Lichess? 3-Step Setup Guide (~1 min)'}
+                  </span>
+                </span>
+                {showGuide ? (
+                  <ChevronUp className="w-4 h-4 text-stone-400 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-stone-400 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            </div>
 
             {showGuide && (
               <div className="border-t border-stone-200/80 dark:border-stone-800 px-4 py-3.5 space-y-3 text-xs text-stone-600 dark:text-stone-300">
-                <div className="space-y-2.5">
-                  <div className="flex gap-2.5">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                      1
-                    </span>
-                    <div className="space-y-1">
-                      <div className="font-semibold text-stone-900 dark:text-stone-100">
-                        Create a free Lichess account (no ads)
-                      </div>
-                      <p className="text-[11px] leading-relaxed">
-                        If you don&apos;t have a Lichess account yet, sign up free on Lichess.org first:
-                      </p>
-                      <a
-                        href={LICHESS_SIGNUP_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-2.5 py-1.5 text-[11px] font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
-                      >
-                        <span>Open Lichess.org Sign Up</span>
-                        <ArrowRight className="w-3 h-3" aria-hidden="true" />
-                      </a>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2.5">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                      2
-                    </span>
-                    <div className="space-y-1">
-                      <div className="font-semibold text-stone-900 dark:text-stone-100">
-                        {canPkceLogin
-                          ? 'Log in with 1 click OR generate an API token'
-                          : 'Generate your pre-configured API token'}
-                      </div>
-                      <p className="text-[11px] leading-relaxed">
-                        Click{' '}
+                {guideLang === 'de' ? (
+                  <div className="space-y-2.5">
+                    <div className="flex gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        1
+                      </span>
+                      <div className="space-y-1">
+                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                          Kostenloses Lichess-Konto erstellen (ohne Werbung)
+                        </div>
+                        <p className="text-[11px] leading-relaxed">
+                          Falls du noch kein Lichess-Konto hast, registriere dich zuerst kostenlos auf Lichess.org:
+                        </p>
                         <a
-                          href={LICHESS_CREATE_TOKEN_URL}
+                          href={LICHESS_SIGNUP_URL}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="font-semibold text-emerald-700 dark:text-emerald-400 underline"
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-2.5 py-1.5 text-[11px] font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
                         >
-                          Get Token on Lichess
-                        </a>{' '}
-                        above. It automatically checks the 3 needed boxes (<strong>board:play</strong>,{' '}
-                        <strong>challenge:read</strong>, <strong>challenge:write</strong>). Scroll down, click{' '}
-                        <strong>Submit</strong>, and copy the <code className="font-mono">lip_...</code> code.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2.5">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
-                      3
-                    </span>
-                    <div className="space-y-1">
-                      <div className="font-semibold text-stone-900 dark:text-stone-100">
-                        Paste &amp; play real games
+                          <span>Lichess.org Registrierung öffnen</span>
+                          <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                        </a>
                       </div>
-                      <p className="text-[11px] leading-relaxed">
-                        Paste the code into the box above and press <strong>Connect</strong>. Your token stays privately on your device so only you can authorize moves on your account.
-                      </p>
+                    </div>
+
+                    <div className="flex gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        2
+                      </span>
+                      <div className="space-y-1">
+                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                          {canPkceLogin
+                            ? 'Mit 1 Klick anmelden ODER API-Token erstellen'
+                            : 'Vorkonfigurierten API-Token erstellen'}
+                        </div>
+                        <p className="text-[11px] leading-relaxed">
+                          Klicke oben auf{' '}
+                          <a
+                            href={LICHESS_CREATE_TOKEN_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-emerald-700 dark:text-emerald-400 underline"
+                          >
+                            Token auf Lichess holen
+                          </a>
+                          . Die 3 benötigten Häkchen (<strong>board:play</strong>,{' '}
+                          <strong>challenge:read</strong>, <strong>challenge:write</strong>) sind dort schon automatisch gesetzt. Scrolle ganz nach unten, klicke auf{' '}
+                          <strong>Absenden / Submit</strong> und kopiere den angezeigten{' '}
+                          <code className="font-mono">lip_...</code>-Code.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        3
+                      </span>
+                      <div className="space-y-1">
+                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                          Einfügen &amp; echte Partien spielen
+                        </div>
+                        <p className="text-[11px] leading-relaxed">
+                          Füge den Code oben ins Eingabefeld ein und klicke auf <strong>Verbinden</strong>. Dein Token bleibt lokal auf deinem Gerät, sodass nur du Züge für dein Konto senden kannst.
+                        </p>
+                      </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        1
+                      </span>
+                      <div className="space-y-1">
+                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                          Create a free Lichess account (no ads)
+                        </div>
+                        <p className="text-[11px] leading-relaxed">
+                          If you don&apos;t have a Lichess account yet, sign up free on Lichess.org first:
+                        </p>
+                        <a
+                          href={LICHESS_SIGNUP_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 px-2.5 py-1.5 text-[11px] font-semibold text-stone-800 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+                        >
+                          <span>Open Lichess.org Sign Up</span>
+                          <ArrowRight className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        2
+                      </span>
+                      <div className="space-y-1">
+                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                          {canPkceLogin
+                            ? 'Log in with 1 click OR generate an API token'
+                            : 'Generate your pre-configured API token'}
+                        </div>
+                        <p className="text-[11px] leading-relaxed">
+                          Click{' '}
+                          <a
+                            href={LICHESS_CREATE_TOKEN_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-emerald-700 dark:text-emerald-400 underline"
+                          >
+                            Get Token on Lichess
+                          </a>{' '}
+                          above. It automatically checks the 3 needed boxes (<strong>board:play</strong>,{' '}
+                          <strong>challenge:read</strong>, <strong>challenge:write</strong>). Scroll down, click{' '}
+                          <strong>Submit</strong>, and copy the <code className="font-mono">lip_...</code> code.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-2.5">
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-950 font-mono text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                        3
+                      </span>
+                      <div className="space-y-1">
+                        <div className="font-semibold text-stone-900 dark:text-stone-100">
+                          Paste &amp; play real games
+                        </div>
+                        <p className="text-[11px] leading-relaxed">
+                          Paste the code into the box above and press <strong>Connect</strong>. Your token stays privately on your device so only you can authorize moves on your account.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="rounded-lg border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 p-2.5 flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200">
                   <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-amber-700 dark:text-amber-400" aria-hidden="true" />
                   <span className="leading-relaxed">
-                    <strong>Fair-Play Protection:</strong> Engine Eval Bar, Hints, Undo, Live Coach, and Plan Line are disabled while any live Lichess game is active so your account stays 100% compliant with Lichess rules.
+                    {guideLang === 'de' ? (
+                      <>
+                        <strong>Fair-Play-Schutz:</strong> Eval-Balken, Zug-Tipps, Zurücknehmen, Live Coach und Plan Line sind während einer laufenden Lichess-Partie gesperrt, damit dein Konto zu 100 % den Lichess-Regeln entspricht.
+                      </>
+                    ) : (
+                      <>
+                        <strong>Fair-Play Protection:</strong> Engine Eval Bar, Hints, Undo, Live Coach, and Plan Line are disabled while any live Lichess game is active so your account stays 100% compliant with Lichess rules.
+                      </>
+                    )}
                   </span>
                 </div>
               </div>
