@@ -933,12 +933,13 @@ export async function adminRemoveFromLeaderboard(params: {
   }
 }
 
-const GUEST_OR_PLAYER_RE = /^(guest|player)([\s_\-#]*\d+)?$/i;
+const GUEST_SUBSTRING_RE = /guest/i;
+const GENERIC_PLAYER_RE = /^player([\s_\-#]*\d+)?$/i;
 
 export function isGuestOrPlayerNickname(nickname: string | null | undefined): boolean {
   const cleaned = String(nickname ?? '').trim().replace(/\s+/g, ' ');
   if (!cleaned) return false;
-  return GUEST_OR_PLAYER_RE.test(cleaned);
+  return GUEST_SUBSTRING_RE.test(cleaned) || GENERIC_PLAYER_RE.test(cleaned);
 }
 
 export async function adminRemoveGuestAndPlayerEntries(params: {

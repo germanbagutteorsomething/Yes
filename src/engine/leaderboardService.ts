@@ -660,6 +660,15 @@ async function backfillCloudHistoryForUser(uid: string, force = false): Promise<
   return next;
 }
 
+const HIDDEN_LEADERBOARD_NAME_RE = /guest|player/i;
+
+/** Returns true if a nickname contains "guest" or "player" (case-insensitive) and should be hidden from public leaderboards. */
+export function isHiddenLeaderboardNickname(nickname: string | null | undefined): boolean {
+  const cleaned = String(nickname ?? '').trim();
+  if (!cleaned) return false;
+  return HIDDEN_LEADERBOARD_NAME_RE.test(cleaned);
+}
+
 export function loadSavedChampion(
   categoryId: LeaderboardCategoryId
 ): LeaderboardChampionRecord | null {
@@ -669,6 +678,7 @@ export function loadSavedChampion(
   );
   const rec = all[categoryId];
   if (!rec || typeof rec.score !== 'number' || rec.score <= 0) return null;
+  if (isHiddenLeaderboardNickname(rec.nickname)) return null;
   return rec;
 }
 
@@ -681,9 +691,15 @@ function persistChampionIfTop(
     {}
   );
   const meta = LEADERBOARD_CATEGORY_MAP.get(categoryId) ?? LEADERBOARD_CATEGORIES[0];
-  const existing = all[categoryId] ?? null;
+  const rawExisting = all[categoryId] ?? null;
+  const existing =
+    rawExisting && !isHiddenLeaderboardNickname(rawExisting.nickname) ? rawExisting : null;
+  if (rawExisting && !existing) {
+    delete all[categoryId];
+    safeWriteStorage(CHAMPIONS_STORAGE_KEY, all);
+  }
 
-  if (!topEntry) {
+  if (!topEntry || isHiddenLeaderboardNickname(topEntry.nickname)) {
     return existing && existing.score > 0 ? existing : null;
   }
 
@@ -1142,7 +1158,10 @@ function rankEntries(
   }
 
   const sorted = Array.from(byUid.values())
-    .filter((entry) => isEligibleForCategory(entry, categoryId))
+    .filter(
+      (entry) =>
+        !isHiddenLeaderboardNickname(entry.nickname) && isEligibleForCategory(entry, categoryId)
+    )
     .sort((a, b) => {
       const diff = b[field] - a[field];
       if (diff !== 0) return diff;

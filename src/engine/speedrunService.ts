@@ -20,6 +20,7 @@ import {
   loadHookshotProgress,
   loadPixelpfadProgress,
 } from '../utils/storage';
+import { isHiddenLeaderboardNickname } from './leaderboardService';
 
 export type SpeedrunGameId = 'hookshot' | 'drift' | 'pixelpfad';
 
@@ -379,6 +380,11 @@ export function getStageEntries(
   stageId: string
 ): SpeedrunEntry[] {
   return allEntries
-    .filter((e) => e.gameId === gameId && e.stageId === stageId)
+    .filter(
+      (e) =>
+        e.gameId === gameId &&
+        e.stageId === stageId &&
+        !isHiddenLeaderboardNickname(e.nickname)
+    )
     .sort((a, b) => a.timeMs - b.timeMs || a.updatedAtMs - b.updatedAtMs);
 }
