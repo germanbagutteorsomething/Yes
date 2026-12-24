@@ -67,7 +67,7 @@ if (!self.define) {
     });
   };
 }
-define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
+define(['./workbox-4ae8b2d7'], (function (workbox) { 'use strict';
 
   self.skipWaiting();
   workbox.clientsClaim();
@@ -86,9 +86,6 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "pwa-192x192.png",
     "revision": "eaec0909e841fa824764d512f17490e6"
   }, {
-    "url": "index.html",
-    "revision": "d1a52cff8eb4c56e434c22bffeb2a27c"
-  }, {
     "url": "icon.svg",
     "revision": "ea3a64be2c7cde15431a51da3b0cf2c9"
   }, {
@@ -104,16 +101,157 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "stockfish/stockfish-19-lite-single.js",
     "revision": "81cc4511ffb3f02a40da47fcb1413cc5"
   }, {
-    "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
+    "url": "assets/vendor-three-Cg6B5a-Q.js",
     "revision": null
   }, {
-    "url": "assets/index-w_tDPjtn.css",
+    "url": "assets/vendor-react-BY44IY4C.js",
     "revision": null
   }, {
-    "url": "assets/index-CSU7zG5U.js",
+    "url": "assets/vendor-icons-Dnh7VtAc.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-firebase-xYzNyCdO.js",
+    "revision": null
+  }, {
+    "url": "assets/vendor-chess-R-n8SL-c.js",
+    "revision": null
+  }, {
+    "url": "assets/variants-B2C63nDX.js",
+    "revision": null
+  }, {
+    "url": "assets/useLiveArcadeReporter-CXsh9ln_.js",
+    "revision": null
+  }, {
+    "url": "assets/storage-BzCOvWyn.js",
+    "revision": null
+  }, {
+    "url": "assets/rolldown-runtime-XKyaHtl9.js",
+    "revision": null
+  }, {
+    "url": "assets/pixelpfadLevels-Pz4wab4M.js",
+    "revision": null
+  }, {
+    "url": "assets/mobilePerf-Bb8-d87G.js",
+    "revision": null
+  }, {
+    "url": "assets/index-yVERJUY2.css",
+    "revision": null
+  }, {
+    "url": "assets/index-HvpuX5c1.js",
+    "revision": null
+  }, {
+    "url": "assets/chess-Cx3mBFj0.js",
+    "revision": null
+  }, {
+    "url": "assets/brawlData-i8KjJQ57.js",
+    "revision": null
+  }, {
+    "url": "assets/appUrl-DHTRca6-.js",
+    "revision": null
+  }, {
+    "url": "assets/adminService-Bsjqh-zO.js",
+    "revision": null
+  }, {
+    "url": "assets/StrikerGameWorkspace-Dk5An-k0.js",
+    "revision": null
+  }, {
+    "url": "assets/SkiGameWorkspace-CK12yrz7.js",
+    "revision": null
+  }, {
+    "url": "assets/SketchGameWorkspace-BwhFzonG.js",
+    "revision": null
+  }, {
+    "url": "assets/SketchCanvasBoard-CqWw5Web.js",
+    "revision": null
+  }, {
+    "url": "assets/RefereeGameWorkspace-CvATRtBQ.js",
+    "revision": null
+  }, {
+    "url": "assets/PuzzlesWorkspace-BwzP1nVz.js",
+    "revision": null
+  }, {
+    "url": "assets/PoolGameWorkspace-BPTIOT_j.js",
+    "revision": null
+  }, {
+    "url": "assets/PlayerReportModal-B9XOOZBl.js",
+    "revision": null
+  }, {
+    "url": "assets/PlayerPmModal-BEMmvIDO.js",
+    "revision": null
+  }, {
+    "url": "assets/PixelpfadGameWorkspace-CY8A2PI0.js",
+    "revision": null
+  }, {
+    "url": "assets/MetroDashGameWorkspace-DRDB9dNO.js",
+    "revision": null
+  }, {
+    "url": "assets/LearnWorkspace-B07h1tck.js",
+    "revision": null
+  }, {
+    "url": "assets/LeaderboardWorkspace-BMgO8rPC.js",
+    "revision": null
+  }, {
+    "url": "assets/HookshotGameWorkspace-DrX_RkOh.js",
+    "revision": null
+  }, {
+    "url": "assets/HeistGameWorkspace-DyG8e3uJ.js",
+    "revision": null
+  }, {
+    "url": "assets/EndgamesWorkspace-Da9gXIKN.js",
+    "revision": null
+  }, {
+    "url": "assets/DriftGameWorkspace-b0gdRNHe.js",
+    "revision": null
+  }, {
+    "url": "assets/DinoRunnerGameWorkspace-CjSuSP2i.js",
+    "revision": null
+  }, {
+    "url": "assets/CrownClashGameWorkspace-D2Z1HlvO.js",
+    "revision": null
+  }, {
+    "url": "assets/ChessBugFixesWorkspace-oZyIIZ7I.js",
+    "revision": null
+  }, {
+    "url": "assets/CasinoGameWorkspace-Bpf6SdAK.js",
+    "revision": null
+  }, {
+    "url": "assets/BrickBlitzGameWorkspace-CikL8MfF.js",
+    "revision": null
+  }, {
+    "url": "assets/BrawlGameWorkspace-BPXaO_f3.js",
+    "revision": null
+  }, {
+    "url": "assets/BlockBlastGameWorkspace-CmUJm-6X.js",
+    "revision": null
+  }, {
+    "url": "assets/BatCaveGameWorkspace-Bg-He-I7.js",
+    "revision": null
+  }, {
+    "url": "assets/AutobahnGameWorkspace-CGogNVNI.js",
+    "revision": null
+  }, {
+    "url": "assets/ArchiveWorkspace-C0cnany-.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminPanelModal-G0fiZEvx.js",
+    "revision": null
+  }, {
+    "url": "assets/AdminEditStatsModal-CXyK5dKg.js",
     "revision": null
   }, {
     "url": "assets/aistudio/image_460ee75b.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/IMG_1591_fc652424.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/IMG_1564_19fcae5e.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/IMG_1563_2e946920.png",
+    "revision": null
+  }, {
+    "url": "assets/aistudio/IMG_1562_c18918b3.png",
     "revision": null
   }, {
     "url": "assets/aistudio/IMG_1505_ee4b110d.png",
@@ -168,7 +306,18 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "bbc5f77adabb04b4624b4abf90a19dd0"
   }], {});
   workbox.cleanupOutdatedCaches();
-  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html")));
+  workbox.registerRoute(({
+    request
+  }) => request.mode === "navigate", new workbox.NetworkFirst({
+    "cacheName": "html-navigation-cache",
+    "networkTimeoutSeconds": 3,
+    plugins: [new workbox.ExpirationPlugin({
+      maxEntries: 5,
+      maxAgeSeconds: 604800
+    }), new workbox.CacheableResponsePlugin({
+      statuses: [0, 200]
+    })]
+  }), 'GET');
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-cache",
     plugins: [new workbox.ExpirationPlugin({

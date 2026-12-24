@@ -1079,8 +1079,8 @@ Root:
   firestore.rules.test.ts, DRAFT_firestore.rules, capacitor.config.json
   scripts/configure-android.mjs
   .github/workflows/deploy.yml, .github/workflows/build-android-apk.yml
-  public/ (icons, favicons, robots.txt, sitemap.xml, assets/, stockfish/*)
-  docs/ (static production mirror with .nojekyll, CNAME, sw.js, workbox-*.js)
+  public/ (icons, favicons, robots.txt, sitemap.xml, CNAME, .nojekyll, assets/, stockfish/*)
+  docs/ (static production mirror synced from dist/ with .nojekyll, CNAME, sw.js, workbox-*.js)
 
 Entry & Core (`src/`):
   main.tsx, App.tsx, firebase.ts, index.css

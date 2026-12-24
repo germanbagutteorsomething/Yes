@@ -3,18 +3,51 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>SquareEight — Handcrafted Games Arcade &amp; Chess Studio</title>
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>SquareEight — Play Browser Games &amp; Chess (Square Eight)</title>
     <meta
       name="description"
-      content="Play five handcrafted browser games offline or online: Stockfish Chess, Cork7 Alpine Ski 3D, Pool 2.0 Billiards, Metro Heist 3D, and Apex GT Racing 3D."
+      content="Play SquareEight (Square Eight) games free in your browser: Stockfish Chess, Alpine Ski 3D, Pool 2.0, Metro Heist 3D, Apex GT Racing, BlockBrawl &amp; Sketch Rush."
     />
-    <meta property="og:title" content="SquareEight — Handcrafted Games Arcade" />
+    <link rel="canonical" href="https://squareeight.runs-on.dev/" />
+    <meta property="og:title" content="SquareEight — Play Browser Games &amp; Chess (Square Eight)" />
     <meta
       property="og:description"
-      content="Five handcrafted browser games ready for solo streaks or live online play: Chess, Alpine Ski 3D, Pool 2.0, Metro Heist 3D, and Apex GT Racing 3D."
+      content="Play SquareEight (Square Eight) games free in your browser: Stockfish Chess, Alpine Ski 3D, Pool 2.0, Metro Heist 3D, Apex GT Racing, BlockBrawl &amp; Sketch Rush."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://squareeight.runs-on.dev/" />
+    <meta property="og:site_name" content="SquareEight" />
+    <meta property="og:image" content="https://squareeight.runs-on.dev/pwa-512x512.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SquareEight — Play Browser Games &amp; Chess (Square Eight)" />
+    <meta
+      name="twitter:description"
+      content="Play SquareEight (Square Eight) games free in your browser: Stockfish Chess, Alpine Ski 3D, Pool 2.0, Metro Heist 3D, Apex GT Racing, BlockBrawl &amp; Sketch Rush."
+    />
+    <meta name="twitter:image" content="https://squareeight.runs-on.dev/pwa-512x512.png" />
+    <meta name="google-site-verification" content="dghK9Dfik5myIp1I9ZECsnfCZkFh9i-N2VUrOgpX7c8" />
+    <meta name="robots" content="index, follow" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "SquareEight",
+        "alternateName": ["Square Eight", "SquareEight Game", "Square Eight Game"],
+        "url": "https://squareeight.runs-on.dev/",
+        "image": "https://squareeight.runs-on.dev/pwa-512x512.png",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "All",
+        "description": "Play SquareEight (Square Eight) browser games free online or solo: Stockfish Chess Studio, Cork7 Alpine Ski 3D, Pool 2.0 Billiards, Metro Heist 3D, Apex GT Racing, Neon Striker, BlockBrawl, and Sketch Rush.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
     <meta name="theme-color" content="#1C1917" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -29,6 +62,35 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <script>
+      // Apply saved dark/light theme and accent color before first paint to prevent flash
+      (function() {
+        try {
+          var raw = window.localStorage.getItem('squareeight_prefs_v1');
+          var prefs = raw ? JSON.parse(raw) : null;
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var themeMode = prefs && (prefs.themeMode === 'dark' || prefs.themeMode === 'light' || prefs.themeMode === 'system')
+            ? prefs.themeMode
+            : 'system';
+          var isDark = themeMode === 'system' ? Boolean(prefersDark) : themeMode === 'dark';
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+          } else {
+            document.documentElement.classList.remove('dark');
+          }
+          var themeMeta = document.querySelector('meta[name="theme-color"]');
+          if (themeMeta) {
+            themeMeta.setAttribute('content', isDark ? '#0E0E0D' : '#F7F6F2');
+          }
+          var allowed = { emerald: 1, sky: 1, indigo: 1, violet: 1, rose: 1, orange: 1, amber: 1, slate: 1 };
+          var accent = prefs && typeof prefs.accentColor === 'string' && allowed[prefs.accentColor]
+            ? prefs.accentColor
+            : 'emerald';
+          document.documentElement.setAttribute('data-accent', accent);
+        } catch (e) {}
+      })();
+    </script>
+    <style>.sq8-boot{color:#1c1917;text-align:center;background:#f7f6f2;flex-direction:column;justify-content:center;align-items:center;min-height:100dvh;padding:24px;font-family:DM Sans,system-ui,-apple-system,sans-serif;display:flex}.dark .sq8-boot{color:#f5f5f4;background:#0e0e0d}.sq8-boot-mark{background:#047857;border-radius:16px;grid-template-rows:repeat(2,1fr);grid-template-columns:repeat(2,1fr);gap:4px;width:56px;height:56px;padding:11px;display:grid;box-shadow:0 12px 30px -12px #0478578c}.sq8-boot-mark span{background:#fffffff0;border-radius:4px;animation:1.4s ease-in-out infinite sq8-boot-tile}.sq8-boot-mark span:nth-child(2){background:#ffffff57;animation-delay:.18s}.sq8-boot-mark span:nth-child(3){background:#ffffff57;animation-delay:.36s}.sq8-boot-mark span:nth-child(4){animation-delay:.54s}.sq8-boot-title{letter-spacing:-.025em;margin:18px 0 0;font-family:Plus Jakarta Sans,system-ui,-apple-system,sans-serif;font-size:22px;font-weight:700}.sq8-boot-sub{color:#78716c;margin:6px 0 0;font-size:13px}.dark .sq8-boot-sub{color:#a8a29e}.sq8-boot-track{background:#1c19171a;border-radius:999px;width:180px;height:3px;margin-top:22px;overflow:hidden}.dark .sq8-boot-track{background:#ffffff1f}.sq8-boot-bar{background:#047857;border-radius:999px;width:45%;height:100%;animation:1.15s cubic-bezier(.16,1,.3,1) infinite sq8-boot-sweep;transform:translate(-100%)}.dark .sq8-boot-bar{background:#34d399}@keyframes sq8-boot-sweep{0%{transform:translate(-110%)}to{transform:translate(250%)}}@keyframes sq8-boot-tile{0%,to{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.9)}}@media (prefers-reduced-motion:reduce){.sq8-boot-mark span,.sq8-boot-bar{animation:none;transform:none}}</style>
     <script>
       // Prevent Safari / iOS double-tap zoom and multi-touch gesture zoom
       (function() {
@@ -87,10 +149,37 @@
         }, { passive: false });
       })();
     </script>
-    <script type="module" crossorigin src="./assets/index-CSU7zG5U.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-w_tDPjtn.css">
+    <script type="module" crossorigin src="./assets/index-HvpuX5c1.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-icons-Dnh7VtAc.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-react-BY44IY4C.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-chess-R-n8SL-c.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-firebase-xYzNyCdO.js">
+    <link rel="modulepreload" crossorigin href="./assets/variants-B2C63nDX.js">
+    <link rel="modulepreload" crossorigin href="./assets/storage-BzCOvWyn.js">
+    <link rel="modulepreload" crossorigin href="./assets/chess-Cx3mBFj0.js">
+    <link rel="modulepreload" crossorigin href="./assets/appUrl-DHTRca6-.js">
+    <link rel="modulepreload" crossorigin href="./assets/adminService-Bsjqh-zO.js">
+    <link rel="modulepreload" crossorigin href="./assets/vendor-three-Cg6B5a-Q.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-yVERJUY2.css">
   <link rel="manifest" href="./manifest.webmanifest"></head>
   <body class="bg-[#F7F6F2] dark:bg-[#0E0E0D] text-stone-900 dark:text-stone-100 antialiased selection:bg-emerald-700/15 selection:text-emerald-900 dark:selection:bg-emerald-400/20 dark:selection:text-emerald-200">
-    <div id="root"></div>
+    <div id="root">
+      <main class="sq8-boot" role="status" aria-live="polite" aria-label="Loading SquareEight">
+        <div class="sq8-boot-mark" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+        <h1 class="sq8-boot-title">SquareEight</h1>
+        <p class="sq8-boot-sub">Loading arcade worlds…</p>
+        <div class="sq8-boot-track" aria-hidden="true">
+          <div class="sq8-boot-bar"></div>
+        </div>
+        <noscript>
+          <p class="sq8-boot-sub" style="margin-top: 16px;">
+            Play SquareEight games free in your browser: Stockfish Chess, Cork7 Alpine Ski 3D, Pool 2.0 Billiards, Metro Heist 3D, Apex GT Racing, Neon Striker, BlockBrawl, and Sketch Rush. Please enable JavaScript to play.
+          </p>
+        </noscript>
+      </main>
+    </div>
   </body>
 </html>

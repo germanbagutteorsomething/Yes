@@ -63,8 +63,8 @@ Important config details:
 ├── .github/workflows/
 │   ├── deploy.yml                   # GitHub Pages deploy on main/master push
 │   └── build-android-apk.yml        # Auto APK build & GitHub Release on push, v* tags, Release, or manual run
-├── public/                          # PWA icons, favicons, robots.txt, sitemap.xml, stockfish/
-├── docs/                            # Static GitHub Pages mirror (.nojekyll, CNAME, sw.js)
+├── public/                          # PWA icons, favicons, robots.txt, sitemap.xml, CNAME, .nojekyll, stockfish/
+├── docs/                            # Static GitHub Pages mirror synced from dist/ (.nojekyll, CNAME, sw.js)
 └── src/
     ├── main.tsx                     # Mount wrapped in ErrorBoundary
     ├── App.tsx                      # Main shell, Chess workspace, mode router (large file — grep first!)
