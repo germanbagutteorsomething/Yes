@@ -274,10 +274,12 @@ components `ChessBoard.tsx`, `ChessPieceSvg.tsx`, `ChessStartScreen.tsx`,
   and 30-game log.
 - **Before Bug Fixes Leaderboard Sub-Tab** (`LeaderboardWorkspace.tsx`,
   `ChessBugFixesWorkspace.tsx`, placed exclusively inside Leaderboards at the
-  top directly under the **Chess** category button): Displays current local Chess
-  Elo, Tactical Puzzle Elo, Cloud Leaderboard Elo, Lichess ratings (if linked),
-  and a searchable/filterable list of all players' current Chess Elos from
-  `/leaderboards`, plus 1-click **Reset My Elos to 400** and admin
+  top directly under the **Chess** category button): Preserves pre-reset ratings
+  (`squareeight_prev_elos_before_400_v1`, `squareeight_prev_player_elos_v1`,
+  `SavedMatch.eloAfter` recovery, and legacy cache fallback) and displays each
+  player's **Previous Chess Elo**, Tactical Puzzle Elo, Cloud Elo, and Previous
+  Rank right next to the current (400) Elo, sorted by previous Elo descending,
+  plus Lichess ratings (if linked), 1-click **Reset My Elos to 400**, and admin
   **Set All Cloud Elos to 400** (`adminResetAllPlayersChessEloTo400`).
 
 4.6 Online Multiplayer Chess (`OnlineChessPanel.tsx`, `OnlineChessChatPanel.tsx`, `onlineChessService.ts`)

@@ -3120,11 +3120,14 @@ export async function adminResetAllPlayersChessEloTo400(
   const {
     markAdminChessElo400GlobalResetDone,
     markElo400CloudSyncedForUid,
+    recordPreviousPlayerElos,
     resetMyElosTo400,
   } = await import('../utils/storage');
 
   resetMyElosTo400();
   const { entries } = await fetchAllPublicLeaderboardEntries({ forceRefresh: true, maxEntries: 5000 });
+  // Archive every player's previous Elo BEFORE resetting cloud ratings to 400
+  recordPreviousPlayerElos(entries);
   const toUpdate = entries.filter((row) => row.uid && row.uid !== 'local' && row.chessRating !== 400);
   const skippedCount = entries.length - toUpdate.length;
   let updatedCount = 0;

@@ -281,12 +281,225 @@ export const DEFAULT_TACTICAL_ELO = 400;
 const ELO_RESET_400_KEY = 'squareeight_elo_reset_400_v2';
 const ELO_400_CLOUD_UIDS_KEY = 'squareeight_elo_400_cloud_uids_v2';
 const ADMIN_CHESS_ELO_400_GLOBAL_KEY = 'sq8_admin_chess_400_global_v2';
+const PREVIOUS_LOCAL_ELOS_KEY = 'squareeight_prev_elos_before_400_v1';
+const PREVIOUS_PLAYER_ELOS_KEY = 'squareeight_prev_player_elos_v1';
+
+export interface PreviousLocalElosSnapshot {
+  chessRating: number;
+  peakRating: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  gamesRated: number;
+  tacticalRating: number;
+  capturedAtMs: number;
+  source: 'migration' | 'reset' | 'match-history' | 'cloud';
+}
+
+export interface PreviousPlayerEloSnapshot {
+  uid: string;
+  nickname: string;
+  previousRating: number;
+  capturedAtMs: number;
+}
 
 let eloReset400Checked = false;
 
+function readLegacyCachedPlayerElos(): { uid: string; nickname: string; chessRating: number }[] {
+  const collected: { uid: string; nickname: string; chessRating: number }[] = [];
+  if (typeof window === 'undefined') return collected;
+  const myLbRaw = safeReadJson<Record<string, unknown> | null>('squareeight_my_leaderboard_v1', null);
+  if (myLbRaw && typeof myLbRaw === 'object') {
+    const uid = typeof myLbRaw.uid === 'string' ? myLbRaw.uid : '';
+    const nickname = typeof myLbRaw.nickname === 'string' ? myLbRaw.nickname : 'Player';
+    const rating = Number(myLbRaw.chessRating);
+    if (uid && Number.isFinite(rating) && rating > 0 && rating !== DEFAULT_CHESS_ELO) {
+      collected.push({ uid, nickname, chessRating: Math.round(rating) });
+    }
+  }
+  const lbCache = safeReadJson<Record<string, { entries?: unknown[] }>>('squareeight_leaderboards_cache_v1', {});
+  if (lbCache && typeof lbCache === 'object') {
+    for (const bucket of Object.values(lbCache)) {
+      if (!bucket || !Array.isArray(bucket.entries)) continue;
+      for (const item of bucket.entries) {
+        if (!item || typeof item !== 'object') continue;
+        const r = item as Record<string, unknown>;
+        const uid = typeof r.uid === 'string' ? r.uid : '';
+        const nickname = typeof r.nickname === 'string' ? r.nickname : 'Player';
+        const rating = Number(r.chessRating);
+        if (uid && Number.isFinite(rating) && rating > 0 && rating !== DEFAULT_CHESS_ELO) {
+          collected.push({ uid, nickname, chessRating: Math.round(rating) });
+        }
+      }
+    }
+  }
+  return collected;
+}
+
+export function loadPreviousPlayerElosMap(): Record<string, PreviousPlayerEloSnapshot> {
+  if (typeof window === 'undefined') return {};
+  const saved = safeReadJson<Record<string, PreviousPlayerEloSnapshot>>(PREVIOUS_PLAYER_ELOS_KEY, {});
+  const out: Record<string, PreviousPlayerEloSnapshot> =
+    saved && typeof saved === 'object' ? { ...saved } : {};
+  for (const legacy of readLegacyCachedPlayerElos()) {
+    const existing = out[legacy.uid];
+    if (!existing || existing.previousRating === DEFAULT_CHESS_ELO) {
+      out[legacy.uid] = {
+        uid: legacy.uid,
+        nickname: legacy.nickname,
+        previousRating: legacy.chessRating,
+        capturedAtMs: existing?.capturedAtMs ?? Date.now(),
+      };
+    }
+  }
+  return out;
+}
+
+export function recordPreviousPlayerElos(
+  entries: { uid: string; nickname: string; chessRating: number }[]
+): Record<string, PreviousPlayerEloSnapshot> {
+  const current = loadPreviousPlayerElosMap();
+  if (typeof window === 'undefined') return current;
+  let changed = false;
+  const now = Date.now();
+  for (const e of entries) {
+    const uid = typeof e.uid === 'string' ? e.uid.trim() : '';
+    const rating = Number(e.chessRating);
+    if (!uid || !Number.isFinite(rating) || rating <= 0 || rating === DEFAULT_CHESS_ELO) {
+      continue;
+    }
+    const existing = current[uid];
+    // Preserve the very first non-400 rating captured before the reset
+    if (!existing || existing.previousRating <= 0 || existing.previousRating === DEFAULT_CHESS_ELO) {
+      current[uid] = {
+        uid,
+        nickname: e.nickname || existing?.nickname || 'Player',
+        previousRating: Math.round(rating),
+        capturedAtMs: now,
+      };
+      changed = true;
+    } else if (e.nickname && e.nickname !== existing.nickname) {
+      current[uid] = {
+        ...existing,
+        nickname: e.nickname,
+      };
+      changed = true;
+    }
+  }
+  if (changed) {
+    safeWriteJson(PREVIOUS_PLAYER_ELOS_KEY, current);
+  }
+  return current;
+}
+
+function recoverLatestMatchElo(): number | null {
+  if (typeof window === 'undefined') return null;
+  const matches = loadSavedMatches();
+  for (const m of matches) {
+    if (typeof m.eloAfter === 'number' && Number.isFinite(m.eloAfter) && m.eloAfter > 0 && m.eloAfter !== DEFAULT_CHESS_ELO) {
+      return Math.round(m.eloAfter);
+    }
+  }
+  return null;
+}
+
+export function captureLocalPreviousElos(
+  source: PreviousLocalElosSnapshot['source']
+): PreviousLocalElosSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const existing = safeReadJson<PreviousLocalElosSnapshot | null>(PREVIOUS_LOCAL_ELOS_KEY, null);
+    const rawChess = safeReadJson<Partial<StoredChessElo>>(CHESS_ELO_KEY, {});
+    const rawPuzzles = safeReadJson<Partial<StoredPuzzleState>>(PUZZLE_STATE_KEY, {});
+
+    const curChessRating =
+      typeof rawChess.rating === 'number' && Number.isFinite(rawChess.rating)
+        ? Math.round(rawChess.rating)
+        : 0;
+    const curPeakRating =
+      typeof rawChess.peakRating === 'number' && Number.isFinite(rawChess.peakRating)
+        ? Math.round(rawChess.peakRating)
+        : curChessRating;
+    const curTactical =
+      typeof rawPuzzles.tacticalRating === 'number' && Number.isFinite(rawPuzzles.tacticalRating)
+        ? Math.round(rawPuzzles.tacticalRating)
+        : 0;
+    const curWins = typeof rawChess.wins === 'number' ? rawChess.wins : 0;
+    const curDraws = typeof rawChess.draws === 'number' ? rawChess.draws : 0;
+    const curLosses = typeof rawChess.losses === 'number' ? rawChess.losses : 0;
+    const curGamesRated = typeof rawChess.gamesRated === 'number' ? rawChess.gamesRated : 0;
+
+    const existingHasChess =
+      Boolean(existing) &&
+      existing!.chessRating > 0 &&
+      existing!.chessRating !== DEFAULT_CHESS_ELO;
+    const existingHasTactical =
+      Boolean(existing) &&
+      existing!.tacticalRating > 0 &&
+      existing!.tacticalRating !== DEFAULT_TACTICAL_ELO;
+
+    const nextChessRating = existingHasChess
+      ? existing!.chessRating
+      : curChessRating > 0 && curChessRating !== DEFAULT_CHESS_ELO
+        ? curChessRating
+        : recoverLatestMatchElo() ?? (curChessRating || existing?.chessRating || 0);
+
+    const nextTactical = existingHasTactical
+      ? existing!.tacticalRating
+      : curTactical > 0 && curTactical !== DEFAULT_TACTICAL_ELO
+        ? curTactical
+        : curTactical || existing?.tacticalRating || 0;
+
+    if (nextChessRating <= 0 && nextTactical <= 0) {
+      return existing ?? null;
+    }
+
+    const next: PreviousLocalElosSnapshot = {
+      chessRating: nextChessRating,
+      peakRating: existingHasChess
+        ? Math.max(existing!.peakRating, curPeakRating, nextChessRating)
+        : Math.max(curPeakRating, nextChessRating),
+      wins: existingHasChess ? existing!.wins : curWins,
+      draws: existingHasChess ? existing!.draws : curDraws,
+      losses: existingHasChess ? existing!.losses : curLosses,
+      gamesRated: existingHasChess ? existing!.gamesRated : curGamesRated,
+      tacticalRating: nextTactical,
+      capturedAtMs: existing?.capturedAtMs ?? Date.now(),
+      source: existingHasChess ? existing!.source : source,
+    };
+    safeWriteJson(PREVIOUS_LOCAL_ELOS_KEY, next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+export function loadPreviousLocalElos(): PreviousLocalElosSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  const saved = safeReadJson<PreviousLocalElosSnapshot | null>(PREVIOUS_LOCAL_ELOS_KEY, null);
+  if (saved && saved.chessRating > 0 && saved.chessRating !== DEFAULT_CHESS_ELO) {
+    return saved;
+  }
+  const matchElo = recoverLatestMatchElo();
+  if (matchElo) {
+    return {
+      chessRating: matchElo,
+      peakRating: Math.max(saved?.peakRating ?? matchElo, matchElo),
+      wins: saved?.wins ?? 0,
+      draws: saved?.draws ?? 0,
+      losses: saved?.losses ?? 0,
+      gamesRated: saved?.gamesRated ?? 0,
+      tacticalRating: saved?.tacticalRating ?? DEFAULT_TACTICAL_ELO,
+      capturedAtMs: saved?.capturedAtMs ?? Date.now(),
+      source: 'match-history',
+    };
+  }
+  return saved ?? null;
+}
+
 /**
  * One-time per-browser migration resetting existing local Chess & Tactical Puzzle Elos to 400
- * and clearing stale cached Chess leaderboard entries so 400 applies cleanly everywhere.
+ * while permanently preserving the previous Elos before clearing stale caches.
  */
 export function ensureEloReset400Migration(): boolean {
   if (typeof window === 'undefined') return false;
@@ -296,6 +509,13 @@ export function ensureEloReset400Migration(): boolean {
     if (window.localStorage.getItem(ELO_RESET_400_KEY) === '1') {
       return false;
     }
+    // Always preserve previous Elos & cached player Elos BEFORE overwriting to 400
+    captureLocalPreviousElos('migration');
+    const legacyRows = readLegacyCachedPlayerElos();
+    if (legacyRows.length > 0) {
+      recordPreviousPlayerElos(legacyRows);
+    }
+
     const freshChess = createInitialChessElo();
     window.localStorage.setItem(CHESS_ELO_KEY, JSON.stringify(freshChess));
 
@@ -372,6 +592,7 @@ export function resetMyElosTo400(): {
   puzzleState: StoredPuzzleState;
 } {
   eloReset400Checked = true;
+  captureLocalPreviousElos('reset');
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(ELO_RESET_400_KEY, '1');

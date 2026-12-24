@@ -26,9 +26,13 @@ import type { StoredChessElo } from '../types/chess';
 import { DEFAULT_CHESS_ELO, getChessRankTitle } from '../utils/elo';
 import {
   DEFAULT_TACTICAL_ELO,
+  loadPreviousLocalElos,
+  loadPreviousPlayerElosMap,
   loadPuzzleState,
   markElo400CloudSyncedForUid,
+  recordPreviousPlayerElos,
   resetMyElosTo400,
+  type PreviousPlayerEloSnapshot,
 } from '../utils/storage';
 
 interface ChessBugFixesWorkspaceProps {
@@ -65,6 +69,10 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
 }) => {
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
   const [myCloudEntry, setMyCloudEntry] = useState<LeaderboardEntry | null>(null);
+  const [previousPlayerElos, setPreviousPlayerElos] = useState<Record<string, PreviousPlayerEloSnapshot>>(() =>
+    loadPreviousPlayerElosMap()
+  );
+  const [prevEloNonce, setPrevEloNonce] = useState(0);
   const [source, setSource] = useState<'live' | 'cache'>('cache');
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -77,6 +85,7 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
 
   const puzzleState = useMemo(() => loadPuzzleState(), [chessElo]);
   const tacticalElo = puzzleState.tacticalRating ?? DEFAULT_TACTICAL_ELO;
+  const previousLocalElos = useMemo(() => loadPreviousLocalElos(), [chessElo, prevEloNonce]);
 
   const canBatchResetAll = Boolean(
     adminStatus?.isAdmin && adminStatus.permissions.moderateUsers && firebaseUser && !firebaseUser.isAnonymous
@@ -106,10 +115,13 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
           rows = [buildLocalLeaderboardEntry(fallbackUid, playerNickname, accountType)];
         }
 
+        const updatedPrevMap = recordPreviousPlayerElos(rows);
+        setPreviousPlayerElos(updatedPrevMap);
+        setPrevEloNonce((n) => n + 1);
         setEntries(rows);
         setSource(res.source);
       } catch (err) {
-        setErrorMessage(err instanceof Error ? err.message : 'Failed to load current Elos.');
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to load previous Elos.');
       } finally {
         setLoading(false);
       }
@@ -187,31 +199,82 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
     }
   };
 
+  const getPreviousEloForRow = useCallback(
+    (entry: LeaderboardEntry): number | null => {
+      const saved = previousPlayerElos[entry.uid];
+      if (saved && saved.previousRating > 0 && saved.previousRating !== DEFAULT_CHESS_ELO) {
+        return saved.previousRating;
+      }
+      if (firebaseUser?.uid === entry.uid && previousLocalElos?.chessRating && previousLocalElos.chessRating !== DEFAULT_CHESS_ELO) {
+        return previousLocalElos.chessRating;
+      }
+      if (entry.chessRating > 0 && entry.chessRating !== DEFAULT_CHESS_ELO) {
+        return entry.chessRating;
+      }
+      return null;
+    },
+    [firebaseUser?.uid, previousLocalElos, previousPlayerElos]
+  );
+
   const stats = useMemo(() => {
     const total = entries.length;
     let at400 = 0;
     let not400 = 0;
-    let highest = 0;
+    let withPrev = 0;
+    let highestPrev = 0;
     for (const e of entries) {
       if (e.chessRating === DEFAULT_CHESS_ELO) at400 += 1;
       else not400 += 1;
-      if (e.chessRating > highest) highest = e.chessRating;
+      const prev = getPreviousEloForRow(e);
+      if (prev !== null) {
+        withPrev += 1;
+        if (prev > highestPrev) highestPrev = prev;
+      }
     }
-    return { total, at400, not400, highest };
-  }, [entries]);
+    return { total, at400, not400, withPrev, highestPrev };
+  }, [entries, getPreviousEloForRow]);
 
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return entries.filter((e) => {
-      if (filterMode === 'at-400' && e.chessRating !== DEFAULT_CHESS_ELO) return false;
-      if (filterMode === 'not-400' && e.chessRating === DEFAULT_CHESS_ELO) return false;
-      if (!q) return true;
-      return (
-        e.nickname.toLowerCase().includes(q) ||
-        e.uid.toLowerCase().includes(q)
-      );
-    });
-  }, [entries, filterMode, searchQuery]);
+    return entries
+      .map((entry) => ({
+        entry,
+        prevElo: getPreviousEloForRow(entry),
+      }))
+      .filter(({ entry }) => {
+        if (filterMode === 'at-400' && entry.chessRating !== DEFAULT_CHESS_ELO) return false;
+        if (filterMode === 'not-400' && entry.chessRating === DEFAULT_CHESS_ELO) return false;
+        if (!q) return true;
+        return (
+          entry.nickname.toLowerCase().includes(q) ||
+          entry.uid.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const aVal = a.prevElo ?? -1;
+        const bVal = b.prevElo ?? -1;
+        if (bVal !== aVal) return bVal - aVal;
+        return b.entry.chessRating - a.entry.chessRating || b.entry.chessWins - a.entry.chessWins;
+      });
+  }, [entries, filterMode, getPreviousEloForRow, searchQuery]);
+
+  const myPreviousChessElo =
+    (previousLocalElos?.chessRating && previousLocalElos.chessRating !== DEFAULT_CHESS_ELO
+      ? previousLocalElos.chessRating
+      : null) ??
+    (firebaseUser?.uid ? previousPlayerElos[firebaseUser.uid]?.previousRating ?? null : null) ??
+    (myCloudEntry && myCloudEntry.chessRating !== DEFAULT_CHESS_ELO ? myCloudEntry.chessRating : null) ??
+    chessElo.rating;
+
+  const myPreviousTacticalElo =
+    previousLocalElos?.tacticalRating && previousLocalElos.tacticalRating !== DEFAULT_TACTICAL_ELO
+      ? previousLocalElos.tacticalRating
+      : tacticalElo;
+
+  const myPreviousCloudElo =
+    (firebaseUser?.uid ? previousPlayerElos[firebaseUser.uid]?.previousRating ?? null : null) ??
+    (myCloudEntry && myCloudEntry.chessRating !== DEFAULT_CHESS_ELO ? myCloudEntry.chessRating : null) ??
+    (myCloudEntry ? myCloudEntry.chessRating : null);
 
   const lichessPerfs = useMemo(() => {
     if (!lichessAccount?.perfs) return [];
@@ -240,10 +303,10 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
               <span>Before Bug Fixes</span>
             </div>
             <h1 className="font-display text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-100">
-              Current Chess Elos
+              Previous Chess Elos
             </h1>
             <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-400">
-              Starting Elo on join is <span className="font-mono font-semibold text-stone-900 dark:text-stone-200">400</span>. Inspect your local &amp; cloud Elos and all current player ratings below.
+              Saved Elos from before the reset to <span className="font-mono font-semibold text-stone-900 dark:text-stone-200">400</span>. Your previous ratings and player archive are shown below next to the current Elo.
             </p>
           </div>
 
@@ -287,75 +350,73 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
           </div>
         )}
 
-        {/* My Current Elos Grid */}
+        {/* My Previous Elos Grid */}
         <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 p-3.5">
-            <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-              Your Chess Elo
+          <div className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/40 dark:bg-amber-950/20 p-3.5">
+            <div className="text-[11px] font-medium text-amber-800 dark:text-amber-300">
+              Your Previous Chess Elo
             </div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                {chessElo.rating}
+              <span className="font-mono text-2xl font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                {myPreviousChessElo}
               </span>
               <span className="text-xs font-medium text-stone-600 dark:text-stone-300">
-                {getChessRankTitle(chessElo.rating)}
+                {getChessRankTitle(myPreviousChessElo)}
               </span>
             </div>
             <div className="mt-1 font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-              Peak {chessElo.peakRating} · {chessElo.wins}W-{chessElo.draws}D-{chessElo.losses}L
+              Now: {chessElo.rating} · Peak {previousLocalElos?.peakRating ?? chessElo.peakRating}
             </div>
           </div>
 
           <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 p-3.5">
             <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-              Your Tactical Puzzle Elo
+              Previous Tactical Puzzle Elo
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-cyan-700 dark:text-cyan-400 tabular-nums">
-                {tacticalElo}
+                {myPreviousTacticalElo}
               </span>
               <span className="text-xs font-medium text-stone-600 dark:text-stone-300">
                 Puzzles
               </span>
             </div>
             <div className="mt-1 font-mono text-[11px] text-stone-500 dark:text-stone-400 tabular-nums">
-              {puzzleState.solvedIds.length} solved · Best streak {puzzleState.bestStreak}
+              Now: {tacticalElo} · {puzzleState.solvedIds.length} solved
             </div>
           </div>
 
           <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 p-3.5">
             <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-              Your Cloud Leaderboard Elo
+              Previous Cloud Elo
             </div>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
-                {myCloudEntry ? myCloudEntry.chessRating : '—'}
+                {myPreviousCloudElo !== null ? myPreviousCloudElo : '—'}
               </span>
-              <span className="text-xs font-medium text-stone-500 dark:text-stone-400">
+              <span className="text-xs font-medium text-stone-500 dark:text-stone-400 truncate">
                 {myCloudEntry ? myCloudEntry.nickname : playerNickname}
               </span>
             </div>
             <div className="mt-1 font-mono text-[11px] text-stone-500 dark:text-stone-400 truncate">
-              UID: {firebaseUser?.uid ?? 'local'}
+              Now: {myCloudEntry ? myCloudEntry.chessRating : '—'} · UID: {firebaseUser?.uid ?? 'local'}
             </div>
           </div>
 
           <div className="rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 p-3.5">
             <div className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-              Join Baseline
+              Current Reset Baseline
             </div>
             <div className="mt-1 flex items-baseline gap-2">
-              <span className="font-mono text-2xl font-bold text-stone-900 dark:text-stone-100 tabular-nums">
+              <span className="font-mono text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                 {DEFAULT_CHESS_ELO}
               </span>
               <span className="text-xs font-medium text-stone-600 dark:text-stone-300">
-                Default Elo
+                After Reset
               </span>
             </div>
             <div className="mt-1 text-[11px] text-stone-500 dark:text-stone-400">
-              {chessElo.rating === DEFAULT_CHESS_ELO && tacticalElo === DEFAULT_TACTICAL_ELO
-                ? 'Local Elos match 400 baseline'
-                : 'Active rated progression'}
+              {stats.withPrev} saved previous rating{stats.withPrev === 1 ? '' : 's'}
             </div>
           </div>
         </div>
@@ -382,10 +443,10 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-display text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
-              All Current Player Elos
+              Previous Player Elos (Before Bug Fixes)
             </h2>
             <p className="text-xs text-stone-500 dark:text-stone-400">
-              {stats.total} players · {stats.at400} at 400 Elo · {stats.not400} different from 400 · Max {stats.highest} Elo ({source === 'live' ? 'live Firestore' : 'cached'})
+              {stats.total} players · {stats.withPrev} with previous Elo saved · Max previous {stats.highestPrev > 0 ? `${stats.highestPrev} Elo` : '—'} · {stats.at400} now at 400 ({source === 'live' ? 'live Firestore' : 'cached'})
             </p>
           </div>
 
@@ -484,16 +545,18 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
                   <th className="py-2.5 px-3">#</th>
                   <th className="py-2.5 px-3">Player</th>
                   <th className="py-2.5 px-3">Account</th>
-                  <th className="py-2.5 px-3 text-right">Chess Elo</th>
-                  <th className="py-2.5 px-3">Rank</th>
+                  <th className="py-2.5 px-3 text-right">Previous Elo</th>
+                  <th className="py-2.5 px-3 text-right">Current Elo</th>
+                  <th className="py-2.5 px-3">Previous Rank</th>
                   <th className="py-2.5 px-3 text-right">Wins</th>
                   <th className="py-2.5 px-3 text-right">Updated</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-200/80 dark:divide-stone-800/80">
-                {filteredEntries.map((entry, idx) => {
+                {filteredEntries.map(({ entry, prevElo }, idx) => {
                   const isMe = firebaseUser?.uid === entry.uid;
                   const isAt400 = entry.chessRating === DEFAULT_CHESS_ELO;
+                  const rankBasis = prevElo ?? entry.chessRating;
                   return (
                     <tr
                       key={entry.uid}
@@ -525,18 +588,29 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
                         {entry.accountType === 'google' ? 'Google' : 'Guest'}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-bold tabular-nums">
+                        {prevElo !== null ? (
+                          <span className="text-amber-700 dark:text-amber-300">
+                            {prevElo}
+                          </span>
+                        ) : (
+                          <span className="text-stone-400 dark:text-stone-500 font-normal">
+                            —
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold tabular-nums">
                         <span
                           className={
                             isAt400
                               ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-amber-700 dark:text-amber-300'
+                              : 'text-stone-700 dark:text-stone-300'
                           }
                         >
                           {entry.chessRating}
                         </span>
                       </td>
                       <td className="py-2.5 px-3 text-stone-600 dark:text-stone-300">
-                        {getChessRankTitle(entry.chessRating)}
+                        {getChessRankTitle(rankBasis)}
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono text-stone-600 dark:text-stone-300 tabular-nums">
                         {entry.chessWins}
