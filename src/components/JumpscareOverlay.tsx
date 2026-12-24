@@ -1,8 +1,63 @@
 import React, { useEffect, useState } from 'react';
-import { BatteryWarning, Bug, Crown, Loader2, Siren, Skull, Terminal, Zap } from 'lucide-react';
+import {
+  Ban,
+  BatteryWarning,
+  Binary,
+  Bird,
+  Bug,
+  Crown,
+  Disc3,
+  Gift,
+  Loader2,
+  RefreshCw,
+  Siren,
+  Terminal,
+  Trophy,
+  WifiOff,
+  Zap,
+} from 'lucide-react';
+import scareBansheeImg from '../assets/images/scare_banshee_wraith_1798116761675.jpg';
+import scareGlitchJesterImg from '../assets/images/scare_glitch_jester_1798116762871.jpg';
+import scareGrimReaperImg from '../assets/images/scare_grim_reaper_1798116765924.jpg';
+import scarePorcelainDollImg from '../assets/images/scare_porcelain_doll_1798116763372.jpg';
+import scareShadowEyesImg from '../assets/images/scare_shadow_eyes_1798116763580.jpg';
+import scareSkullImg from '../assets/images/scare_skull_horror_1798116762374.jpg';
+import scareSpiderMacroImg from '../assets/images/scare_spider_macro_1798116777455.jpg';
+import scareVhsDemonImg from '../assets/images/scare_vhs_demon_1798116777881.jpg';
 import { getPrankEffectDef, type PrankEffectId } from '../types/prankFx';
 import { triggerHaptic } from '../utils/haptics';
 import { playPrankEffectAudio } from '../utils/prankAudio';
+
+const HORROR_IMAGE_URLS = [
+  scareBansheeImg,
+  scareGlitchJesterImg,
+  scareGrimReaperImg,
+  scarePorcelainDollImg,
+  scareShadowEyesImg,
+  scareSkullImg,
+  scareSpiderMacroImg,
+  scareVhsDemonImg,
+];
+
+const HorrorAtmosphere: React.FC<{
+  tintClass?: string;
+  invertColorClass?: string;
+  scanlineOpacityClass?: string;
+}> = ({
+  tintClass = 'bg-[radial-gradient(circle_at_center,transparent_22%,rgba(0,0,0,0.88)_78%,rgba(0,0,0,0.98)_100%)]',
+  invertColorClass = 'bg-white',
+  scanlineOpacityClass = 'opacity-45',
+}) => (
+  <>
+    <div className={`pointer-events-none absolute inset-0 z-[2] ${tintClass} animate-sq8-fx-vignette`} />
+    <div
+      className={`pointer-events-none absolute inset-0 z-[3] ${scanlineOpacityClass} bg-[repeating-linear-gradient(0deg,rgba(0,0,0,0.55)_0px,rgba(0,0,0,0.55)_2px,transparent_2px,transparent_5px)]`}
+    />
+    <div
+      className={`pointer-events-none absolute inset-0 z-[4] ${invertColorClass} mix-blend-difference animate-sq8-fx-invert-flash`}
+    />
+  </>
+);
 
 interface JumpscareOverlayProps {
   effectId?: PrankEffectId;
@@ -35,17 +90,49 @@ const CONFETTI_PIECES = [
 ];
 
 const WATCHER_EYE_COORDS = [
-  { top: '8%', left: '8%', delay: '0.02s', size: 'w-20 sm:w-28', color: '#ef4444' },
-  { top: '10%', left: '68%', delay: '0.18s', size: 'w-24 sm:w-32', color: '#f43f5e' },
-  { top: '18%', left: '36%', delay: '0.32s', size: 'w-16 sm:w-24', color: '#f59e0b' },
-  { top: '32%', left: '12%', delay: '0.45s', size: 'w-24 sm:w-36', color: '#dc2626' },
-  { top: '36%', left: '74%', delay: '0.1s', size: 'w-20 sm:w-28', color: '#ef4444' },
-  { top: '52%', left: '4%', delay: '0.26s', size: 'w-16 sm:w-24', color: '#fb7185' },
-  { top: '62%', left: '26%', delay: '0.4s', size: 'w-20 sm:w-28', color: '#ef4444' },
-  { top: '66%', left: '66%', delay: '0.14s', size: 'w-24 sm:w-32', color: '#f59e0b' },
-  { top: '76%', left: '8%', delay: '0.34s', size: 'w-20 sm:w-28', color: '#dc2626' },
-  { top: '80%', left: '46%', delay: '0.22s', size: 'w-16 sm:w-24', color: '#f43f5e' },
-  { top: '44%', left: '44%', delay: '0.06s', size: 'w-32 sm:w-44', color: '#ef4444' },
+  { top: '6%', left: '5%', delay: '0.02s', size: 'w-28 sm:w-40', rotate: '-rotate-6' },
+  { top: '8%', left: '62%', delay: '0.18s', size: 'w-32 sm:w-44', rotate: 'rotate-6' },
+  { top: '18%', left: '32%', delay: '0.32s', size: 'w-24 sm:w-32', rotate: 'rotate-3' },
+  { top: '30%', left: '10%', delay: '0.45s', size: 'w-32 sm:w-48', rotate: '-rotate-3' },
+  { top: '34%', left: '68%', delay: '0.1s', size: 'w-28 sm:w-40', rotate: 'rotate-12' },
+  { top: '50%', left: '2%', delay: '0.26s', size: 'w-24 sm:w-36', rotate: '-rotate-12' },
+  { top: '60%', left: '24%', delay: '0.4s', size: 'w-28 sm:w-40', rotate: 'rotate-3' },
+  { top: '64%', left: '60%', delay: '0.14s', size: 'w-32 sm:w-44', rotate: '-rotate-6' },
+  { top: '74%', left: '6%', delay: '0.34s', size: 'w-28 sm:w-36', rotate: 'rotate-6' },
+  { top: '78%', left: '42%', delay: '0.22s', size: 'w-24 sm:w-32', rotate: '-rotate-3' },
+];
+
+const MATRIX_COLUMNS = [
+  { left: '4%', delay: '0s', text: '01011001 10101110 00110101 11001010' },
+  { left: '12%', delay: '0.4s', text: '11001010 01110010 10110100 01001101' },
+  { left: '21%', delay: '0.9s', text: '00110110 11010011 01011010 10101010' },
+  { left: '31%', delay: '0.2s', text: '10111000 01001011 11100101 00111001' },
+  { left: '41%', delay: '1.1s', text: '01100101 10011010 01010111 11000101' },
+  { left: '51%', delay: '0.6s', text: '11010101 00101100 10110011 01110100' },
+  { left: '61%', delay: '1.3s', text: '01001101 11010110 00101011 10100111' },
+  { left: '71%', delay: '0.3s', text: '10100110 01111000 11001101 01010010' },
+  { left: '81%', delay: '0.8s', text: '00111100 10101011 01101001 11010100' },
+  { left: '91%', delay: '0.15s', text: '11011010 01000111 10111001 00110110' },
+];
+
+const DUCK_COORDS = [
+  { top: '12%', left: '16%', delay: '0s', scale: 'scale-100' },
+  { top: '20%', left: '72%', delay: '0.3s', scale: 'scale-125' },
+  { top: '52%', left: '12%', delay: '0.5s', scale: 'scale-90' },
+  { top: '56%', left: '78%', delay: '0.15s', scale: 'scale-110' },
+  { top: '34%', left: '44%', delay: '0.65s', scale: 'scale-125' },
+  { top: '70%', left: '42%', delay: '0.4s', scale: 'scale-95' },
+];
+
+const EQ_BARS = [
+  { delay: '0s', color: 'bg-fuchsia-400' },
+  { delay: '0.12s', color: 'bg-cyan-400' },
+  { delay: '0.24s', color: 'bg-amber-300' },
+  { delay: '0.08s', color: 'bg-pink-400' },
+  { delay: '0.3s', color: 'bg-emerald-400' },
+  { delay: '0.18s', color: 'bg-violet-400' },
+  { delay: '0.28s', color: 'bg-sky-400' },
+  { delay: '0.05s', color: 'bg-rose-400' },
 ];
 
 export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
@@ -60,10 +147,26 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
   const [bsodPercent, setBsodPercent] = useState(0);
   const [countdown, setCountdown] = useState(3);
   const [batteryPhase, setBatteryPhase] = useState<'dead' | 'reveal'>('dead');
+  const [updatePercent, setUpdatePercent] = useState(99);
+  const [prankRevealed, setPrankRevealed] = useState(false);
+  const [showDismissHint, setShowDismissHint] = useState(false);
   const onDismissRef = React.useRef(onDismiss);
   onDismissRef.current = onDismiss;
 
   useEffect(() => {
+    HORROR_IMAGE_URLS.forEach((src) => {
+      const img = new Image();
+      img.decoding = 'sync';
+      img.src = src;
+    });
+  }, []);
+
+  useEffect(() => {
+    setShowDismissHint(false);
+    const hintTimer = window.setTimeout(() => {
+      setShowDismissHint(true);
+    }, 1500);
+
     const stopAudio = playPrankEffectAudio(effectId);
     triggerHaptic([80, 35, 110, 35, 150]);
 
@@ -82,6 +185,7 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
       stopAudio();
       window.removeEventListener('keydown', onKeyDown);
       window.clearTimeout(timer);
+      window.clearTimeout(hintTimer);
     };
   }, [def.durationMs, effectId]);
 
@@ -109,6 +213,31 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
     const timer = window.setTimeout(() => {
       setBatteryPhase('reveal');
     }, 2400);
+    return () => window.clearTimeout(timer);
+  }, [effectId]);
+
+  useEffect(() => {
+    if (effectId !== 'fake_update') return;
+    setUpdatePercent(99);
+    const timer = window.setTimeout(() => {
+      setUpdatePercent(101);
+    }, 2800);
+    return () => window.clearTimeout(timer);
+  }, [effectId]);
+
+  useEffect(() => {
+    if (
+      effectId !== 'fake_wifi' &&
+      effectId !== 'fake_chess_ban' &&
+      effectId !== 'fake_jackpot'
+    ) {
+      return;
+    }
+    setPrankRevealed(false);
+    const delayMs = effectId === 'fake_wifi' ? 2200 : 2350;
+    const timer = window.setTimeout(() => {
+      setPrankRevealed(true);
+    }, delayMs);
     return () => window.clearTimeout(timer);
   }, [effectId]);
 
@@ -154,26 +283,31 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Shadow Stalker jumpscare"
-        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-14 sm:pb-16 overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(220,38,38,0.28),transparent_60%)] pointer-events-none" />
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-eyes">
-          <svg viewBox="0 0 320 120" className="w-72 sm:w-96 h-auto drop-shadow-[0_0_28px_rgba(239,68,68,0.95)]" aria-hidden="true">
-            <path d="M22 44 Q78 14 134 52 Q82 88 22 44 Z" fill="#dc2626" />
-            <ellipse cx="82" cy="49" rx="13" ry="20" fill="#09090b" />
-            <circle cx="85" cy="45" r="4.5" fill="#fecaca" />
-            <path d="M298 44 Q242 14 186 52 Q238 88 298 44 Z" fill="#dc2626" />
-            <ellipse cx="238" cy="49" rx="13" ry="20" fill="#09090b" />
-            <circle cx="235" cy="45" r="4.5" fill="#fecaca" />
-          </svg>
-          <h1 className="mt-4 font-mono text-2xl sm:text-4xl font-black tracking-widest text-red-500 uppercase drop-shadow-[0_0_14px_rgba(239,68,68,0.9)]">
+        <img
+          src={scareShadowEyesImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center brightness-110 contrast-125 animate-sq8-fx-horror-slam"
+        />
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_18%,rgba(127,29,29,0.58)_65%,rgba(0,0,0,0.98)_100%)]"
+          invertColorClass="bg-red-50"
+        />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.22em] text-red-500 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-2 font-mono text-xs sm:text-base text-red-100 font-bold tracking-wider uppercase">
+          <p className="mt-2 font-mono text-xs sm:text-base text-red-100 font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
             {displayMessage}
           </p>
         </div>
-        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+        {showDismissHint && (
+          <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/40 tracking-wider">
+            Tap anywhere to close
+          </span>
+        )}
       </div>
     );
   }
@@ -185,27 +319,32 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Glitch Jester jumpscare"
-        className="fixed inset-0 z-[999999] flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-neon"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-14 sm:pb-16 overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
-          <svg viewBox="0 0 220 220" className="w-52 sm:w-64 h-auto drop-shadow-[0_0_32px_rgba(232,121,249,0.95)]" aria-hidden="true">
-            <circle cx="110" cy="110" r="88" fill="#18181b" stroke="#e879f9" strokeWidth="6" />
-            <polygon points="56,74 86,52 94,88" fill="#f43f5e" />
-            <polygon points="164,74 134,52 126,88" fill="#22d3ee" />
-            <circle cx="76" cy="76" r="10" fill="#fef08a" />
-            <circle cx="144" cy="76" r="10" fill="#fef08a" />
-            <circle cx="110" cy="108" r="15" fill="#ef4444" />
-            <path d="M52 132 Q110 194 168 132 Q145 154 110 156 Q75 154 52 132 Z" fill="#fef2f2" stroke="#f43f5e" strokeWidth="4" />
-            <path d="M74 142 L78 158 M94 147 L96 164 M110 148 L110 166 M126 147 L124 164 M146 142 L142 158" stroke="#18181b" strokeWidth="4" strokeLinecap="round" />
-          </svg>
-          <h1 className="mt-4 font-mono text-2xl sm:text-4xl font-black tracking-widest text-fuchsia-300 uppercase drop-shadow-[0_0_16px_rgba(232,121,249,1)]">
+        <img
+          src={scareGlitchJesterImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center contrast-125 saturate-150 animate-sq8-fx-horror-slam"
+        />
+        <div className="pointer-events-none absolute inset-0 z-[1] mix-blend-color opacity-40 animate-sq8-fx-strobe-neon" />
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_20%,rgba(88,28,135,0.52)_68%,rgba(0,0,0,0.96)_100%)]"
+          invertColorClass="bg-fuchsia-100"
+        />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.2em] text-fuchsia-200 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-2 font-mono text-xs sm:text-base text-cyan-200 font-bold tracking-wider uppercase">
+          <p className="mt-2 font-mono text-xs sm:text-base text-cyan-100 font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
             {displayMessage}
           </p>
         </div>
-        <span className="absolute bottom-5 text-[11px] font-mono text-white/55">Tap anywhere to close</span>
+        {showDismissHint && (
+          <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/45 tracking-wider">
+            Tap anywhere to close
+          </span>
+        )}
       </div>
     );
   }
@@ -217,27 +356,40 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Spider Swarm scare"
-        className="fixed inset-0 z-[999999] bg-stone-950/95 flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-14 sm:pb-16 overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
+        <img
+          src={scareSpiderMacroImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center contrast-135 brightness-110 animate-sq8-fx-horror-slam"
+        />
         {SPIDER_COORDS.map((sp, idx) => (
           <div
             key={idx}
             style={{ top: sp.top, left: sp.left, animationDelay: sp.delay }}
-            className={`absolute pointer-events-none text-amber-400/90 animate-sq8-fx-spider ${sp.scale}`}
+            className={`absolute z-[2] pointer-events-none text-stone-950/90 animate-sq8-fx-spider ${sp.scale}`}
           >
-            <Bug className="w-16 h-16 drop-shadow-[0_0_14px_rgba(245,158,11,0.75)]" aria-hidden="true" />
+            <Bug className="w-16 h-16 drop-shadow-[0_0_16px_rgba(220,38,38,0.85)]" aria-hidden="true" />
           </div>
         ))}
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
-          <Bug className="w-44 h-44 sm:w-56 sm:h-56 text-red-500 drop-shadow-[0_0_30px_rgba(239,68,68,0.9)]" aria-hidden="true" />
-          <h1 className="mt-4 font-mono text-2xl sm:text-4xl font-black tracking-widest text-amber-300 uppercase">
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_20%,rgba(69,10,10,0.55)_70%,rgba(0,0,0,0.97)_100%)]"
+          invertColorClass="bg-amber-50"
+        />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.2em] text-amber-200 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-2 font-mono text-xs sm:text-base text-white font-bold tracking-wider uppercase">
+          <p className="mt-2 font-mono text-xs sm:text-base text-white font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
             {displayMessage}
           </p>
         </div>
-        <span className="absolute bottom-5 text-[11px] font-mono text-white/50">Tap anywhere to close</span>
+        {showDismissHint && (
+          <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/45 tracking-wider">
+            Tap anywhere to close
+          </span>
+        )}
       </div>
     );
   }
@@ -332,31 +484,32 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Screaming Banshee jumpscare"
-        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-white"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-14 sm:pb-16 overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_25%,rgba(127,29,29,0.75)_100%)] pointer-events-none" />
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
-          <svg viewBox="0 0 220 260" className="w-56 sm:w-72 h-auto drop-shadow-[0_0_40px_rgba(255,255,255,0.65)]" aria-hidden="true">
-            <path
-              d="M40 120 Q40 20 110 18 Q180 20 180 120 L190 220 Q168 192 146 232 Q128 200 110 240 Q92 200 74 232 Q52 192 30 220 Z"
-              fill="#e4e4e7"
-            />
-            <ellipse cx="78" cy="104" rx="22" ry="30" fill="#09090b" />
-            <ellipse cx="142" cy="104" rx="22" ry="30" fill="#09090b" />
-            <circle cx="80" cy="112" r="4" fill="#ef4444" />
-            <circle cx="140" cy="112" r="4" fill="#ef4444" />
-            <path d="M72 98 L68 158 M148 98 L152 162" stroke="#991b1b" strokeWidth="5" strokeLinecap="round" opacity="0.85" />
-            <ellipse cx="110" cy="176" rx="28" ry="44" fill="#09090b" />
-            <path d="M90 152 L98 164 L106 150 L114 164 L122 150 L130 164" stroke="#f4f4f5" strokeWidth="3" fill="none" />
-          </svg>
-          <h1 className="mt-3 font-mono text-3xl sm:text-5xl font-black tracking-[0.2em] text-red-500 uppercase drop-shadow-[0_0_20px_rgba(239,68,68,1)]">
+        <img
+          src={scareBansheeImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center contrast-135 brightness-110 animate-sq8-fx-horror-slam"
+        />
+        <div className="pointer-events-none absolute inset-0 z-[1] mix-blend-screen opacity-25 animate-sq8-fx-strobe-white" />
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_22%,rgba(127,29,29,0.68)_72%,rgba(0,0,0,0.98)_100%)]"
+          invertColorClass="bg-white"
+        />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.22em] text-red-500 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-2 font-mono text-xs sm:text-base text-zinc-100 font-bold tracking-wider uppercase">
+          <p className="mt-2 font-mono text-xs sm:text-base text-zinc-100 font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
             {displayMessage}
           </p>
         </div>
-        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+        {showDismissHint && (
+          <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/40 tracking-wider">
+            Tap anywhere to close
+          </span>
+        )}
       </div>
     );
   }
@@ -368,37 +521,32 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Porcelain Nightmare jumpscare"
-        className="fixed inset-0 z-[999999] bg-stone-950 flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-sepia"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-14 sm:pb-16 overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
-          <svg viewBox="0 0 220 220" className="w-56 sm:w-68 h-auto drop-shadow-[0_0_30px_rgba(251,191,36,0.45)]" aria-hidden="true">
-            <ellipse cx="110" cy="110" rx="82" ry="92" fill="#e7e5e4" stroke="#292524" strokeWidth="5" />
-            {/* Porcelain cracks */}
-            <path d="M58 40 L74 78 L64 114 M152 38 L142 66 L160 98 M112 20 L106 54" stroke="#1c1917" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-            {/* Hollow button eyes */}
-            <circle cx="76" cy="96" r="22" fill="#0c0a09" />
-            <circle cx="144" cy="96" r="22" fill="#0c0a09" />
-            <circle cx="71" cy="91" r="4" fill="#d6d3d1" />
-            <circle cx="81" cy="101" r="4" fill="#d6d3d1" />
-            <circle cx="139" cy="91" r="4" fill="#d6d3d1" />
-            <circle cx="149" cy="101" r="4" fill="#d6d3d1" />
-            {/* Black tears */}
-            <path d="M76 116 L72 178 M144 116 L149 170" stroke="#0c0a09" strokeWidth="8" strokeLinecap="round" opacity="0.9" />
-            {/* Rosy cracked cheeks */}
-            <circle cx="52" cy="128" r="11" fill="#be123c" opacity="0.35" />
-            <circle cx="168" cy="128" r="11" fill="#be123c" opacity="0.35" />
-            {/* Stitched grin */}
-            <path d="M62 150 Q110 198 158 150" stroke="#0c0a09" strokeWidth="6" fill="none" strokeLinecap="round" />
-            <path d="M78 154 L76 172 M94 162 L94 182 M110 165 L110 185 M126 162 L126 182 M142 154 L144 172" stroke="#0c0a09" strokeWidth="3.5" strokeLinecap="round" />
-          </svg>
-          <h1 className="mt-4 font-mono text-2xl sm:text-4xl font-black tracking-widest text-amber-200 uppercase drop-shadow-[0_0_16px_rgba(251,191,36,0.75)]">
+        <img
+          src={scarePorcelainDollImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center contrast-130 sepia-[0.22] animate-sq8-fx-horror-slam"
+        />
+        <div className="pointer-events-none absolute inset-0 z-[1] mix-blend-overlay opacity-35 animate-sq8-fx-strobe-sepia" />
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_20%,rgba(68,64,60,0.55)_68%,rgba(0,0,0,0.98)_100%)]"
+          invertColorClass="bg-amber-50"
+        />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.2em] text-amber-200 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-2 font-mono text-xs sm:text-base text-stone-200 font-bold tracking-wider uppercase">
+          <p className="mt-2 font-mono text-xs sm:text-base text-stone-100 font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
             {displayMessage}
           </p>
         </div>
-        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+        {showDismissHint && (
+          <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/40 tracking-wider">
+            Tap anywhere to close
+          </span>
+        )}
       </div>
     );
   }
@@ -410,33 +558,31 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Grim Reaper King jumpscare"
-        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-14 sm:pb-16 overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.28),transparent_62%)] pointer-events-none" />
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
-          <svg viewBox="0 0 260 240" className="w-60 sm:w-72 h-auto drop-shadow-[0_0_32px_rgba(16,185,129,0.8)]" aria-hidden="true">
-            {/* Crossed scythes */}
-            <path d="M22 216 L208 32" stroke="#71717a" strokeWidth="9" strokeLinecap="round" />
-            <path d="M238 216 L52 32" stroke="#71717a" strokeWidth="9" strokeLinecap="round" />
-            <path d="M206 30 Q242 22 248 82 Q216 58 188 52 Z" fill="#e4e4e7" />
-            <path d="M54 30 Q18 22 12 82 Q44 58 72 52 Z" fill="#e4e4e7" />
-            {/* Hooded cloak */}
-            <path d="M130 22 Q56 64 46 218 L214 218 Q204 64 130 22 Z" fill="#09090b" stroke="#10b981" strokeWidth="4" />
-            <ellipse cx="130" cy="118" rx="44" ry="56" fill="#020617" />
-            {/* Glowing reaper eyes */}
-            <path d="M98 112 L120 120 L98 126 Z" fill="#34d399" />
-            <path d="M162 112 L140 120 L162 126 Z" fill="#34d399" />
-            {/* Skeletal jaw */}
-            <path d="M108 150 L152 150 M116 150 L116 164 M130 150 L130 166 M144 150 L144 164" stroke="#a1a1aa" strokeWidth="4" strokeLinecap="round" />
-          </svg>
-          <h1 className="mt-3 font-mono text-2xl sm:text-4xl font-black tracking-widest text-emerald-400 uppercase drop-shadow-[0_0_18px_rgba(16,185,129,0.95)]">
+        <img
+          src={scareGrimReaperImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center contrast-130 brightness-105 animate-sq8-fx-horror-slam"
+        />
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_20%,rgba(6,78,59,0.58)_68%,rgba(0,0,0,0.98)_100%)]"
+          invertColorClass="bg-emerald-50"
+        />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.2em] text-emerald-300 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-2 font-mono text-xs sm:text-base text-zinc-100 font-bold tracking-wider uppercase">
+          <p className="mt-2 font-mono text-xs sm:text-base text-zinc-100 font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
             {displayMessage}
           </p>
         </div>
-        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+        {showDismissHint && (
+          <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/40 tracking-wider">
+            Tap anywhere to close
+          </span>
+        )}
       </div>
     );
   }
@@ -450,28 +596,39 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         aria-label="Thousand Eyes jumpscare"
         className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
+        <img
+          src={scareShadowEyesImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-55 contrast-140 brightness-95 animate-sq8-fx-horror-slam"
+        />
         {WATCHER_EYE_COORDS.map((eye, idx) => (
-          <svg
+          <img
             key={idx}
-            viewBox="0 0 120 56"
-            style={{ top: eye.top, left: eye.left, animationDelay: eye.delay }}
-            className={`absolute pointer-events-none h-auto animate-sq8-fx-blink-eye drop-shadow-[0_0_20px_rgba(239,68,68,0.85)] ${eye.size}`}
+            src={scareShadowEyesImg}
+            alt=""
             aria-hidden="true"
-          >
-            <path d="M6 28 Q60 -8 114 28 Q60 64 6 28 Z" fill={eye.color} />
-            <ellipse cx="60" cy="28" rx="14" ry="20" fill="#09090b" />
-            <circle cx="64" cy="22" r="4.5" fill="#fef2f2" />
-          </svg>
+            style={{ top: eye.top, left: eye.left, animationDelay: eye.delay }}
+            className={`absolute z-[2] pointer-events-none h-14 sm:h-20 object-cover object-center rounded-full border border-red-900/50 brightness-125 contrast-150 drop-shadow-[0_0_24px_rgba(220,38,38,0.95)] animate-sq8-fx-blink-eye ${eye.size} ${eye.rotate}`}
+          />
         ))}
-        <div className="relative z-10 max-w-lg mx-4 rounded-2xl bg-black/80 border border-red-700/70 px-6 py-4 text-center backdrop-blur-[2px]">
-          <h1 className="font-mono text-2xl sm:text-4xl font-black tracking-widest text-red-500 uppercase drop-shadow-[0_0_16px_rgba(239,68,68,1)]">
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_22%,rgba(127,29,29,0.58)_74%,rgba(0,0,0,0.97)_100%)]"
+          invertColorClass="bg-red-50"
+        />
+        <div className="relative z-10 max-w-lg mx-4 rounded-xl bg-black/80 border border-red-800/80 px-6 py-4 text-center backdrop-blur-[2px] shadow-[0_0_40px_rgba(220,38,38,0.45)]">
+          <h1 className="font-mono text-2xl sm:text-4xl font-black tracking-[0.2em] text-red-500 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-1.5 font-mono text-xs sm:text-base text-rose-100 font-bold tracking-wider uppercase">
+          <p className="mt-1.5 font-mono text-xs sm:text-base text-rose-100 font-bold tracking-widest uppercase">
             {displayMessage}
           </p>
         </div>
-        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+        {showDismissHint && (
+          <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/40 tracking-wider">
+            Tap anywhere to close
+          </span>
+        )}
       </div>
     );
   }
@@ -483,34 +640,36 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Cursed VHS Tape jumpscare"
-        className="fixed inset-0 z-[999999] bg-zinc-950 flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-glitch"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-16 sm:pb-20 overflow-hidden cursor-pointer select-none animate-sq8-fx-glitch"
       >
-        <div className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(0deg,rgba(255,255,255,0.2)_0px,rgba(255,255,255,0.06)_2px,rgba(0,0,0,0.65)_4px,rgba(0,0,0,0.9)_6px)] animate-sq8-fx-vhs-roll" />
-        <div className="absolute top-6 left-6 right-6 flex items-center justify-between font-mono text-sm sm:text-lg font-bold text-white/90 tracking-widest">
+        <img
+          src={scareVhsDemonImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full object-cover object-center contrast-140 saturate-75 animate-sq8-fx-horror-slam"
+        />
+        <div className="pointer-events-none absolute inset-0 z-[1] opacity-40 bg-[repeating-linear-gradient(0deg,rgba(255,255,255,0.28)_0px,rgba(255,255,255,0.06)_2px,rgba(0,0,0,0.72)_4px,rgba(0,0,0,0.92)_6px)] animate-sq8-fx-vhs-roll" />
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_18%,rgba(0,0,0,0.72)_72%,rgba(0,0,0,0.98)_100%)]"
+          invertColorClass="bg-white"
+        />
+        <div className="absolute top-6 left-6 right-6 z-10 flex items-center justify-between font-mono text-sm sm:text-lg font-bold text-white/95 tracking-widest drop-shadow-[0_2px_6px_rgba(0,0,0,1)]">
           <span className="flex items-center gap-2">
-            <span className="h-3 w-3 rounded-full bg-red-600 animate-pulse" />
+            <span className="h-3.5 w-3.5 rounded-full bg-red-600 animate-pulse shadow-[0_0_12px_rgba(239,68,68,1)]" />
             <span>REC</span>
           </span>
           <span>CH-03 · SP</span>
         </div>
-        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
-          <svg viewBox="0 0 220 220" className="w-48 sm:w-64 h-auto opacity-95 drop-shadow-[0_0_24px_rgba(255,255,255,0.5)]" aria-hidden="true">
-            <path d="M46 68 L28 16 L84 48 L136 48 L192 16 L174 68 Q196 120 176 178 Q110 212 44 178 Q24 120 46 68 Z" fill="#09090b" stroke="#f4f4f5" strokeWidth="4" />
-            <circle cx="80" cy="108" r="14" fill="#fafafa" />
-            <circle cx="140" cy="108" r="14" fill="#fafafa" />
-            <circle cx="80" cy="108" r="5" fill="#dc2626" />
-            <circle cx="140" cy="108" r="5" fill="#dc2626" />
-            <path d="M74 156 L92 146 L110 160 L128 146 L146 156" stroke="#fafafa" strokeWidth="6" fill="none" strokeLinejoin="round" />
-          </svg>
-          <h1 className="mt-3 font-mono text-2xl sm:text-4xl font-black tracking-widest text-white uppercase drop-shadow-[2px_2px_0_#ef4444]">
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.2em] text-white uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
-          <p className="mt-2 font-mono text-xs sm:text-base text-red-400 font-bold tracking-wider uppercase">
+          <p className="mt-2 font-mono text-xs sm:text-base text-red-400 font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
             {displayMessage}
           </p>
         </div>
-        <div className="absolute bottom-6 font-mono text-xs text-white/60">
-          03:33:14 · TAP ANYWHERE TO EJECT
+        <div className="absolute bottom-5 z-10 font-mono text-xs text-white/70 tracking-wider">
+          03:33:14{showDismissHint ? ' · TAP ANYWHERE TO EJECT' : ''}
         </div>
       </div>
     );
@@ -523,8 +682,9 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         role="alertdialog"
         aria-modal="true"
         aria-label="Shattered screen prank"
-        className="fixed inset-0 z-[999999] bg-slate-950/90 backdrop-blur-[2px] flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
+        className="fixed inset-0 z-[999999] bg-slate-950/92 backdrop-blur-[2px] flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
       >
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-white mix-blend-difference animate-sq8-fx-invert-flash" />
         {/* Full-screen spiderweb crack SVG */}
         <svg
           viewBox="0 0 1000 1000"
@@ -550,16 +710,18 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
           </g>
           <circle cx="500" cy="460" r="22" fill="rgba(255,255,255,0.9)" />
         </svg>
-        <div className="relative z-10 max-w-md mx-4 rounded-2xl border-2 border-sky-200/80 bg-slate-950/85 px-6 py-5 text-center shadow-2xl">
-          <h1 className="font-mono text-2xl sm:text-3xl font-black tracking-wider text-sky-200 uppercase">
+        <div className="relative z-10 max-w-md mx-4 rounded-2xl border-2 border-sky-200/80 bg-slate-950/90 px-6 py-5 text-center shadow-2xl">
+          <h1 className="font-mono text-2xl sm:text-3xl font-black tracking-wider text-sky-200 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
           <p className="mt-2 font-mono text-xs sm:text-sm text-white font-bold uppercase">
             {displayMessage}
           </p>
-          <span className="mt-3 inline-block text-[11px] font-mono text-sky-300/80">
-            Tap anywhere to dismiss
-          </span>
+          {showDismissHint && (
+            <span className="mt-3 inline-block text-[11px] font-mono text-sky-300/75">
+              Tap anywhere to dismiss
+            </span>
+          )}
         </div>
       </div>
     );
@@ -574,14 +736,19 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         aria-label="Nuclear Alert 999 scare"
         className="fixed inset-0 z-[999999] flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-amber"
       >
-        <div className="pointer-events-none absolute top-0 left-0 right-0 h-5 bg-[repeating-linear-gradient(45deg,#f59e0b_0px,#f59e0b_20px,#09090b_20px,#09090b_40px)]" />
-        <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-5 bg-[repeating-linear-gradient(45deg,#f59e0b_0px,#f59e0b_20px,#09090b_20px,#09090b_40px)]" />
+        <HorrorAtmosphere
+          tintClass="bg-[radial-gradient(circle_at_center,transparent_25%,rgba(127,29,29,0.55)_76%,rgba(0,0,0,0.92)_100%)]"
+          invertColorClass="bg-amber-50"
+          scanlineOpacityClass="opacity-35"
+        />
+        <div className="pointer-events-none absolute top-0 left-0 right-0 z-[5] h-5 bg-[repeating-linear-gradient(45deg,#f59e0b_0px,#f59e0b_20px,#09090b_20px,#09090b_40px)]" />
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[5] h-5 bg-[repeating-linear-gradient(45deg,#f59e0b_0px,#f59e0b_20px,#09090b_20px,#09090b_40px)]" />
         <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
           <Siren className="w-28 h-28 sm:w-36 sm:h-36 text-amber-300 drop-shadow-[0_0_32px_rgba(251,191,36,0.95)] animate-bounce" aria-hidden="true" />
           <div className="mt-2 font-mono text-6xl sm:text-8xl font-black tabular-nums text-white drop-shadow-[0_0_24px_rgba(239,68,68,1)]">
             00:0{countdown}
           </div>
-          <h1 className="mt-2 font-mono text-2xl sm:text-4xl font-black tracking-widest text-amber-200 uppercase">
+          <h1 className="mt-2 font-mono text-2xl sm:text-4xl font-black tracking-widest text-amber-200 uppercase animate-sq8-fx-chromatic">
             {displayHeadline}
           </h1>
           <p className="mt-2 font-mono text-xs sm:text-base text-white font-bold tracking-wider uppercase">
@@ -626,6 +793,292 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
     );
   }
 
+  if (effectId === 'fake_update') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Fake system update prank"
+        className="fixed inset-0 z-[999999] bg-[#0067C0] text-white flex flex-col items-center justify-center px-6 cursor-pointer select-none text-center"
+      >
+        <div className="space-y-5 max-w-md">
+          {updatePercent <= 100 ? (
+            <Loader2 className="w-12 h-12 mx-auto animate-spin text-white" aria-hidden="true" />
+          ) : (
+            <RefreshCw className="w-12 h-12 mx-auto text-amber-200 animate-bounce" aria-hidden="true" />
+          )}
+          <div className="space-y-1.5">
+            <h1 className="text-2xl sm:text-3xl font-light tracking-tight">
+              {updatePercent > 100 ? 'GOTCHA! PRANKED!' : displayHeadline}
+            </h1>
+            <p className="text-lg sm:text-xl font-mono font-semibold tabular-nums">
+              {updatePercent}% complete
+            </p>
+          </div>
+          <p className="text-xs sm:text-sm text-sky-100/90">
+            {updatePercent > 100
+              ? 'No update needed — your device is totally fine. Tap to dismiss.'
+              : displayMessage}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'fake_wifi') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Fake no internet prank"
+        className="fixed inset-0 z-[999999] bg-stone-100 dark:bg-[#202124] text-stone-900 dark:text-stone-100 flex items-center justify-center px-6 cursor-pointer select-none"
+      >
+        <div className="max-w-md w-full space-y-4">
+          <WifiOff
+            className={`w-16 h-16 ${prankRevealed ? 'text-emerald-500' : 'text-stone-500 dark:text-stone-400'}`}
+            aria-hidden="true"
+          />
+          <h1 className="text-2xl sm:text-3xl font-semibold">
+            {prankRevealed ? 'Relax — your Wi-Fi is fine!' : displayHeadline}
+          </h1>
+          <p className="text-sm text-stone-600 dark:text-stone-400">
+            {prankRevealed
+              ? 'You just got pranked on SquareEight. Tap anywhere to keep playing.'
+              : displayMessage}
+          </p>
+          <div className="pt-2 flex items-center gap-3">
+            <span className="inline-flex items-center justify-center rounded-full bg-sky-600 px-5 py-2 text-xs font-semibold text-white">
+              {prankRevealed ? 'Back to game' : 'Try again'}
+            </span>
+            <span className="text-[11px] font-mono text-stone-500">
+              {prankRevealed ? 'PRANKED' : 'ERR_INTERNET_DISCONNECTED'}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'fake_chess_ban') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Fake Elo reset penalty prank"
+        className={`fixed inset-0 z-[999999] flex items-center justify-center px-5 cursor-pointer select-none ${
+          prankRevealed ? 'bg-amber-950/95' : 'bg-rose-950/95 animate-sq8-fx-shake'
+        }`}
+      >
+        <div
+          className={`max-w-md w-full rounded-2xl border-2 p-7 text-center shadow-2xl space-y-4 ${
+            prankRevealed
+              ? 'border-amber-400 bg-stone-950/90 text-white'
+              : 'border-rose-500 bg-black/90 text-white'
+          }`}
+        >
+          {prankRevealed ? (
+            <Crown className="w-20 h-20 mx-auto text-amber-300 animate-bounce" aria-hidden="true" />
+          ) : (
+            <Ban className="w-20 h-20 mx-auto text-rose-500 animate-pulse" aria-hidden="true" />
+          )}
+          <div className="text-[11px] font-mono font-bold uppercase tracking-widest text-rose-300">
+            {prankRevealed ? 'SQUAREEIGHT PRANK' : 'OFFICIAL ACCOUNT NOTICE'}
+          </div>
+          <h1 className="font-display text-2xl sm:text-3xl font-black uppercase tracking-tight">
+            {prankRevealed ? 'JK! YOUR ELO IS SAFE!' : displayHeadline}
+          </h1>
+          <p className="text-sm text-stone-300">
+            {prankRevealed
+              ? 'Nothing was deleted — you totally fell for it!'
+              : displayMessage}
+          </p>
+          <span className="inline-block text-[11px] font-mono text-stone-400">
+            Tap anywhere to dismiss
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'fake_jackpot') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Fake jackpot prank"
+        className={`fixed inset-0 z-[999999] flex items-center justify-center overflow-hidden px-5 cursor-pointer select-none ${
+          prankRevealed ? 'bg-stone-950/95' : 'bg-gradient-to-br from-amber-500 via-yellow-400 to-orange-500'
+        }`}
+      >
+        {!prankRevealed &&
+          CONFETTI_PIECES.map((c, idx) => (
+            <span
+              key={idx}
+              style={{ left: c.left, animationDelay: c.delay }}
+              className={`absolute top-0 w-3 h-6 rounded-sm pointer-events-none animate-sq8-fx-confetti ${c.color}`}
+            />
+          ))}
+        <div className="relative z-10 max-w-md w-full rounded-3xl border-4 border-white bg-black/85 p-7 text-center text-white shadow-2xl space-y-4">
+          {prankRevealed ? (
+            <Gift className="w-16 h-16 mx-auto text-rose-400" aria-hidden="true" />
+          ) : (
+            <Trophy className="w-20 h-20 mx-auto text-amber-300 animate-bounce" aria-hidden="true" />
+          )}
+          <h1 className="font-display text-2xl sm:text-4xl font-black uppercase">
+            {prankRevealed ? 'NOPE! JUST TROLLED!' : displayHeadline}
+          </h1>
+          <p className="text-sm font-medium text-amber-100/95">
+            {prankRevealed
+              ? 'Actual reward: 0 XP and one friendly prank.'
+              : displayMessage}
+          </p>
+          <span className="inline-block rounded-xl bg-amber-400 px-5 py-2 text-xs font-black uppercase text-stone-950">
+            {prankRevealed ? 'Tap to close' : 'CLAIM 1,000,000 XP'}
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'matrix_rain') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Matrix hacked prank"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none"
+      >
+        {MATRIX_COLUMNS.map((col, idx) => (
+          <div
+            key={idx}
+            style={{ left: col.left, animationDelay: col.delay }}
+            className="pointer-events-none absolute top-0 w-4 font-mono text-sm leading-tight text-emerald-400/85 break-all animate-sq8-fx-matrix drop-shadow-[0_0_8px_rgba(16,185,129,0.9)]"
+            aria-hidden="true"
+          >
+            {col.text}
+          </div>
+        ))}
+        <div className="relative z-10 max-w-md mx-4 rounded-2xl border-2 border-emerald-400 bg-black/85 px-6 py-5 text-center shadow-[0_0_40px_rgba(16,185,129,0.5)] space-y-2">
+          <Binary className="w-14 h-14 mx-auto text-emerald-400 animate-pulse" aria-hidden="true" />
+          <h1 className="font-mono text-2xl sm:text-4xl font-black tracking-widest text-emerald-300 uppercase">
+            {displayHeadline}
+          </h1>
+          <p className="font-mono text-xs sm:text-sm text-emerald-100/90 uppercase">
+            {displayMessage}
+          </p>
+        </div>
+        <span className="absolute bottom-5 text-[11px] font-mono text-emerald-400/60">
+          Tap anywhere to unplug
+        </span>
+      </div>
+    );
+  }
+
+  if (effectId === 'rick_wave') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Retro synthwave troll prank"
+        className="fixed inset-0 z-[999999] bg-gradient-to-b from-fuchsia-950 via-purple-900 to-indigo-950 flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none px-5 text-center"
+      >
+        <div className="relative z-10 max-w-lg w-full rounded-3xl border-2 border-fuchsia-300/80 bg-black/65 p-7 backdrop-blur-sm shadow-2xl space-y-5">
+          <Disc3 className="w-20 h-20 mx-auto text-fuchsia-300 animate-spin" aria-hidden="true" />
+          <div className="flex items-end justify-center gap-1.5 h-16" aria-hidden="true">
+            {EQ_BARS.map((bar, idx) => (
+              <span
+                key={idx}
+                style={{ animationDelay: bar.delay }}
+                className={`w-3.5 h-full rounded-t-md animate-sq8-fx-eq ${bar.color}`}
+              />
+            ))}
+          </div>
+          <h1 className="font-display text-2xl sm:text-4xl font-black tracking-wide text-white uppercase">
+            {displayHeadline}
+          </h1>
+          <p className="font-mono text-xs sm:text-sm text-fuchsia-200 font-bold uppercase">
+            {displayMessage}
+          </p>
+          <span className="inline-block text-[11px] font-mono text-white/60">
+            Tap anywhere to stop the music
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'duck_invasion') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Rubber duck invasion prank"
+        className="fixed inset-0 z-[999999] bg-gradient-to-b from-sky-400 via-sky-300 to-cyan-200 flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none"
+      >
+        {DUCK_COORDS.map((duck, idx) => (
+          <div
+            key={idx}
+            style={{ top: duck.top, left: duck.left, animationDelay: duck.delay }}
+            className={`absolute pointer-events-none animate-sq8-fx-duck ${duck.scale}`}
+            aria-hidden="true"
+          >
+            <svg viewBox="0 0 100 90" className="w-20 h-20 drop-shadow-lg">
+              <ellipse cx="48" cy="58" rx="34" ry="24" fill="#facc15" stroke="#ca8a04" strokeWidth="3" />
+              <circle cx="62" cy="30" r="19" fill="#facc15" stroke="#ca8a04" strokeWidth="3" />
+              <polygon points="79,28 96,33 79,39" fill="#f97316" />
+              <circle cx="67" cy="25" r="3.5" fill="#18181b" />
+              <path d="M26 52 Q46 66 64 52" stroke="#eab308" strokeWidth="5" fill="none" strokeLinecap="round" />
+            </svg>
+          </div>
+        ))}
+        <div className="relative z-10 max-w-md mx-4 rounded-3xl border-4 border-yellow-500 bg-white/95 px-6 py-5 text-center shadow-2xl">
+          <Bird className="w-12 h-12 mx-auto text-amber-500 animate-bounce" aria-hidden="true" />
+          <h1 className="mt-2 font-display text-3xl sm:text-4xl font-black text-amber-600 uppercase">
+            {displayHeadline}
+          </h1>
+          <p className="mt-1 font-mono text-xs sm:text-sm font-bold text-stone-700 uppercase">
+            {displayMessage}
+          </p>
+        </div>
+        <span className="absolute bottom-5 text-[11px] font-mono font-bold text-sky-900">
+          Tap anywhere to shoo the ducks
+        </span>
+      </div>
+    );
+  }
+
+  if (effectId === 'mosquito_buzz') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Phantom mosquito prank"
+        className="fixed inset-0 z-[999999] bg-black/15 cursor-crosshair select-none overflow-hidden"
+      >
+        <div className="absolute top-0 left-0 animate-sq8-fx-mosquito pointer-events-none">
+          <div className="relative flex items-center justify-center">
+            <span className="absolute -inset-2 rounded-full bg-lime-400/20 blur-md" />
+            <Bug className="w-12 h-12 text-stone-950 drop-shadow-[0_0_8px_rgba(255,255,255,0.95)]" aria-hidden="true" />
+          </div>
+        </div>
+        <div className="absolute bottom-10 left-1/2 -translate-x-1/2 rounded-2xl border border-lime-400/60 bg-stone-950/90 px-5 py-3 text-center text-white shadow-xl">
+          <div className="font-mono text-sm font-bold text-lime-300 uppercase">
+            {displayHeadline}
+          </div>
+          <div className="text-[11px] text-stone-300">{displayMessage}</div>
+        </div>
+      </div>
+    );
+  }
+
   // Default: 'skull_666'
   return (
     <div
@@ -633,21 +1086,33 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
       role="alertdialog"
       aria-modal="true"
       aria-label="Skull Error 666 jumpscare"
-      className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-red"
+      className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-end pb-14 sm:pb-16 overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
     >
-      <div className="absolute inset-0 bg-red-600/40 mix-blend-color-dodge animate-pulse pointer-events-none" />
-      <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
-        <div className="relative">
-          <div className="absolute -inset-6 bg-red-600 rounded-full blur-2xl opacity-75 animate-pulse" />
-          <Skull className="w-48 h-48 sm:w-64 sm:h-64 text-red-500 drop-shadow-[0_0_35px_rgba(239,68,68,1)] animate-bounce" aria-hidden="true" />
-        </div>
-        <h1 className="mt-5 font-mono text-3xl sm:text-5xl font-black tracking-widest text-red-500 uppercase drop-shadow-[0_0_15px_rgba(255,0,0,1)]">
+      <img
+        src={scareSkullImg}
+        alt=""
+        aria-hidden="true"
+        className="absolute inset-0 h-full w-full object-cover object-center contrast-135 brightness-110 animate-sq8-fx-horror-slam"
+      />
+      <div className="pointer-events-none absolute inset-0 z-[1] bg-red-700/35 mix-blend-color-dodge animate-pulse" />
+      <div className="pointer-events-none absolute inset-0 z-[1] opacity-20 animate-sq8-fx-strobe-red" />
+      <HorrorAtmosphere
+        tintClass="bg-[radial-gradient(circle_at_center,transparent_20%,rgba(127,29,29,0.68)_70%,rgba(0,0,0,0.98)_100%)]"
+        invertColorClass="bg-white"
+      />
+      <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+        <h1 className="font-mono text-3xl sm:text-5xl font-black tracking-[0.22em] text-red-500 uppercase animate-sq8-fx-chromatic">
           {displayHeadline}
         </h1>
-        <p className="mt-2 font-mono text-sm sm:text-lg text-white font-bold tracking-wider uppercase opacity-95">
+        <p className="mt-2 font-mono text-sm sm:text-lg text-white font-bold tracking-widest uppercase drop-shadow-[0_2px_10px_rgba(0,0,0,1)]">
           {displayMessage}
         </p>
       </div>
+      {showDismissHint && (
+        <span className="absolute bottom-4 z-10 text-[11px] font-mono text-white/40 tracking-wider">
+          Tap anywhere to close
+        </span>
+      )}
     </div>
   );
 };

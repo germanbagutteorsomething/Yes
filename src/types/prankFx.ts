@@ -16,7 +16,15 @@ export type PrankEffectId =
   | 'watcher_eyes'
   | 'weeping_doll'
   | 'checkmate_reaper'
-  | 'fake_battery';
+  | 'fake_battery'
+  | 'fake_update'
+  | 'fake_wifi'
+  | 'fake_chess_ban'
+  | 'fake_jackpot'
+  | 'matrix_rain'
+  | 'rick_wave'
+  | 'duck_invasion'
+  | 'mosquito_buzz';
 
 export interface PrankEffectDefinition {
   id: PrankEffectId;
@@ -213,6 +221,94 @@ export const PRANK_EFFECTS: PrankEffectDefinition[] = [
     durationMs: 3800,
     accentClass: 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300',
     description: 'Hyper rainbow strobe, falling confetti storm & chaotic 8-bit fanfare.',
+  },
+  {
+    id: 'fake_update',
+    name: 'Windows 99% Update',
+    category: 'prank',
+    badge: 'Prank',
+    defaultHeadline: 'Working on updates',
+    defaultMessage: 'Don’t turn off your device. This will take a while.',
+    durationMs: 4800,
+    accentClass: 'border-sky-400/40 bg-sky-950/50 text-sky-200',
+    description: 'Authentic update spinner stuck at 99% before jumping to 101% GOTCHA.',
+  },
+  {
+    id: 'fake_wifi',
+    name: 'No Internet Prank',
+    category: 'prank',
+    badge: 'Prank',
+    defaultHeadline: 'No internet',
+    defaultMessage: 'ERR_INTERNET_DISCONNECTED — Check your Wi-Fi router.',
+    durationMs: 4200,
+    accentClass: 'border-stone-400/40 bg-zinc-900/60 text-zinc-200',
+    description: 'Convincing offline error page that flips into a Wi-Fi prank reveal.',
+  },
+  {
+    id: 'fake_chess_ban',
+    name: 'Fake Elo Reset 0',
+    category: 'prank',
+    badge: 'Troll',
+    defaultHeadline: 'CHESS ELO SET TO 0',
+    defaultMessage: 'PENALTY APPLIED — Too many illegal mouse slips detected.',
+    durationMs: 4500,
+    accentClass: 'border-rose-500/40 bg-rose-950/40 text-rose-300',
+    description: 'Sneaky fake penalty screen claiming Elo dropped to 0, then reveals the joke.',
+  },
+  {
+    id: 'fake_jackpot',
+    name: 'Fake 1M XP Prize',
+    category: 'prank',
+    badge: 'Party',
+    defaultHeadline: 'YOU WON 1,000,000 XP!',
+    defaultMessage: 'Tap fast to claim your legendary SquareEight reward!',
+    durationMs: 4500,
+    accentClass: 'border-amber-400/40 bg-amber-950/40 text-amber-200',
+    description: 'Shiny fake jackpot popup with fanfare that turns into a sad-trombone troll.',
+  },
+  {
+    id: 'matrix_rain',
+    name: 'Matrix Hacked',
+    category: 'prank',
+    badge: 'Glitch',
+    defaultHeadline: 'WAKE UP, PLAYER',
+    defaultMessage: '01001101 // THE SYSTEM HAS YOU NOW',
+    durationMs: 4200,
+    accentClass: 'border-emerald-400/40 bg-black/70 text-emerald-300',
+    description: 'Cascading neon-green digital code rain with cyberpunk synth pulses.',
+  },
+  {
+    id: 'rick_wave',
+    name: 'Never Gonna Quit',
+    category: 'prank',
+    badge: 'Party',
+    defaultHeadline: 'NEVER GONNA LOSE YOU',
+    defaultMessage: 'CERTIFIED RETRO SYNTHWAVE TROLL ROLL',
+    durationMs: 4400,
+    accentClass: 'border-fuchsia-400/40 bg-fuchsia-950/40 text-fuchsia-200',
+    description: 'Bouncing 80s disco stage with equalizer bars & catchy synth riff.',
+  },
+  {
+    id: 'duck_invasion',
+    name: 'Rubber Duck Raid',
+    category: 'prank',
+    badge: 'Party',
+    defaultHeadline: 'QUACK ATTACK!',
+    defaultMessage: 'A FLEET OF DUCKS HAS TAKEN OVER YOUR SCREEN',
+    durationMs: 4000,
+    accentClass: 'border-yellow-400/40 bg-yellow-950/35 text-yellow-200',
+    description: 'Bouncing yellow rubber ducks invading everywhere with squeaky quack SFX.',
+  },
+  {
+    id: 'mosquito_buzz',
+    name: 'Phantom Mosquito',
+    category: 'prank',
+    badge: 'Troll',
+    defaultHeadline: 'BZZZZZZZZZ...',
+    defaultMessage: 'Try to swat it off your screen!',
+    durationMs: 4600,
+    accentClass: 'border-lime-400/40 bg-stone-950/50 text-lime-200',
+    description: 'Annoying darting mosquito buzzing loudly across the entire viewport.',
   },
 ];
 

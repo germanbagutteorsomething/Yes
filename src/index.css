@@ -1017,6 +1017,102 @@
   animation: sq8-fx-shatter-pop 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes sq8-fx-matrix-fall {
+  0% { transform: translateY(-110%); opacity: 0.25; }
+  20% { opacity: 1; }
+  100% { transform: translateY(115vh); opacity: 0.35; }
+}
+
+@keyframes sq8-fx-duck-bounce {
+  0% { transform: translate3d(-12vw, -18vh, 0) rotate(-14deg) scale(0.95); }
+  25% { transform: translate3d(10vw, 22vh, 0) rotate(16deg) scale(1.12); }
+  50% { transform: translate3d(-6vw, 48vh, 0) rotate(-12deg) scale(1); }
+  75% { transform: translate3d(16vw, 10vh, 0) rotate(14deg) scale(1.15); }
+  100% { transform: translate3d(-12vw, -18vh, 0) rotate(-14deg) scale(0.95); }
+}
+
+@keyframes sq8-fx-mosquito-zip {
+  0% { transform: translate3d(18vw, 20vh, 0) rotate(12deg); }
+  18% { transform: translate3d(72vw, 14vh, 0) rotate(-25deg); }
+  36% { transform: translate3d(62vw, 66vh, 0) rotate(32deg); }
+  52% { transform: translate3d(24vw, 72vh, 0) rotate(-18deg); }
+  70% { transform: translate3d(46vw, 34vh, 0) rotate(22deg); }
+  85% { transform: translate3d(82vw, 52vh, 0) rotate(-30deg); }
+  100% { transform: translate3d(18vw, 20vh, 0) rotate(12deg); }
+}
+
+@keyframes sq8-fx-eq-bar {
+  0%, 100% { transform: scaleY(0.28); }
+  50% { transform: scaleY(1); }
+}
+
+.animate-sq8-fx-matrix {
+  animation: sq8-fx-matrix-fall 2.6s linear infinite;
+}
+
+.animate-sq8-fx-duck {
+  animation: sq8-fx-duck-bounce 2.2s ease-in-out infinite;
+}
+
+.animate-sq8-fx-mosquito {
+  animation: sq8-fx-mosquito-zip 1.9s ease-in-out infinite;
+}
+
+.animate-sq8-fx-eq {
+  transform-origin: bottom center;
+  animation: sq8-fx-eq-bar 0.42s ease-in-out infinite;
+}
+
+@keyframes sq8-fx-horror-slam {
+  0% { transform: scale(0.42) translate3d(0, 6%, 0); opacity: 0.15; filter: brightness(0.4) contrast(1.8); }
+  10% { transform: scale(1.48) translate3d(-1%, -2%, 0) rotate(-2deg); opacity: 1; filter: brightness(1.9) contrast(1.6) saturate(1.4); }
+  18% { transform: scale(1.24) translate3d(2%, 1%, 0) rotate(2.5deg); filter: brightness(1.05) contrast(1.35); }
+  32% { transform: scale(1.56) translate3d(-2%, -1%, 0) rotate(-1.5deg); filter: brightness(1.4) contrast(1.5); }
+  46% { transform: scale(1.32) translate3d(1%, 2%, 0) rotate(1deg); filter: brightness(1.1) contrast(1.3); }
+  66% { transform: scale(1.62) translate3d(-1%, -2%, 0) rotate(-2deg); filter: brightness(1.35) contrast(1.45); }
+  82% { transform: scale(1.42) translate3d(2%, 0, 0) rotate(1.5deg); filter: brightness(1.15) contrast(1.35); }
+  100% { transform: scale(1.68) translate3d(0, -1%, 0) rotate(-1deg); opacity: 1; filter: brightness(1.25) contrast(1.45); }
+}
+
+@keyframes sq8-fx-invert-flash {
+  0%, 100% { opacity: 0; }
+  6% { opacity: 0.92; filter: invert(1); }
+  9% { opacity: 0; }
+  34% { opacity: 0.72; }
+  37% { opacity: 0; }
+  68% { opacity: 0.85; }
+  71% { opacity: 0; }
+}
+
+@keyframes sq8-fx-chromatic {
+  0%, 100% { transform: translate3d(0, 0, 0); text-shadow: -3px 0 #ff003c, 3px 0 #00e5ff, 0 0 18px rgba(220, 38, 38, 0.9); }
+  20% { transform: translate3d(-5px, 2px, 0) skewX(-6deg); text-shadow: -7px 0 #ff003c, 6px 0 #00e5ff, 0 0 26px rgba(239, 68, 68, 1); }
+  40% { transform: translate3d(4px, -3px, 0) skewX(5deg); text-shadow: 6px 0 #ff003c, -5px 0 #00e5ff, 0 0 22px rgba(220, 38, 38, 0.95); }
+  65% { transform: translate3d(-3px, -2px, 0) skewX(-3deg); text-shadow: -6px 0 #ff003c, 5px 0 #00e5ff, 0 0 30px rgba(255, 0, 0, 1); }
+  85% { transform: translate3d(3px, 3px, 0) skewX(4deg); text-shadow: -4px 0 #ff003c, 4px 0 #00e5ff, 0 0 20px rgba(220, 38, 38, 0.9); }
+}
+
+@keyframes sq8-fx-vignette-pulse {
+  0%, 100% { opacity: 0.82; }
+  50% { opacity: 0.98; }
+}
+
+.animate-sq8-fx-horror-slam {
+  animation: sq8-fx-horror-slam 2.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-sq8-fx-invert-flash {
+  animation: sq8-fx-invert-flash 1.45s steps(1, end) infinite;
+}
+
+.animate-sq8-fx-chromatic {
+  animation: sq8-fx-chromatic 0.2s steps(2, start) infinite;
+}
+
+.animate-sq8-fx-vignette {
+  animation: sq8-fx-vignette-pulse 0.65s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -677,18 +677,26 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
   `src/utils/prankAudio.ts`, `JumpscareOverlay.tsx`, `AdminSendPrankModal.tsx`,
   `adminSendPrankEffect`, `canUserAccessJumpscares`): Exclusively enabled for
   verified Google account `thongbamrungsukanya@gmail.com` across UI, service,
-  and `firestore.rules` (`[FX:*]` `/playerAlerts` create gate); provides 16
-  distinct full-screen visual/audio/haptic effects (`Skull Error 666`, `Shadow
-  Stalker`, `Glitch Jester`, `Screaming Banshee`, `Porcelain Nightmare`, `Grim
-  Reaper King`, `Thousand Eyes`, `Cursed VHS Tape`, `Shattered Screen`,
-  `Nuclear Alert 999`, `Spider Swarm`, `Cyber Meltdown`, `Fake Blue Screen`,
-  `0% Battery Shutdown`, `Gravity Flip`, `Troll Party Raid`) with category
-  filter tabs (`All` / `Jumpscares` / `Pranks`) inside `AdminSendPrankModal`,
-  sent directly to any specific player UID (from Online Players, Leaderboard
-  Entries, Inbox, or quick-pick player chips) or broadcast to a game channel via
-  `/playerAlerts` (`[FX:<id>]` title encoding), with local preview, optional
-  custom headline/message, and one-shot deduplication
-  (`sq8_consumed_prank_fx_v1`).
+  and `firestore.rules` (`[FX:*]` `/playerAlerts` create gate); provides 24
+  distinct full-screen visual/audio/haptic effects (11 jumpscares + 13 pranks:
+  `Skull Error 666`, `Shadow Stalker`, `Glitch Jester`, `Screaming Banshee`,
+  `Porcelain Nightmare`, `Grim Reaper King`, `Thousand Eyes`, `Cursed VHS Tape`,
+  `Shattered Screen`, `Nuclear Alert 999`, `Spider Swarm`, `Cyber Meltdown`,
+  `Fake Blue Screen`, `0% Battery Shutdown`, `Fake System Update`,
+  `No Internet`, `Fake Elo Reset`, `Fake Jackpot`, `Matrix Rain`, `Synthwave
+  Troll`, `Rubber Duck Invasion`, `Phantom Mosquito`, `Gravity Flip`, and
+  `Troll Party Raid`) with category filter tabs (`All` / `Jumpscares` /
+  `Pranks`) inside `AdminSendPrankModal`, sent directly to any specific player
+  UID (from Online Players, Leaderboard Entries, Inbox, or quick-pick player
+  chips) or broadcast to a game channel via `/playerAlerts` (`[FX:<id>]` title
+  encoding), with local preview, optional custom headline/message, and one-shot
+  deduplication (`sq8_consumed_prank_fx_v1`). Jumpscares use 8 eagerly preloaded
+  photorealistic horror images (`src/assets/images/scare_*.jpg`) layered with
+  analog CRT scanlines, pulsing abyssal vignettes, brief invert flashes,
+  violent zoom-slam motion (`sq8-fx-horror-slam`), chromatic glitch headlines
+  (`sq8-fx-chromatic`), a delayed dismiss hint (1.5s), and distorted cinema
+  horror impact audio (`triggerHorrorImpact` sub-bass drop + WaveShaper tritone
+  cluster + filtered hiss through a `DynamicsCompressorNode`).
 - **Leaderboard Moderation, Pagination & Manual Player Stat Editor**:
   * **Full Paginated Rankings (`leaderboardService.ts`, `LeaderboardWorkspace.tsx`)**:
     `fetchLeaderboard` streams public `/leaderboards` entries across up to 20

@@ -10,6 +10,101 @@ function createNoiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
   return buffer;
 }
 
+function createDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
+  const samples = 256;
+  const buffer = new ArrayBuffer(samples * 4);
+  const curve = new Float32Array(buffer);
+  const deg = Math.PI / 180;
+  for (let i = 0; i < samples; i += 1) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((3 + amount) * x * 20 * deg) / (Math.PI + amount * Math.abs(x));
+  }
+  return curve;
+}
+
+/**
+ * Cinema-style horror jumpscare impact: massive sub-bass drop +
+ * overdriven dissonant tritone screech + razor filtered noise burst.
+ */
+function triggerHorrorImpact(
+  ctx: AudioContext,
+  dest: AudioNode,
+  now: number,
+  options?: { delay?: number; intensity?: number; duration?: number }
+): void {
+  const start = now + (options?.delay ?? 0);
+  const intensity = options?.intensity ?? 1;
+  const duration = options?.duration ?? 2.1;
+
+  // 1. Sub-bass chest-slam drop (135Hz -> 24Hz)
+  const sub = ctx.createOscillator();
+  const subGain = ctx.createGain();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(138, start);
+  sub.frequency.exponentialRampToValueAtTime(24, start + 0.55);
+  subGain.gain.setValueAtTime(0.01, start);
+  subGain.gain.linearRampToValueAtTime(0.95 * intensity, start + 0.015);
+  subGain.gain.exponentialRampToValueAtTime(0.001, start + Math.min(duration, 1.4));
+  sub.connect(subGain);
+  subGain.connect(dest);
+  sub.start(start);
+  sub.stop(start + Math.min(duration, 1.45));
+
+  // 2. Overdriven dissonant tritone brass/metal shriek cluster
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = createDistortionCurve(85);
+  shaper.oversample = '2x';
+  const clusterGain = ctx.createGain();
+  clusterGain.gain.setValueAtTime(0.001, start);
+  clusterGain.gain.linearRampToValueAtTime(0.42 * intensity, start + 0.02);
+  clusterGain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+  shaper.connect(clusterGain);
+  clusterGain.connect(dest);
+
+  // Dissonant minor 2nd + tritone frequencies create instant visceral dread
+  [415.3, 440, 587.33, 830.61].forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    osc.type = idx % 2 === 0 ? 'sawtooth' : 'square';
+    osc.frequency.setValueAtTime(freq * 1.15, start);
+    osc.frequency.exponentialRampToValueAtTime(freq * (idx % 2 === 0 ? 1.38 : 0.72), start + 0.18);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.52, start + duration);
+    osc.connect(shaper);
+    osc.start(start);
+    osc.stop(start + duration + 0.05);
+  });
+
+  // 3. Razor metallic hiss burst
+  const burst = ctx.createBufferSource();
+  burst.buffer = createNoiseBuffer(ctx, Math.min(duration, 1.3));
+  const hp = ctx.createBiquadFilter();
+  hp.type = 'bandpass';
+  hp.frequency.setValueAtTime(2900, start);
+  hp.frequency.exponentialRampToValueAtTime(900, start + Math.min(duration, 1.2));
+  hp.Q.setValueAtTime(2.4, start);
+  const bg = ctx.createGain();
+  bg.gain.setValueAtTime(0.68 * intensity, start);
+  bg.gain.exponentialRampToValueAtTime(0.001, start + Math.min(duration, 1.25));
+  burst.connect(hp);
+  hp.connect(bg);
+  bg.connect(dest);
+  burst.start(start);
+  burst.stop(start + Math.min(duration, 1.3));
+}
+
+const JUMPSCARE_AUDIO_IDS = new Set<PrankEffectId>([
+  'skull_666',
+  'shadow_eyes',
+  'phantom_clown',
+  'blood_ghost',
+  'weeping_doll',
+  'checkmate_reaper',
+  'watcher_eyes',
+  'demon_static',
+  'spider_swarm',
+  'cracked_glass',
+  'siren_lockdown',
+]);
+
 export function playPrankEffectAudio(effectId: PrankEffectId): () => void {
   if (typeof window === 'undefined') return () => {};
   const AudioCtx =
@@ -24,6 +119,34 @@ export function playPrankEffectAudio(effectId: PrankEffectId): () => void {
       void ctx.resume().catch(() => {});
     }
     const now = ctx.currentTime;
+
+    // Master limiter keeps horror layers punchy and loud without harsh digital clipping
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.setValueAtTime(-6, now);
+    limiter.knee.setValueAtTime(8, now);
+    limiter.ratio.setValueAtTime(10, now);
+    limiter.attack.setValueAtTime(0.002, now);
+    limiter.release.setValueAtTime(0.18, now);
+    limiter.connect(ctx.destination);
+
+    // Layer intense horror slam onto every jumpscare effect
+    if (JUMPSCARE_AUDIO_IDS.has(effectId)) {
+      const impactDelay =
+        effectId === 'weeping_doll'
+          ? 0.58
+          : effectId === 'phantom_clown'
+            ? 0.28
+            : effectId === 'watcher_eyes'
+              ? 0.22
+              : 0;
+      const impactIntensity =
+        effectId === 'cracked_glass' || effectId === 'siren_lockdown' ? 0.72 : 1.05;
+      triggerHorrorImpact(ctx, limiter, now, {
+        delay: impactDelay,
+        intensity: impactIntensity,
+        duration: 2.25,
+      });
+    }
 
     if (effectId === 'skull_666') {
       const osc = ctx.createOscillator();
@@ -466,6 +589,189 @@ export function playPrankEffectAudio(effectId: PrankEffectId): () => void {
         osc.start(t);
         osc.stop(t + 0.25);
       });
+    } else if (effectId === 'fake_update') {
+      // Soft corporate startup chime
+      [392.0, 493.88, 587.33, 783.99].forEach((f, idx) => {
+        if (!ctx) return;
+        const t = now + idx * 0.16;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.24, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.55);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.58);
+      });
+    } else if (effectId === 'fake_wifi') {
+      // Classic short offline disconnect blip
+      [440, 311.13].forEach((f, idx) => {
+        if (!ctx) return;
+        const t = now + idx * 0.12;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.3, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.18);
+      });
+    } else if (effectId === 'fake_chess_ban') {
+      // Dramatic gavel thump followed by goofy boing reveal at 2.4s
+      const gavel = ctx.createOscillator();
+      const gg = ctx.createGain();
+      gavel.type = 'sawtooth';
+      gavel.frequency.setValueAtTime(160, now);
+      gavel.frequency.exponentialRampToValueAtTime(52, now + 0.25);
+      gg.gain.setValueAtTime(0.55, now);
+      gg.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      gavel.connect(gg);
+      gg.connect(ctx.destination);
+      gavel.start(now);
+      gavel.stop(now + 0.36);
+
+      const boing = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      const bg = ctx.createGain();
+      boing.type = 'sine';
+      boing.frequency.setValueAtTime(280, now + 2.4);
+      boing.frequency.exponentialRampToValueAtTime(620, now + 2.75);
+      lfo.frequency.setValueAtTime(18, now + 2.4);
+      lfoG.gain.setValueAtTime(55, now + 2.4);
+      lfo.connect(lfoG);
+      lfoG.connect(boing.frequency);
+      bg.gain.setValueAtTime(0.001, now);
+      bg.gain.setValueAtTime(0.38, now + 2.4);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 3.05);
+      boing.connect(bg);
+      bg.connect(ctx.destination);
+      lfo.start(now + 2.4);
+      boing.start(now + 2.4);
+      lfo.stop(now + 3.08);
+      boing.stop(now + 3.08);
+    } else if (effectId === 'fake_jackpot') {
+      // Shiny fanfare then sad trombone slide
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
+        if (!ctx) return;
+        const t = now + idx * 0.1;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.28, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.28);
+      });
+      const wah = [293.66, 277.18, 261.63, 246.94];
+      wah.forEach((f, idx) => {
+        if (!ctx) return;
+        const t = now + 2.3 + idx * 0.32;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        if (idx === 3) {
+          osc.frequency.linearRampToValueAtTime(215, t + 0.65);
+        }
+        g.gain.setValueAtTime(0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (idx === 3 ? 0.68 : 0.28));
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + (idx === 3 ? 0.72 : 0.3));
+      });
+    } else if (effectId === 'matrix_rain') {
+      // Rapid cyberpunk digital blip ticks
+      for (let i = 0; i < 18; i += 1) {
+        const t = now + i * 0.14;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(260 + ((i * 197) % 980), t);
+        g.gain.setValueAtTime(0.16, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.09);
+      }
+    } else if (effectId === 'rick_wave') {
+      // Upbeat original 80s synthwave bounce riff
+      const riff = [392, 440, 523.25, 440, 659.25, 659.25, 587.33, 392, 440, 523.25, 440, 587.33, 587.33, 523.25];
+      riff.forEach((f, idx) => {
+        if (!ctx) return;
+        const t = now + idx * 0.17;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.16);
+      });
+    } else if (effectId === 'duck_invasion') {
+      // Chaotic rubber duck squeaky quacks
+      for (let i = 0; i < 8; i += 1) {
+        const t = now + i * 0.34;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sawtooth';
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(880 + (i % 3) * 180, t);
+        bp.Q.setValueAtTime(4, t);
+        osc.frequency.setValueAtTime(420 + (i % 2) * 110, t);
+        osc.frequency.exponentialRampToValueAtTime(220, t + 0.16);
+        g.gain.setValueAtTime(0.42, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        osc.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.2);
+      }
+    } else if (effectId === 'mosquito_buzz') {
+      // Modulated annoying mosquito wing buzz
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoG = ctx.createGain();
+      const bp = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(590, now);
+      lfo.frequency.setValueAtTime(3.2, now);
+      lfoG.gain.setValueAtTime(95, now);
+      lfo.connect(lfoG);
+      lfoG.connect(osc.frequency);
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1150, now);
+      bp.Q.setValueAtTime(3.5, now);
+      g.gain.setValueAtTime(0.08, now);
+      g.gain.linearRampToValueAtTime(0.28, now + 0.6);
+      g.gain.linearRampToValueAtTime(0.1, now + 1.4);
+      g.gain.linearRampToValueAtTime(0.32, now + 2.2);
+      g.gain.linearRampToValueAtTime(0.08, now + 3.0);
+      g.gain.linearRampToValueAtTime(0.3, now + 3.6);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 4.3);
+      osc.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      lfo.start(now);
+      osc.start(now);
+      lfo.stop(now + 4.35);
+      osc.stop(now + 4.35);
     }
   } catch {
     // Ignore autoplay restrictions cleanly

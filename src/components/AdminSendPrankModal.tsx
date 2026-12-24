@@ -2,24 +2,31 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  Ban,
   BatteryWarning,
+  Binary,
+  Bird,
   Bug,
   Crosshair,
   Crown,
+  Disc3,
   Eye,
   Flame,
   Ghost,
   Loader2,
   Moon,
   Play,
+  RefreshCw,
   Search,
   Send,
   Siren,
   Skull,
   Sparkles,
   Terminal,
+  Trophy,
   Tv,
   Users,
+  WifiOff,
   X,
   Zap,
 } from 'lucide-react';
@@ -84,6 +91,22 @@ function getEffectIcon(id: PrankEffectId): React.ReactNode {
       return <Siren className="w-4 h-4 text-orange-400" aria-hidden="true" />;
     case 'fake_battery':
       return <BatteryWarning className="w-4 h-4 text-red-400" aria-hidden="true" />;
+    case 'fake_update':
+      return <RefreshCw className="w-4 h-4 text-sky-300" aria-hidden="true" />;
+    case 'fake_wifi':
+      return <WifiOff className="w-4 h-4 text-zinc-300" aria-hidden="true" />;
+    case 'fake_chess_ban':
+      return <Ban className="w-4 h-4 text-rose-400" aria-hidden="true" />;
+    case 'fake_jackpot':
+      return <Trophy className="w-4 h-4 text-amber-300" aria-hidden="true" />;
+    case 'matrix_rain':
+      return <Binary className="w-4 h-4 text-emerald-400" aria-hidden="true" />;
+    case 'rick_wave':
+      return <Disc3 className="w-4 h-4 text-fuchsia-300" aria-hidden="true" />;
+    case 'duck_invasion':
+      return <Bird className="w-4 h-4 text-yellow-300" aria-hidden="true" />;
+    case 'mosquito_buzz':
+      return <Bug className="w-4 h-4 text-lime-300" aria-hidden="true" />;
   }
 }
 

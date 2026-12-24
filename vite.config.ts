@@ -109,21 +109,39 @@ export default defineConfig(() => {
           enabled: false,
         },
       }),
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." still resolve in production builds.
+      // Copies src/assets into dist/ and mirrors dist/ into docs/ (preserving
+      // CNAME and .nojekyll) so both GitHub Actions and /docs Pages deploys
+      // always serve the latest SquareEight build.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
-        closeBundle(error?: Error): void {
-          if (error) {
-            return;
-          }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
-          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
-          }
+        closeBundle: {
+          order: 'post',
+          sequential: true,
+          handler(error?: Error): void {
+            if (error) {
+              return;
+            }
+            const distDir = path.resolve(__dirname, 'dist');
+            const srcAssets = path.resolve(__dirname, 'src/assets');
+            const distAssets = path.resolve(distDir, 'src/assets');
+            if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+              fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            }
+            // Skip mirroring in CI workflows that only upload ./dist directly
+            if (process.env.GITHUB_ACTIONS === 'true') {
+              return;
+            }
+            const docsDir = path.resolve(__dirname, 'docs');
+            if (fs.existsSync(distDir) && fs.existsSync(docsDir)) {
+              const preserved = new Set(['CNAME', '.nojekyll']);
+              for (const entry of fs.readdirSync(docsDir)) {
+                if (preserved.has(entry)) continue;
+                fs.rmSync(path.join(docsDir, entry), {recursive: true, force: true});
+              }
+              fs.cpSync(distDir, docsDir, {recursive: true, force: true});
+            }
+          },
         },
       },
     ],
