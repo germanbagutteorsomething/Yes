@@ -8,7 +8,15 @@ export type PrankEffectId =
   | 'spider_swarm'
   | 'fake_bsod'
   | 'mirror_flip'
-  | 'disco_troll';
+  | 'disco_troll'
+  | 'blood_ghost'
+  | 'cracked_glass'
+  | 'demon_static'
+  | 'siren_lockdown'
+  | 'watcher_eyes'
+  | 'weeping_doll'
+  | 'checkmate_reaper'
+  | 'fake_battery';
 
 export interface PrankEffectDefinition {
   id: PrankEffectId;
@@ -64,6 +72,83 @@ export const PRANK_EFFECTS: PrankEffectDefinition[] = [
     description: 'Neon strobe jester face lunge with creepy carnival chord & horn scream.',
   },
   {
+    id: 'blood_ghost',
+    name: 'Screaming Banshee',
+    category: 'jumpscare',
+    badge: 'Jumpscare',
+    defaultHeadline: 'FOUND YOU',
+    defaultMessage: 'SHE HEARS EVERY MOVE YOU MAKE',
+    durationMs: 3200,
+    accentClass: 'border-red-400/40 bg-stone-950/60 text-red-200',
+    description: 'Pale hollow-eyed wraith lunging from black fog with white flash & banshee shriek.',
+  },
+  {
+    id: 'weeping_doll',
+    name: 'Porcelain Nightmare',
+    category: 'jumpscare',
+    badge: 'Jumpscare',
+    defaultHeadline: 'PLAY WITH ME',
+    defaultMessage: 'DON’T TURN OFF THE LIGHTS TONIGHT',
+    durationMs: 3400,
+    accentClass: 'border-amber-300/40 bg-stone-950/60 text-amber-200',
+    description: 'Cracked porcelain doll face with black tears, detuned music box & sudden shriek.',
+  },
+  {
+    id: 'checkmate_reaper',
+    name: 'Grim Reaper King',
+    category: 'jumpscare',
+    badge: 'Jumpscare',
+    defaultHeadline: 'CHECKMATE // SOUL CLAIMED',
+    defaultMessage: 'YOUR FINAL TURN HAS ENDED',
+    durationMs: 3300,
+    accentClass: 'border-emerald-500/40 bg-emerald-950/40 text-emerald-300',
+    description: 'Hooded chess reaper with glowing eyes & crossed scythes, church bell & blade sting.',
+  },
+  {
+    id: 'watcher_eyes',
+    name: 'Thousand Eyes',
+    category: 'jumpscare',
+    badge: 'Jumpscare',
+    defaultHeadline: 'WE ARE WATCHING',
+    defaultMessage: 'EVERY EYE IN THE DARK JUST OPENED',
+    durationMs: 3500,
+    accentClass: 'border-rose-600/40 bg-black/70 text-rose-400',
+    description: 'A swarm of blinking crimson eyes snapping open across the screen with heartbeat & hiss.',
+  },
+  {
+    id: 'demon_static',
+    name: 'Cursed VHS Tape',
+    category: 'jumpscare',
+    badge: 'Jumpscare',
+    defaultHeadline: 'NO SIGNAL // PLAY ►',
+    defaultMessage: 'REC 03:33:14 — TAPE CORRUPTED',
+    durationMs: 3300,
+    accentClass: 'border-stone-400/40 bg-zinc-950/70 text-zinc-200',
+    description: 'Snowy VHS tracking static, horned silhouette flicker & harsh analog roar.',
+  },
+  {
+    id: 'cracked_glass',
+    name: 'Shattered Screen',
+    category: 'jumpscare',
+    badge: 'Scare',
+    defaultHeadline: 'DISPLAY IMPACT DETECTED',
+    defaultMessage: 'HAHA RELAX — YOUR SCREEN IS FINE!',
+    durationMs: 3600,
+    accentClass: 'border-sky-300/40 bg-slate-950/60 text-sky-200',
+    description: 'Violent white flash, spiderweb glass shatter overlay, screen shake & breaking glass SFX.',
+  },
+  {
+    id: 'siren_lockdown',
+    name: 'Nuclear Alert 999',
+    category: 'jumpscare',
+    badge: 'Scare',
+    defaultHeadline: 'EMERGENCY LOCKDOWN',
+    defaultMessage: 'CORE BREACH IMMINENT — STAND BY',
+    durationMs: 3900,
+    accentClass: 'border-orange-500/40 bg-red-950/50 text-orange-300',
+    description: 'Flashing amber-red alarm, pulsing countdown timer & loud air-raid klaxon siren.',
+  },
+  {
     id: 'spider_swarm',
     name: 'Spider Swarm',
     category: 'jumpscare',
@@ -95,6 +180,17 @@ export const PRANK_EFFECTS: PrankEffectDefinition[] = [
     durationMs: 4600,
     accentClass: 'border-sky-500/40 bg-sky-950/30 text-sky-300',
     description: 'Classic blue crash screen counting to 100% before revealing the prank.',
+  },
+  {
+    id: 'fake_battery',
+    name: '0% Battery Shutdown',
+    category: 'prank',
+    badge: 'Prank',
+    defaultHeadline: 'Shutting down...',
+    defaultMessage: 'Battery critically low (0%) — plug in immediately.',
+    durationMs: 4200,
+    accentClass: 'border-red-500/40 bg-neutral-950/70 text-red-400',
+    description: 'Ultra-realistic dead battery shutdown screen that turns out to be a prank.',
   },
   {
     id: 'mirror_flip',

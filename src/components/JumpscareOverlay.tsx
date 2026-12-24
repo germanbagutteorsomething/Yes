@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bug, Crown, Skull, Terminal, Zap } from 'lucide-react';
+import { BatteryWarning, Bug, Crown, Loader2, Siren, Skull, Terminal, Zap } from 'lucide-react';
 import { getPrankEffectDef, type PrankEffectId } from '../types/prankFx';
 import { triggerHaptic } from '../utils/haptics';
 import { playPrankEffectAudio } from '../utils/prankAudio';
@@ -34,6 +34,20 @@ const CONFETTI_PIECES = [
   { left: '93%', color: 'bg-orange-400', delay: '0.3s' },
 ];
 
+const WATCHER_EYE_COORDS = [
+  { top: '8%', left: '8%', delay: '0.02s', size: 'w-20 sm:w-28', color: '#ef4444' },
+  { top: '10%', left: '68%', delay: '0.18s', size: 'w-24 sm:w-32', color: '#f43f5e' },
+  { top: '18%', left: '36%', delay: '0.32s', size: 'w-16 sm:w-24', color: '#f59e0b' },
+  { top: '32%', left: '12%', delay: '0.45s', size: 'w-24 sm:w-36', color: '#dc2626' },
+  { top: '36%', left: '74%', delay: '0.1s', size: 'w-20 sm:w-28', color: '#ef4444' },
+  { top: '52%', left: '4%', delay: '0.26s', size: 'w-16 sm:w-24', color: '#fb7185' },
+  { top: '62%', left: '26%', delay: '0.4s', size: 'w-20 sm:w-28', color: '#ef4444' },
+  { top: '66%', left: '66%', delay: '0.14s', size: 'w-24 sm:w-32', color: '#f59e0b' },
+  { top: '76%', left: '8%', delay: '0.34s', size: 'w-20 sm:w-28', color: '#dc2626' },
+  { top: '80%', left: '46%', delay: '0.22s', size: 'w-16 sm:w-24', color: '#f43f5e' },
+  { top: '44%', left: '44%', delay: '0.06s', size: 'w-32 sm:w-44', color: '#ef4444' },
+];
+
 export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
   effectId = 'skull_666',
   headline,
@@ -44,6 +58,8 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
   const displayHeadline = (headline ?? '').trim() || def.defaultHeadline;
   const displayMessage = (message ?? '').trim() || def.defaultMessage;
   const [bsodPercent, setBsodPercent] = useState(0);
+  const [countdown, setCountdown] = useState(3);
+  const [batteryPhase, setBatteryPhase] = useState<'dead' | 'reveal'>('dead');
 
   useEffect(() => {
     const stopAudio = playPrankEffectAudio(effectId);
@@ -74,6 +90,24 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
       setBsodPercent((prev) => (prev >= 100 ? 100 : Math.min(100, prev + 14)));
     }, 340);
     return () => window.clearInterval(interval);
+  }, [effectId]);
+
+  useEffect(() => {
+    if (effectId !== 'siren_lockdown') return;
+    setCountdown(3);
+    const interval = window.setInterval(() => {
+      setCountdown((prev) => (prev <= 0 ? 0 : prev - 1));
+    }, 850);
+    return () => window.clearInterval(interval);
+  }, [effectId]);
+
+  useEffect(() => {
+    if (effectId !== 'fake_battery') return;
+    setBatteryPhase('dead');
+    const timer = window.setTimeout(() => {
+      setBatteryPhase('reveal');
+    }, 2400);
+    return () => window.clearTimeout(timer);
   }, [effectId]);
 
   if (effectId === 'fake_bsod') {
@@ -285,6 +319,307 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
         <span className="absolute bottom-5 text-[11px] font-mono font-bold text-white drop-shadow">
           Tap anywhere to close party
         </span>
+      </div>
+    );
+  }
+
+  if (effectId === 'blood_ghost') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Screaming Banshee jumpscare"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-white"
+      >
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,transparent_25%,rgba(127,29,29,0.75)_100%)] pointer-events-none" />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
+          <svg viewBox="0 0 220 260" className="w-56 sm:w-72 h-auto drop-shadow-[0_0_40px_rgba(255,255,255,0.65)]" aria-hidden="true">
+            <path
+              d="M40 120 Q40 20 110 18 Q180 20 180 120 L190 220 Q168 192 146 232 Q128 200 110 240 Q92 200 74 232 Q52 192 30 220 Z"
+              fill="#e4e4e7"
+            />
+            <ellipse cx="78" cy="104" rx="22" ry="30" fill="#09090b" />
+            <ellipse cx="142" cy="104" rx="22" ry="30" fill="#09090b" />
+            <circle cx="80" cy="112" r="4" fill="#ef4444" />
+            <circle cx="140" cy="112" r="4" fill="#ef4444" />
+            <path d="M72 98 L68 158 M148 98 L152 162" stroke="#991b1b" strokeWidth="5" strokeLinecap="round" opacity="0.85" />
+            <ellipse cx="110" cy="176" rx="28" ry="44" fill="#09090b" />
+            <path d="M90 152 L98 164 L106 150 L114 164 L122 150 L130 164" stroke="#f4f4f5" strokeWidth="3" fill="none" />
+          </svg>
+          <h1 className="mt-3 font-mono text-3xl sm:text-5xl font-black tracking-[0.2em] text-red-500 uppercase drop-shadow-[0_0_20px_rgba(239,68,68,1)]">
+            {displayHeadline}
+          </h1>
+          <p className="mt-2 font-mono text-xs sm:text-base text-zinc-100 font-bold tracking-wider uppercase">
+            {displayMessage}
+          </p>
+        </div>
+        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+      </div>
+    );
+  }
+
+  if (effectId === 'weeping_doll') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Porcelain Nightmare jumpscare"
+        className="fixed inset-0 z-[999999] bg-stone-950 flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-sepia"
+      >
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
+          <svg viewBox="0 0 220 220" className="w-56 sm:w-68 h-auto drop-shadow-[0_0_30px_rgba(251,191,36,0.45)]" aria-hidden="true">
+            <ellipse cx="110" cy="110" rx="82" ry="92" fill="#e7e5e4" stroke="#292524" strokeWidth="5" />
+            {/* Porcelain cracks */}
+            <path d="M58 40 L74 78 L64 114 M152 38 L142 66 L160 98 M112 20 L106 54" stroke="#1c1917" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+            {/* Hollow button eyes */}
+            <circle cx="76" cy="96" r="22" fill="#0c0a09" />
+            <circle cx="144" cy="96" r="22" fill="#0c0a09" />
+            <circle cx="71" cy="91" r="4" fill="#d6d3d1" />
+            <circle cx="81" cy="101" r="4" fill="#d6d3d1" />
+            <circle cx="139" cy="91" r="4" fill="#d6d3d1" />
+            <circle cx="149" cy="101" r="4" fill="#d6d3d1" />
+            {/* Black tears */}
+            <path d="M76 116 L72 178 M144 116 L149 170" stroke="#0c0a09" strokeWidth="8" strokeLinecap="round" opacity="0.9" />
+            {/* Rosy cracked cheeks */}
+            <circle cx="52" cy="128" r="11" fill="#be123c" opacity="0.35" />
+            <circle cx="168" cy="128" r="11" fill="#be123c" opacity="0.35" />
+            {/* Stitched grin */}
+            <path d="M62 150 Q110 198 158 150" stroke="#0c0a09" strokeWidth="6" fill="none" strokeLinecap="round" />
+            <path d="M78 154 L76 172 M94 162 L94 182 M110 165 L110 185 M126 162 L126 182 M142 154 L144 172" stroke="#0c0a09" strokeWidth="3.5" strokeLinecap="round" />
+          </svg>
+          <h1 className="mt-4 font-mono text-2xl sm:text-4xl font-black tracking-widest text-amber-200 uppercase drop-shadow-[0_0_16px_rgba(251,191,36,0.75)]">
+            {displayHeadline}
+          </h1>
+          <p className="mt-2 font-mono text-xs sm:text-base text-stone-200 font-bold tracking-wider uppercase">
+            {displayMessage}
+          </p>
+        </div>
+        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+      </div>
+    );
+  }
+
+  if (effectId === 'checkmate_reaper') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Grim Reaper King jumpscare"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
+      >
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(16,185,129,0.28),transparent_62%)] pointer-events-none" />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
+          <svg viewBox="0 0 260 240" className="w-60 sm:w-72 h-auto drop-shadow-[0_0_32px_rgba(16,185,129,0.8)]" aria-hidden="true">
+            {/* Crossed scythes */}
+            <path d="M22 216 L208 32" stroke="#71717a" strokeWidth="9" strokeLinecap="round" />
+            <path d="M238 216 L52 32" stroke="#71717a" strokeWidth="9" strokeLinecap="round" />
+            <path d="M206 30 Q242 22 248 82 Q216 58 188 52 Z" fill="#e4e4e7" />
+            <path d="M54 30 Q18 22 12 82 Q44 58 72 52 Z" fill="#e4e4e7" />
+            {/* Hooded cloak */}
+            <path d="M130 22 Q56 64 46 218 L214 218 Q204 64 130 22 Z" fill="#09090b" stroke="#10b981" strokeWidth="4" />
+            <ellipse cx="130" cy="118" rx="44" ry="56" fill="#020617" />
+            {/* Glowing reaper eyes */}
+            <path d="M98 112 L120 120 L98 126 Z" fill="#34d399" />
+            <path d="M162 112 L140 120 L162 126 Z" fill="#34d399" />
+            {/* Skeletal jaw */}
+            <path d="M108 150 L152 150 M116 150 L116 164 M130 150 L130 166 M144 150 L144 164" stroke="#a1a1aa" strokeWidth="4" strokeLinecap="round" />
+          </svg>
+          <h1 className="mt-3 font-mono text-2xl sm:text-4xl font-black tracking-widest text-emerald-400 uppercase drop-shadow-[0_0_18px_rgba(16,185,129,0.95)]">
+            {displayHeadline}
+          </h1>
+          <p className="mt-2 font-mono text-xs sm:text-base text-zinc-100 font-bold tracking-wider uppercase">
+            {displayMessage}
+          </p>
+        </div>
+        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+      </div>
+    );
+  }
+
+  if (effectId === 'watcher_eyes') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Thousand Eyes jumpscare"
+        className="fixed inset-0 z-[999999] bg-black flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
+      >
+        {WATCHER_EYE_COORDS.map((eye, idx) => (
+          <svg
+            key={idx}
+            viewBox="0 0 120 56"
+            style={{ top: eye.top, left: eye.left, animationDelay: eye.delay }}
+            className={`absolute pointer-events-none h-auto animate-sq8-fx-blink-eye drop-shadow-[0_0_20px_rgba(239,68,68,0.85)] ${eye.size}`}
+            aria-hidden="true"
+          >
+            <path d="M6 28 Q60 -8 114 28 Q60 64 6 28 Z" fill={eye.color} />
+            <ellipse cx="60" cy="28" rx="14" ry="20" fill="#09090b" />
+            <circle cx="64" cy="22" r="4.5" fill="#fef2f2" />
+          </svg>
+        ))}
+        <div className="relative z-10 max-w-lg mx-4 rounded-2xl bg-black/80 border border-red-700/70 px-6 py-4 text-center backdrop-blur-[2px]">
+          <h1 className="font-mono text-2xl sm:text-4xl font-black tracking-widest text-red-500 uppercase drop-shadow-[0_0_16px_rgba(239,68,68,1)]">
+            {displayHeadline}
+          </h1>
+          <p className="mt-1.5 font-mono text-xs sm:text-base text-rose-100 font-bold tracking-wider uppercase">
+            {displayMessage}
+          </p>
+        </div>
+        <span className="absolute bottom-5 text-[11px] font-mono text-white/45">Tap anywhere to close</span>
+      </div>
+    );
+  }
+
+  if (effectId === 'demon_static') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Cursed VHS Tape jumpscare"
+        className="fixed inset-0 z-[999999] bg-zinc-950 flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-glitch"
+      >
+        <div className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(0deg,rgba(255,255,255,0.2)_0px,rgba(255,255,255,0.06)_2px,rgba(0,0,0,0.65)_4px,rgba(0,0,0,0.9)_6px)] animate-sq8-fx-vhs-roll" />
+        <div className="absolute top-6 left-6 right-6 flex items-center justify-between font-mono text-sm sm:text-lg font-bold text-white/90 tracking-widest">
+          <span className="flex items-center gap-2">
+            <span className="h-3 w-3 rounded-full bg-red-600 animate-pulse" />
+            <span>REC</span>
+          </span>
+          <span>CH-03 · SP</span>
+        </div>
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center animate-sq8-fx-lunge">
+          <svg viewBox="0 0 220 220" className="w-48 sm:w-64 h-auto opacity-95 drop-shadow-[0_0_24px_rgba(255,255,255,0.5)]" aria-hidden="true">
+            <path d="M46 68 L28 16 L84 48 L136 48 L192 16 L174 68 Q196 120 176 178 Q110 212 44 178 Q24 120 46 68 Z" fill="#09090b" stroke="#f4f4f5" strokeWidth="4" />
+            <circle cx="80" cy="108" r="14" fill="#fafafa" />
+            <circle cx="140" cy="108" r="14" fill="#fafafa" />
+            <circle cx="80" cy="108" r="5" fill="#dc2626" />
+            <circle cx="140" cy="108" r="5" fill="#dc2626" />
+            <path d="M74 156 L92 146 L110 160 L128 146 L146 156" stroke="#fafafa" strokeWidth="6" fill="none" strokeLinejoin="round" />
+          </svg>
+          <h1 className="mt-3 font-mono text-2xl sm:text-4xl font-black tracking-widest text-white uppercase drop-shadow-[2px_2px_0_#ef4444]">
+            {displayHeadline}
+          </h1>
+          <p className="mt-2 font-mono text-xs sm:text-base text-red-400 font-bold tracking-wider uppercase">
+            {displayMessage}
+          </p>
+        </div>
+        <div className="absolute bottom-6 font-mono text-xs text-white/60">
+          03:33:14 · TAP ANYWHERE TO EJECT
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'cracked_glass') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Shattered screen prank"
+        className="fixed inset-0 z-[999999] bg-slate-950/90 backdrop-blur-[2px] flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-shake"
+      >
+        {/* Full-screen spiderweb crack SVG */}
+        <svg
+          viewBox="0 0 1000 1000"
+          preserveAspectRatio="none"
+          className="absolute inset-0 w-full h-full pointer-events-none animate-sq8-fx-shatter"
+          aria-hidden="true"
+        >
+          <g stroke="rgba(255,255,255,0.92)" strokeWidth="3.5" fill="none">
+            <path d="M500 460 L120 80 L40 0" />
+            <path d="M500 460 L290 120 L210 0" />
+            <path d="M500 460 L530 140 L600 0" />
+            <path d="M500 460 L780 180 L980 60" />
+            <path d="M500 460 L860 440 L1000 410" />
+            <path d="M500 460 L820 710 L1000 940" />
+            <path d="M500 460 L560 760 L590 1000" />
+            <path d="M500 460 L260 720 L40 960" />
+            <path d="M500 460 L140 520 L0 590" />
+          </g>
+          <g stroke="rgba(224,242,254,0.72)" strokeWidth="2.2" fill="none">
+            <polygon points="445,410 515,392 565,435 552,505 478,525 432,475" />
+            <polygon points="365,330 520,295 660,360 685,510 560,625 385,595 315,465" />
+            <polygon points="240,210 525,165 785,240 845,510 685,735 305,710 155,480" />
+          </g>
+          <circle cx="500" cy="460" r="22" fill="rgba(255,255,255,0.9)" />
+        </svg>
+        <div className="relative z-10 max-w-md mx-4 rounded-2xl border-2 border-sky-200/80 bg-slate-950/85 px-6 py-5 text-center shadow-2xl">
+          <h1 className="font-mono text-2xl sm:text-3xl font-black tracking-wider text-sky-200 uppercase">
+            {displayHeadline}
+          </h1>
+          <p className="mt-2 font-mono text-xs sm:text-sm text-white font-bold uppercase">
+            {displayMessage}
+          </p>
+          <span className="mt-3 inline-block text-[11px] font-mono text-sky-300/80">
+            Tap anywhere to dismiss
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'siren_lockdown') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Nuclear Alert 999 scare"
+        className="fixed inset-0 z-[999999] flex flex-col items-center justify-center overflow-hidden cursor-pointer select-none animate-sq8-fx-strobe-amber"
+      >
+        <div className="pointer-events-none absolute top-0 left-0 right-0 h-5 bg-[repeating-linear-gradient(45deg,#f59e0b_0px,#f59e0b_20px,#09090b_20px,#09090b_40px)]" />
+        <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-5 bg-[repeating-linear-gradient(45deg,#f59e0b_0px,#f59e0b_20px,#09090b_20px,#09090b_40px)]" />
+        <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
+          <Siren className="w-28 h-28 sm:w-36 sm:h-36 text-amber-300 drop-shadow-[0_0_32px_rgba(251,191,36,0.95)] animate-bounce" aria-hidden="true" />
+          <div className="mt-2 font-mono text-6xl sm:text-8xl font-black tabular-nums text-white drop-shadow-[0_0_24px_rgba(239,68,68,1)]">
+            00:0{countdown}
+          </div>
+          <h1 className="mt-2 font-mono text-2xl sm:text-4xl font-black tracking-widest text-amber-200 uppercase">
+            {displayHeadline}
+          </h1>
+          <p className="mt-2 font-mono text-xs sm:text-base text-white font-bold tracking-wider uppercase">
+            {countdown === 0 ? 'PRANKED! ALL SYSTEMS NORMAL.' : displayMessage}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (effectId === 'fake_battery') {
+    return (
+      <div
+        onClick={onDismiss}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Fake 0% battery shutdown prank"
+        className="fixed inset-0 z-[999999] bg-black text-white flex flex-col items-center justify-center px-6 cursor-pointer select-none"
+      >
+        {batteryPhase === 'dead' ? (
+          <div className="flex flex-col items-center text-center space-y-5">
+            <BatteryWarning className="w-24 h-24 text-red-500 animate-pulse" aria-hidden="true" />
+            <div className="flex items-center gap-2.5 text-sm sm:text-base text-zinc-300 font-medium">
+              <Loader2 className="w-4 h-4 animate-spin text-zinc-400" aria-hidden="true" />
+              <span>{displayHeadline}</span>
+            </div>
+            <p className="text-xs text-zinc-500 max-w-xs">{displayMessage}</p>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center text-center space-y-3 animate-sq8-fx-lunge">
+            <BatteryWarning className="w-20 h-20 text-emerald-400" aria-hidden="true" />
+            <h1 className="font-display text-3xl sm:text-4xl font-black text-white">
+              GOTCHA!
+            </h1>
+            <p className="text-sm text-zinc-300">
+              Your battery is totally fine — you just got pranked on SquareEight.
+            </p>
+            <span className="text-[11px] font-mono text-zinc-500">Tap anywhere to close</span>
+          </div>
+        )}
       </div>
     );
   }

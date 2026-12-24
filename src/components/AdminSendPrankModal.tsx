@@ -2,16 +2,23 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   AlertTriangle,
+  BatteryWarning,
   Bug,
+  Crosshair,
   Crown,
   Eye,
+  Flame,
+  Ghost,
   Loader2,
+  Moon,
   Play,
   Search,
   Send,
+  Siren,
   Skull,
   Sparkles,
   Terminal,
+  Tv,
   Users,
   X,
   Zap,
@@ -61,6 +68,22 @@ function getEffectIcon(id: PrankEffectId): React.ReactNode {
       return <Zap className="w-4 h-4 text-violet-400" aria-hidden="true" />;
     case 'disco_troll':
       return <Crown className="w-4 h-4 text-emerald-400" aria-hidden="true" />;
+    case 'blood_ghost':
+      return <Ghost className="w-4 h-4 text-zinc-100" aria-hidden="true" />;
+    case 'weeping_doll':
+      return <Moon className="w-4 h-4 text-amber-200" aria-hidden="true" />;
+    case 'checkmate_reaper':
+      return <Flame className="w-4 h-4 text-emerald-400" aria-hidden="true" />;
+    case 'watcher_eyes':
+      return <Eye className="w-4 h-4 text-red-500" aria-hidden="true" />;
+    case 'demon_static':
+      return <Tv className="w-4 h-4 text-zinc-300" aria-hidden="true" />;
+    case 'cracked_glass':
+      return <Crosshair className="w-4 h-4 text-sky-300" aria-hidden="true" />;
+    case 'siren_lockdown':
+      return <Siren className="w-4 h-4 text-orange-400" aria-hidden="true" />;
+    case 'fake_battery':
+      return <BatteryWarning className="w-4 h-4 text-red-400" aria-hidden="true" />;
   }
 }
 
@@ -84,6 +107,7 @@ export const AdminSendPrankModal: React.FC<AdminSendPrankModalProps> = ({
   const [targetGame, setTargetGame] = useState<'all' | AdminActiveArea>('all');
   const [playerQuery, setPlayerQuery] = useState('');
   const [selectedEffectId, setSelectedEffectId] = useState<PrankEffectId>(initialEffectId);
+  const [effectFilter, setEffectFilter] = useState<'all' | 'jumpscare' | 'prank'>('all');
   const [customHeadline, setCustomHeadline] = useState('');
   const [customMessage, setCustomMessage] = useState('');
   const [sending, setSending] = useState(false);
@@ -338,17 +362,44 @@ export const AdminSendPrankModal: React.FC<AdminSendPrankModalProps> = ({
 
           {/* Effect Grid */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold text-stone-900 dark:text-stone-100">
                 2. Choose Jumpscare or Prank Effect
               </span>
-              <span className="text-[11px] text-stone-500 dark:text-stone-400">
-                {PRANK_EFFECTS.length} effects ready
-              </span>
+              <div className="flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-900 p-0.5 text-[10px]">
+                {(
+                  [
+                    { id: 'all', label: `All (${PRANK_EFFECTS.length})` },
+                    {
+                      id: 'jumpscare',
+                      label: `Jumpscares (${PRANK_EFFECTS.filter((f) => f.category === 'jumpscare').length})`,
+                    },
+                    {
+                      id: 'prank',
+                      label: `Pranks (${PRANK_EFFECTS.filter((f) => f.category === 'prank').length})`,
+                    },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setEffectFilter(tab.id)}
+                    className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
+                      effectFilter === tab.id
+                        ? 'bg-red-600 text-white'
+                        : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {PRANK_EFFECTS.map((fx) => {
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[340px] overflow-y-auto pr-0.5">
+              {PRANK_EFFECTS.filter(
+                (fx) => effectFilter === 'all' || fx.category === effectFilter
+              ).map((fx) => {
                 const selected = selectedEffectId === fx.id;
                 return (
                   <div

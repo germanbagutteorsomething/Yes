@@ -26,6 +26,7 @@ import type { StoredChessElo } from '../types/chess';
 import { DEFAULT_CHESS_ELO, getChessRankTitle } from '../utils/elo';
 import {
   DEFAULT_TACTICAL_ELO,
+  getPreviousEloOverrideForNickname,
   loadPreviousLocalElos,
   loadPreviousPlayerElosMap,
   loadPuzzleState,
@@ -201,6 +202,10 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
 
   const getPreviousEloForRow = useCallback(
     (entry: LeaderboardEntry): number | null => {
+      const override = getPreviousEloOverrideForNickname(entry.nickname);
+      if (override !== null) {
+        return override;
+      }
       const saved = previousPlayerElos[entry.uid];
       if (saved && saved.previousRating > 0 && saved.previousRating !== DEFAULT_CHESS_ELO) {
         return saved.previousRating;
@@ -258,7 +263,12 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
       });
   }, [entries, filterMode, getPreviousEloForRow, searchQuery]);
 
+  const myNameOverride = getPreviousEloOverrideForNickname(
+    myCloudEntry?.nickname ?? playerNickname
+  );
+
   const myPreviousChessElo =
+    myNameOverride ??
     (previousLocalElos?.chessRating && previousLocalElos.chessRating !== DEFAULT_CHESS_ELO
       ? previousLocalElos.chessRating
       : null) ??
@@ -272,6 +282,7 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
       : tacticalElo;
 
   const myPreviousCloudElo =
+    myNameOverride ??
     (firebaseUser?.uid ? previousPlayerElos[firebaseUser.uid]?.previousRating ?? null : null) ??
     (myCloudEntry && myCloudEntry.chessRating !== DEFAULT_CHESS_ELO ? myCloudEntry.chessRating : null) ??
     (myCloudEntry ? myCloudEntry.chessRating : null);

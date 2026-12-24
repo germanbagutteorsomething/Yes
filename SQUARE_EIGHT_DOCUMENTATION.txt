@@ -276,8 +276,9 @@ components `ChessBoard.tsx`, `ChessPieceSvg.tsx`, `ChessStartScreen.tsx`,
   `ChessBugFixesWorkspace.tsx`, placed exclusively inside Leaderboards at the
   top directly under the **Chess** category button): Preserves pre-reset ratings
   (`squareeight_prev_elos_before_400_v1`, `squareeight_prev_player_elos_v1`,
-  `SavedMatch.eloAfter` recovery, and legacy cache fallback) and displays each
-  player's **Previous Chess Elo**, Tactical Puzzle Elo, Cloud Elo, and Previous
+  `SavedMatch.eloAfter` recovery, legacy cache fallback, and
+  `getPreviousEloOverrideForNickname` override for `Nils` at `3152`) and displays
+  each player's **Previous Chess Elo**, Tactical Puzzle Elo, Cloud Elo, and Previous
   Rank right next to the current (400) Elo, sorted by previous Elo descending,
   plus Lichess ratings (if linked), 1-click **Reset My Elos to 400**, and admin
   **Set All Cloud Elos to 400** (`adminResetAllPlayersChessEloTo400`).
@@ -676,14 +677,18 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
   `src/utils/prankAudio.ts`, `JumpscareOverlay.tsx`, `AdminSendPrankModal.tsx`,
   `adminSendPrankEffect`, `canUserAccessJumpscares`): Exclusively enabled for
   verified Google account `thongbamrungsukanya@gmail.com` across UI, service,
-  and `firestore.rules` (`[FX:*]` `/playerAlerts` create gate); provides 8
+  and `firestore.rules` (`[FX:*]` `/playerAlerts` create gate); provides 16
   distinct full-screen visual/audio/haptic effects (`Skull Error 666`, `Shadow
-  Stalker`, `Glitch Jester`, `Spider Swarm`, `Cyber Meltdown`, `Fake Blue
-  Screen`, `Gravity Flip`, `Troll Party Raid`) sent directly to any specific
-  player UID (from Online Players, Leaderboard Entries, Inbox, or quick-pick
-  player chips) or broadcast to a game channel via `/playerAlerts` (`[FX:<id>]`
-  title encoding), with local preview, optional custom headline/message, and
-  one-shot deduplication (`sq8_consumed_prank_fx_v1`).
+  Stalker`, `Glitch Jester`, `Screaming Banshee`, `Porcelain Nightmare`, `Grim
+  Reaper King`, `Thousand Eyes`, `Cursed VHS Tape`, `Shattered Screen`,
+  `Nuclear Alert 999`, `Spider Swarm`, `Cyber Meltdown`, `Fake Blue Screen`,
+  `0% Battery Shutdown`, `Gravity Flip`, `Troll Party Raid`) with category
+  filter tabs (`All` / `Jumpscares` / `Pranks`) inside `AdminSendPrankModal`,
+  sent directly to any specific player UID (from Online Players, Leaderboard
+  Entries, Inbox, or quick-pick player chips) or broadcast to a game channel via
+  `/playerAlerts` (`[FX:<id>]` title encoding), with local preview, optional
+  custom headline/message, and one-shot deduplication
+  (`sq8_consumed_prank_fx_v1`).
 - **Leaderboard Moderation, Pagination & Manual Player Stat Editor**:
   * **Full Paginated Rankings (`leaderboardService.ts`, `LeaderboardWorkspace.tsx`)**:
     `fetchLeaderboard` streams public `/leaderboards` entries across up to 20

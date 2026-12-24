@@ -336,6 +336,19 @@ function readLegacyCachedPlayerElos(): { uid: string; nickname: string; chessRat
   return collected;
 }
 
+const PREVIOUS_ELO_NICKNAME_OVERRIDES: { pattern: RegExp; rating: number }[] = [
+  { pattern: /\bnils\b/i, rating: 3152 },
+];
+
+export function getPreviousEloOverrideForNickname(nickname: string): number | null {
+  const clean = (nickname ?? '').trim();
+  if (!clean) return null;
+  for (const rule of PREVIOUS_ELO_NICKNAME_OVERRIDES) {
+    if (rule.pattern.test(clean)) return rule.rating;
+  }
+  return null;
+}
+
 export function loadPreviousPlayerElosMap(): Record<string, PreviousPlayerEloSnapshot> {
   if (typeof window === 'undefined') return {};
   const saved = safeReadJson<Record<string, PreviousPlayerEloSnapshot>>(PREVIOUS_PLAYER_ELOS_KEY, {});
@@ -352,6 +365,15 @@ export function loadPreviousPlayerElosMap(): Record<string, PreviousPlayerEloSna
       };
     }
   }
+  for (const [uid, entry] of Object.entries(out)) {
+    const override = getPreviousEloOverrideForNickname(entry.nickname);
+    if (override !== null && entry.previousRating !== override) {
+      out[uid] = {
+        ...entry,
+        previousRating: override,
+      };
+    }
+  }
   return out;
 }
 
@@ -364,8 +386,23 @@ export function recordPreviousPlayerElos(
   const now = Date.now();
   for (const e of entries) {
     const uid = typeof e.uid === 'string' ? e.uid.trim() : '';
+    if (!uid) continue;
+    const override = getPreviousEloOverrideForNickname(e.nickname);
+    if (override !== null) {
+      const existing = current[uid];
+      if (!existing || existing.previousRating !== override || (e.nickname && e.nickname !== existing.nickname)) {
+        current[uid] = {
+          uid,
+          nickname: e.nickname || existing?.nickname || 'Nils',
+          previousRating: override,
+          capturedAtMs: existing?.capturedAtMs ?? now,
+        };
+        changed = true;
+      }
+      continue;
+    }
     const rating = Number(e.chessRating);
-    if (!uid || !Number.isFinite(rating) || rating <= 0 || rating === DEFAULT_CHESS_ELO) {
+    if (!Number.isFinite(rating) || rating <= 0 || rating === DEFAULT_CHESS_ELO) {
       continue;
     }
     const existing = current[uid];
