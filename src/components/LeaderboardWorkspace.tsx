@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Anchor,
@@ -32,11 +32,13 @@ import {
   Trash2,
   Trophy,
   UserMinus,
+  Wrench,
   X,
   Zap,
   TrainFront,
 } from 'lucide-react';
 import { AdminEditStatsModal } from './AdminEditStatsModal';
+import { GameLoadingScreen } from './LoadingScreen';
 import { SpeedrunLeaderboardPanel } from './SpeedrunLeaderboardPanel';
 import {
   StaffBadge,
@@ -44,7 +46,12 @@ import {
   getStaffRowClasses,
   getStaffTileClasses,
 } from './StaffBadge';
-import { adminRemoveFromLeaderboard, type AdminUserStatus } from '../engine/adminService';
+import {
+  adminRemoveFromLeaderboard,
+  CHESS_ELO_400_GLOBAL_SYNCED_EVENT,
+  ensureAdminChessElo400GlobalReset,
+  type AdminUserStatus,
+} from '../engine/adminService';
 import { useStaffBadges } from '../hooks/useStaffBadges';
 import {
   applyManualStatsToLocalStorage,
@@ -63,11 +70,22 @@ import {
 } from '../engine/leaderboardService';
 import type { ArcadeGameId } from '../types/arcade';
 import type { AdminControlledGameId } from '../types/admin';
+import type { StoredChessElo } from '../types/chess';
+import type { LichessAccount } from '../types/lichess';
+import { chunkLoaders } from '../utils/lazyChunks';
+import { loadChessElo } from '../utils/storage';
+
+const ChessBugFixesWorkspace = lazy(() =>
+  chunkLoaders['bug-fixes']().then((m) => ({ default: m.ChessBugFixesWorkspace }))
+);
 
 interface LeaderboardWorkspaceProps {
   firebaseUser: User | null;
   playerNickname: string;
   initialCategory?: LeaderboardCategoryId;
+  chessElo?: StoredChessElo;
+  lichessAccount?: LichessAccount | null;
+  onElosUpdated?: () => void;
   canModerateLeaderboard?: boolean;
   adminStatus?: AdminUserStatus | null;
   disabledGames?: AdminControlledGameId[];
@@ -138,6 +156,9 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   firebaseUser,
   playerNickname,
   initialCategory = 'xp',
+  chessElo,
+  lichessAccount = null,
+  onElosUpdated,
   canModerateLeaderboard = false,
   adminStatus = null,
   disabledGames = [],
@@ -167,6 +188,13 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [editStatsTarget, setEditStatsTarget] = useState<LeaderboardEntry | null>(null);
   const [viewMode, setViewMode] = useState<'rankings' | 'speedruns'>('rankings');
+  const [showBugFixes, setShowBugFixes] = useState<boolean>(false);
+  const [localEloRefreshNonce, setLocalEloRefreshNonce] = useState<number>(0);
+
+  const resolvedChessElo = useMemo(
+    () => chessElo ?? loadChessElo(),
+    [chessElo, localEloRefreshNonce]
+  );
 
   const meta = useMemo(
     () => LEADERBOARD_CATEGORY_MAP.get(selectedCategory) ?? LEADERBOARD_CATEGORIES[0],
@@ -219,6 +247,32 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
     },
     [localEntry, selfHidden]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (firebaseUser && adminStatus?.isAdmin && adminStatus.permissions?.moderateUsers) {
+      void ensureAdminChessElo400GlobalReset(firebaseUser, adminStatus.permissions).then((res) => {
+        if (!cancelled && res && res.updatedCount > 0) {
+          setSyncMessage(
+            `Set all ${res.updatedCount} Chess leaderboard player${res.updatedCount === 1 ? '' : 's'} to 400 Elo.`
+          );
+          setLocalEloRefreshNonce((n) => n + 1);
+          void loadCategory('chess', true);
+        }
+      });
+    }
+    const handleGlobalSynced = () => {
+      setLocalEloRefreshNonce((n) => n + 1);
+      if (selectedCategory === 'chess') {
+        void loadCategory('chess', true);
+      }
+    };
+    window.addEventListener(CHESS_ELO_400_GLOBAL_SYNCED_EVENT, handleGlobalSynced);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(CHESS_ELO_400_GLOBAL_SYNCED_EVENT, handleGlobalSynced);
+    };
+  }, [adminStatus, firebaseUser, loadCategory, selectedCategory]);
 
   // Sync own scores & backfill old history first, then fetch rankings for the active category cleanly (no race)
   const lastSyncedIdentityRef = React.useRef<string>('');
@@ -431,7 +485,10 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode('speedruns')}
+                onClick={() => {
+                  setViewMode('speedruns');
+                  setShowBugFixes(false);
+                }}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                   viewMode === 'speedruns'
                     ? 'bg-amber-500 text-stone-950'
@@ -513,11 +570,11 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
           </div>
         )}
 
-        {/* Category Tabs: Most XP + All 16 Games */}
+        {/* Category Tabs: Most XP + All Games (with Before Bug Fixes directly under Chess) */}
         <div
           role="tablist"
           aria-label="Leaderboard categories"
-          className="mt-6 flex items-center gap-1.5 overflow-x-auto pb-1 sq8-no-scrollbar"
+          className="mt-6 flex items-start gap-1.5 overflow-x-auto pb-1 sq8-no-scrollbar"
         >
           {LEADERBOARD_CATEGORIES.map((cat) => {
             if (
@@ -527,16 +584,19 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
             ) {
               return null;
             }
-            const active = selectedCategory === cat.id;
+            const isChess = cat.id === 'chess';
+            const isBugFixesActive = isChess && selectedCategory === 'chess' && showBugFixes;
+            const active = selectedCategory === cat.id && !isBugFixesActive;
             const isXp = cat.id === 'xp';
-            return (
+            const tabButton = (
               <button
-                key={cat.id}
+                key={isChess ? undefined : cat.id}
                 role="tab"
                 type="button"
                 aria-selected={active}
                 onClick={() => {
                   setSelectedCategory(cat.id);
+                  setShowBugFixes(false);
                   setSearchQuery('');
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
@@ -561,6 +621,34 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
                 <span>{cat.label}</span>
               </button>
             );
+
+            if (!isChess) {
+              return tabButton;
+            }
+
+            return (
+              <div key={cat.id} className="flex flex-col items-start gap-1.5 shrink-0">
+                {tabButton}
+                <button
+                  type="button"
+                  aria-pressed={isBugFixesActive}
+                  onClick={() => {
+                    setSelectedCategory('chess');
+                    setViewMode('rankings');
+                    setShowBugFixes(true);
+                    setSearchQuery('');
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    isBugFixesActive
+                      ? 'border-amber-500/80 bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 shadow-xs'
+                      : 'border-amber-300/70 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300 hover:bg-amber-100/70 dark:hover:bg-amber-950/45'
+                  }`}
+                >
+                  <Wrench className="w-3 h-3" aria-hidden="true" />
+                  <span>Before Bug Fixes</span>
+                </button>
+              </div>
+            );
           })}
         </div>
         </>
@@ -577,7 +665,24 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
         />
       )}
 
-      {viewMode === 'rankings' && (
+      {viewMode === 'rankings' && selectedCategory === 'chess' && showBugFixes && (
+        <Suspense fallback={<GameLoadingScreen scene="chess" />}>
+          <ChessBugFixesWorkspace
+            firebaseUser={firebaseUser}
+            playerNickname={playerNickname}
+            chessElo={resolvedChessElo}
+            adminStatus={adminStatus}
+            lichessAccount={lichessAccount}
+            onElosUpdated={() => {
+              setLocalEloRefreshNonce((n) => n + 1);
+              onElosUpdated?.();
+              void loadCategory('chess', true);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {viewMode === 'rankings' && !(selectedCategory === 'chess' && showBugFixes) && (
       <>
       {/* Player's Personal Standing */}
       {(() => {

@@ -20,6 +20,7 @@ import {
 import { db } from '../firebase';
 import { ARCADE_UNLOCKABLES, type ArcadeGameId } from '../types/arcade';
 import { ARCADE_XP_CHANGED_EVENT, loadArcadeState } from '../utils/arcadeProgress';
+import { DEFAULT_CHESS_ELO } from '../utils/elo';
 import {
   loadAutobahnProgress,
   loadBatCaveProgress,
@@ -813,9 +814,6 @@ export function buildLocalLeaderboardEntry(
     (m) => m.winner !== 'draw' && m.winner === m.humanColor
   ).length;
   const defeatedCount = defeatedBots.length + defeatedLevels.length;
-  const latestMatchElo =
-    savedMatches.find((m) => typeof m.eloAfter === 'number' && Number.isFinite(m.eloAfter) && m.eloAfter > 0)
-      ?.eloAfter ?? 0;
 
   const chessWins = clampInt(
     Math.max(
@@ -828,26 +826,9 @@ export function buildLocalLeaderboardEntry(
     ),
     1_000_000
   );
-  const hasPlayedChess =
-    chess.gamesRated > 0 ||
-    chess.wins > 0 ||
-    chess.losses > 0 ||
-    chess.draws > 0 ||
-    savedMatches.length > 0 ||
-    defeatedCount > 0 ||
-    (arcade.lifetimeCounters?.chessWins ?? 0) > 0 ||
-    (arcade.dailyCounters?.chessWins ?? 0) > 0 ||
-    cloudBackfill.chessGames > 0 ||
-    cloudBackfill.chessWins > 0;
 
   const derivedChessRating =
-    chess.gamesRated > 0
-      ? chess.rating
-      : latestMatchElo > 0
-        ? latestMatchElo
-        : cloudBackfill.chessWins > 0
-          ? 1200 + cloudBackfill.chessWins * 12
-          : chess.rating || 1200;
+    chess.rating > 0 ? chess.rating : DEFAULT_CHESS_ELO;
 
   const brawlMasteryWins = Object.values(brawl.fighterMastery ?? {}).reduce(
     (sum, m) => sum + clampInt(m?.wins ?? 0, 1_000_000),
@@ -876,7 +857,7 @@ export function buildLocalLeaderboardEntry(
     visibility: 'public',
     xp: clampInt(Math.max(arcade.xp, arcade.lifetimeXp), 10_000_000),
     streakDays: clampInt(arcade.streakDays, 36_500, 1),
-    chessRating: hasPlayedChess ? clampInt(derivedChessRating, 4_000) : 0,
+    chessRating: clampInt(derivedChessRating, 4_000),
     chessWins,
     skiBestScore,
     poolWins: clampInt(
@@ -1713,6 +1694,62 @@ export async function fetchAllLeaderboardEntriesForModeration(
   return rows.sort((a, b) => b.xp - a.xp || b.updatedAtMs - a.updatedAtMs);
 }
 
+/** Fetches all public leaderboard entries across paginated pages for live Elo diagnostics. */
+export async function fetchAllPublicLeaderboardEntries(
+  options?: { forceRefresh?: boolean; maxEntries?: number }
+): Promise<{ entries: LeaderboardEntry[]; source: 'live' | 'cache' }> {
+  const maxEntries = options?.maxEntries ?? 2000;
+  if (
+    !options?.forceRefresh &&
+    rawPublicCache &&
+    Date.now() - rawPublicCache.fetchedAtMs < CACHE_TTL_MS
+  ) {
+    return {
+      entries: [...rawPublicCache.entries]
+        .slice(0, maxEntries)
+        .sort((a, b) => b.chessRating - a.chessRating || b.xp - a.xp || b.updatedAtMs - a.updatedAtMs),
+      source: 'cache',
+    };
+  }
+
+  const colRef = collection(db, 'leaderboards');
+  const PAGE_SIZE = 500;
+  const collected: LeaderboardEntry[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+
+  try {
+    while (collected.length < maxEntries) {
+      const q: Query<DocumentData> = cursor
+        ? query(colRef, where('visibility', '==', 'public'), startAfter(cursor), limit(PAGE_SIZE))
+        : query(colRef, where('visibility', '==', 'public'), limit(PAGE_SIZE));
+      const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+      for (const d of snap.docs) {
+        collected.push(parseEntryDoc(d.data() as Record<string, unknown>, d.id));
+      }
+      if (snap.docs.length < PAGE_SIZE) break;
+      cursor = snap.docs[snap.docs.length - 1];
+    }
+    rawPublicCache = {
+      fetchedAtMs: Date.now(),
+      entries: collected,
+    };
+    return {
+      entries: collected
+        .slice(0, maxEntries)
+        .sort((a, b) => b.chessRating - a.chessRating || b.xp - a.xp || b.updatedAtMs - a.updatedAtMs),
+      source: 'live',
+    };
+  } catch {
+    const fallback = rawPublicCache?.entries ?? [];
+    return {
+      entries: [...fallback]
+        .slice(0, maxEntries)
+        .sort((a, b) => b.chessRating - a.chessRating || b.xp - a.xp || b.updatedAtMs - a.updatedAtMs),
+      source: 'cache',
+    };
+  }
+}
+
 export type LeaderboardNumericField = Exclude<
   keyof LeaderboardEntry,
   'uid' | 'nickname' | 'title' | 'accountType' | 'visibility' | 'updatedAtMs'
@@ -1775,7 +1812,7 @@ export function createDefaultLeaderboardEntry(
     visibility: 'public',
     xp: 0,
     streakDays: 1,
-    chessRating: 0,
+    chessRating: DEFAULT_CHESS_ELO,
     chessWins: 0,
     skiBestScore: 0,
     poolWins: 0,
@@ -1906,10 +1943,10 @@ export function applyManualStatsToLocalStorage(
   const chess = loadChessElo();
   safeWriteStorage('squareeight_chess_elo_v1', {
     ...chess,
-    rating: stats.chessRating > 0 ? stats.chessRating : 1200,
+    rating: stats.chessRating > 0 ? stats.chessRating : DEFAULT_CHESS_ELO,
     peakRating: Math.max(
-      stats.chessRating > 0 ? stats.chessRating : 1200,
-      Math.min(chess.peakRating, stats.chessRating || 1200)
+      stats.chessRating > 0 ? stats.chessRating : DEFAULT_CHESS_ELO,
+      Math.min(chess.peakRating, stats.chessRating || DEFAULT_CHESS_ELO)
     ),
     gamesRated: stats.chessRating > 0 ? Math.max(chess.gamesRated, stats.chessWins, 1) : 0,
     wins: stats.chessWins,

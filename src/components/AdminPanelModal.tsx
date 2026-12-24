@@ -77,6 +77,7 @@ import {
   adminUnbanUser,
   adminUpdateReportStatus,
   cancelUpdateMode,
+  canUserAccessJumpscares,
   deleteAdminRole,
   isBanActive,
   markAdminPmRead,
@@ -164,8 +165,16 @@ import type {
   SketchRoom,
   SketchStroke,
 } from '../types/sketch';
+import {
+  PRANK_EFFECTS,
+  getPrankEffectDef,
+  parsePrankEffectFromAlert,
+  type ActivePrankPayload,
+  type PrankEffectId,
+} from '../types/prankFx';
 import { AdminEditStatsModal } from './AdminEditStatsModal';
 import { AdminLiveSpectatorView } from './AdminLiveSpectatorView';
+import { AdminSendPrankModal } from './AdminSendPrankModal';
 import { ChessBoard } from './ChessBoard';
 import { SketchCanvasBoard } from './SketchCanvasBoard';
 
@@ -181,6 +190,7 @@ interface AdminPanelModalProps {
   onSignOut: () => Promise<void>;
   onResetLocalXp?: (alsoResetUnlocks: boolean) => void;
   onTriggerJumpscare?: () => void;
+  onTriggerPrank?: (payload: ActivePrankPayload) => void;
 }
 
 type AdminTab =
@@ -382,6 +392,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onSignOut,
   onResetLocalXp,
   onTriggerJumpscare,
+  onTriggerPrank,
 }) => {
   const staffBadges = useStaffBadges(user, adminStatus);
   const [activeTab, setActiveTab] = useState<AdminTab>('controls');
@@ -434,6 +445,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [alertMessage, setAlertMessage] = useState('');
   const [alertTone, setAlertTone] = useState<'info' | 'warning'>('info');
   const [alertBusy, setAlertBusy] = useState(false);
+  const [prankTarget, setPrankTarget] = useState<{
+    uid?: string;
+    nickname?: string;
+    effectId?: PrankEffectId;
+  } | null>(null);
 
   // Live Rooms & Match Preview
   const [chessRooms, setChessRooms] = useState<AdminRoomSummary[]>([]);
@@ -517,6 +533,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 
   const canViewAnyControls =
     perms.manageSiteControls || perms.manageXpResets || perms.sendAlerts;
+  const canUseJumpscares = canUserAccessJumpscares(user);
 
   const tabAllowedMap: Record<AdminTab, boolean> = useMemo(
     () => ({
@@ -3223,19 +3240,31 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                     </button>
                   </form>
 
-                  {alertsList.length > 0 && (
+                  {alertsList.filter((al) => canUseJumpscares || !parsePrankEffectFromAlert(al)).length > 0 && (
                     <div className="divide-y divide-stone-200/70 dark:divide-stone-800/70 rounded-xl border border-stone-200/80 dark:border-stone-800 overflow-hidden">
-                      {alertsList.slice(0, 6).map((al) => (
+                      {alertsList
+                        .filter((al) => canUseJumpscares || !parsePrankEffectFromAlert(al))
+                        .slice(0, 8)
+                        .map((al) => {
+                        const fx = parsePrankEffectFromAlert(al);
+                        const fxDef = fx ? getPrankEffectDef(fx.effectId) : null;
+                        return (
                         <div
                           key={al.id}
                           className="flex items-center justify-between gap-3 px-3.5 py-2 text-[11px]"
                         >
                           <div className="min-w-0">
+                            {fxDef && (
+                              <span className="mr-1.5 inline-flex items-center gap-1 rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] font-bold text-red-600 dark:text-red-400">
+                                <Skull className="w-2.5 h-2.5" aria-hidden="true" />
+                                {fxDef.name}
+                              </span>
+                            )}
                             <span className="font-semibold text-stone-900 dark:text-stone-100">
-                              {al.title}
+                              {fx ? fx.headline : al.title}
                             </span>{' '}
                             <span className="text-stone-500 dark:text-stone-400">
-                              → {al.targetUid ? `UID ${al.targetUid.slice(0, 8)}…` : al.targetGame === 'all' ? 'All Players' : AREA_LABELS[al.targetGame]} · {al.message}
+                              → {al.targetUid ? `UID ${al.targetUid.slice(0, 8)}…` : al.targetGame === 'all' ? 'All Players' : AREA_LABELS[al.targetGame]} · {fx ? fx.message : al.message}
                             </span>
                           </div>
                           <button
@@ -3246,8 +3275,49 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             Remove
                           </button>
                         </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Live Jumpscares & Prank Effects Studio (exclusive to thongbamrungsukanya@gmail.com) */}
+                  {canUseJumpscares && (
+                  <div className="rounded-xl border border-red-200/80 dark:border-red-900/60 bg-red-50/40 dark:bg-red-950/20 p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Skull className="w-4 h-4 text-red-600 dark:text-red-400" aria-hidden="true" />
+                        <div>
+                          <h4 className="text-xs font-bold text-stone-900 dark:text-stone-100">
+                            Jumpscares &amp; Live Prank Effects
+                          </h4>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                            Send full-screen jumpscares, spiders, fake crashes, or glitch pranks to a specific person or channel.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPrankTarget({})}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs font-bold text-white shadow-xs transition-colors whitespace-nowrap"
+                      >
+                        <Skull className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Send to Person</span>
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {PRANK_EFFECTS.map((fx) => (
+                        <button
+                          key={fx.id}
+                          type="button"
+                          onClick={() => setPrankTarget({ effectId: fx.id })}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-900 px-2.5 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-200 hover:border-red-400 hover:text-red-700 dark:hover:text-red-300 transition-colors"
+                        >
+                          <span>{fx.name}</span>
+                        </button>
                       ))}
                     </div>
+                  </div>
                   )}
                 </section>
                 ) : (
@@ -3271,16 +3341,6 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           Shows a maintenance screen to players across all domains (admins bypass).
                         </p>
                       </div>
-                      {onTriggerJumpscare && (
-                        <button
-                          type="button"
-                          onClick={onTriggerJumpscare}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-xs font-bold transition-colors shadow-sm ml-3"
-                        >
-                          <Skull className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Test Jumpscare Prank</span>
-                        </button>
-                      )}
                     </div>
 
                     <button
@@ -3775,18 +3835,36 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                   </button>
                                 )}
                                 {perms.sendAlerts && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setAlertTargetUid(rec.uid);
-                                      setAlertTargetGame('all');
-                                      setActiveTab('controls');
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
-                                  >
-                                    <Bell className="w-3 h-3" />
-                                    <span>Alert</span>
-                                  </button>
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setAlertTargetUid(rec.uid);
+                                        setAlertTargetGame('all');
+                                        setActiveTab('controls');
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-stone-700 px-2 py-1 text-[11px] font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800"
+                                    >
+                                      <Bell className="w-3 h-3" />
+                                      <span>Alert</span>
+                                    </button>
+                                    {canUseJumpscares && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setPrankTarget({
+                                            uid: rec.uid,
+                                            nickname: rec.nickname,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-md border border-red-300 dark:border-red-900 bg-red-50/70 dark:bg-red-950/35 px-2 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50"
+                                        title="Send a jumpscare or prank effect to this player"
+                                      >
+                                        <Skull className="w-3 h-3" />
+                                        <span>Scare</span>
+                                      </button>
+                                    )}
+                                  </>
                                 )}
                                 {perms.moderateUsers && (
                                   <button
@@ -4040,6 +4118,19 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                             <Pencil className="w-3.5 h-3.5" />
                             <span>Edit Title &amp; XP</span>
                           </button>
+                          {perms.sendAlerts && canUseJumpscares && (
+                            <button
+                              type="button"
+                              disabled={!directRemoveLbUid.trim()}
+                              onClick={() =>
+                                setPrankTarget({ uid: directRemoveLbUid.trim() })
+                              }
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-red-300 dark:border-red-800 bg-red-50/70 dark:bg-red-950/40 hover:bg-red-100 dark:hover:bg-red-900/50 px-3.5 py-1.5 font-semibold text-red-700 dark:text-red-300 text-xs disabled:opacity-40 transition-colors whitespace-nowrap"
+                            >
+                              <Skull className="w-3.5 h-3.5" />
+                              <span>Scare</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={!directRemoveLbUid.trim() || removingLbUid === directRemoveLbUid.trim()}
@@ -4147,6 +4238,22 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                     </div>
                                   ) : (
                                     <>
+                                      {perms.sendAlerts && canUseJumpscares && (
+                                        <button
+                                          type="button"
+                                          disabled={removingLbUid === entry.uid}
+                                          onClick={() =>
+                                            setPrankTarget({
+                                              uid: entry.uid,
+                                              nickname: entry.nickname,
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-1 rounded-md border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/35 px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 disabled:opacity-40"
+                                        >
+                                          <Skull className="w-3 h-3" />
+                                          <span>Scare</span>
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         disabled={removingLbUid === entry.uid}
@@ -4750,6 +4857,21 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                                 )}
                                 {rep.reportedUid && (
                                   <>
+                                    {perms.sendAlerts && canUseJumpscares && (
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          setPrankTarget({
+                                            uid: rep.reportedUid,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-md border border-red-200 dark:border-red-900 bg-red-50/70 dark:bg-red-950/35 px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/50 disabled:opacity-40 whitespace-nowrap"
+                                      >
+                                        <Skull className="w-3 h-3" />
+                                        <span>Scare Reported</span>
+                                      </button>
+                                    )}
                                     {perms.moderateUsers && (
                                       <button
                                         type="button"
@@ -6270,6 +6392,32 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
             });
           }}
         />
+
+        {canUseJumpscares && (
+        <AdminSendPrankModal
+          open={Boolean(prankTarget)}
+          adminUser={user}
+          initialTargetUid={prankTarget?.uid}
+          initialTargetNickname={prankTarget?.nickname}
+          initialEffectId={prankTarget?.effectId}
+          onlinePlayers={presenceList}
+          leaderboardEntries={leaderboardEntries}
+          onClose={() => setPrankTarget(null)}
+          onPreview={(payload) => {
+            if (onTriggerPrank) {
+              onTriggerPrank(payload);
+            } else if (onTriggerJumpscare) {
+              onTriggerJumpscare();
+            }
+          }}
+          onSent={(summary) => {
+            setFeedback({
+              tone: 'ok',
+              text: summary,
+            });
+          }}
+        />
+        )}
       </div>
     </div>
   );

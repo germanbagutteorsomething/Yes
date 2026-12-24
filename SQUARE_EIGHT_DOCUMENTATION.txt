@@ -263,8 +263,22 @@ components `ChessBoard.tsx`, `ChessPieceSvg.tsx`, `ChessStartScreen.tsx`,
   11 interactive Stockfish endgame drills.
 - **Archive** (`ArchiveWorkspace.tsx`): Up to 50 saved matches with PGN/FEN import
   and export.
-- **Elo & Time Controls** (`src/utils/elo.ts`): 7 controls (No Timer, 30s/Move,
-  1+0, 3+2, 5+0, 10+0, 15+10), dynamic K-factor (32/24/16), peak rating, 30-game log.
+- **Elo & Time Controls** (`src/utils/elo.ts`, `src/utils/storage.ts`): 7 controls
+  (No Timer, 30s/Move, 1+0, 3+2, 5+0, 10+0, 15+10), `400` starting Elo on
+  join for both Chess Elo (`DEFAULT_CHESS_ELO = 400`) and Tactical Puzzle Elo
+  (`DEFAULT_TACTICAL_ELO = 400`) as well as online opponent Elo fallback, with
+  `v2` migration resetting existing Elos + stale Chess leaderboard caches to
+  `400` locally and forcing cloud sync per UID, plus automatic admin batch sync
+  (`ensureAdminChessElo400GlobalReset`) setting all existing `/leaderboards` and
+  `/statOverrides` Chess Elos to `400`, dynamic K-factor (32/24/16), peak rating,
+  and 30-game log.
+- **Before Bug Fixes Leaderboard Sub-Tab** (`LeaderboardWorkspace.tsx`,
+  `ChessBugFixesWorkspace.tsx`, placed exclusively inside Leaderboards at the
+  top directly under the **Chess** category button): Displays current local Chess
+  Elo, Tactical Puzzle Elo, Cloud Leaderboard Elo, Lichess ratings (if linked),
+  and a searchable/filterable list of all players' current Chess Elos from
+  `/leaderboards`, plus 1-click **Reset My Elos to 400** and admin
+  **Set All Cloud Elos to 400** (`adminResetAllPlayersChessEloTo400`).
 
 4.6 Online Multiplayer Chess (`OnlineChessPanel.tsx`, `OnlineChessChatPanel.tsx`, `onlineChessService.ts`)
 - Public Lobby matchmaking and 6-char private room codes / invite links.
@@ -656,6 +670,18 @@ Files: `src/engine/adminService.ts`, `src/types/admin.ts`,
   Admin↔Player PM threads, SketchRush Chat (including live in-room updates),
   Pool/Drift lobbies, and admin replies instead of generic `"You"` or Google
   account names.
+- **Targeted Jumpscares & Live Prank Effects** (`src/types/prankFx.ts`,
+  `src/utils/prankAudio.ts`, `JumpscareOverlay.tsx`, `AdminSendPrankModal.tsx`,
+  `adminSendPrankEffect`, `canUserAccessJumpscares`): Exclusively enabled for
+  verified Google account `thongbamrungsukanya@gmail.com` across UI, service,
+  and `firestore.rules` (`[FX:*]` `/playerAlerts` create gate); provides 8
+  distinct full-screen visual/audio/haptic effects (`Skull Error 666`, `Shadow
+  Stalker`, `Glitch Jester`, `Spider Swarm`, `Cyber Meltdown`, `Fake Blue
+  Screen`, `Gravity Flip`, `Troll Party Raid`) sent directly to any specific
+  player UID (from Online Players, Leaderboard Entries, Inbox, or quick-pick
+  player chips) or broadcast to a game channel via `/playerAlerts` (`[FX:<id>]`
+  title encoding), with local preview, optional custom headline/message, and
+  one-shot deduplication (`sq8_consumed_prank_fx_v1`).
 - **Leaderboard Moderation, Pagination & Manual Player Stat Editor**:
   * **Full Paginated Rankings (`leaderboardService.ts`, `LeaderboardWorkspace.tsx`)**:
     `fetchLeaderboard` streams public `/leaderboards` entries across up to 20

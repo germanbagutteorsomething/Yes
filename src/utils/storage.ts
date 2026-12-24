@@ -277,7 +277,124 @@ export function markLevelDefeated(level: StockfishLevelNumber): StockfishLevelNu
   return next;
 }
 
+export const DEFAULT_TACTICAL_ELO = 400;
+const ELO_RESET_400_KEY = 'squareeight_elo_reset_400_v2';
+const ELO_400_CLOUD_UIDS_KEY = 'squareeight_elo_400_cloud_uids_v2';
+const ADMIN_CHESS_ELO_400_GLOBAL_KEY = 'sq8_admin_chess_400_global_v2';
+
+let eloReset400Checked = false;
+
+/**
+ * One-time per-browser migration resetting existing local Chess & Tactical Puzzle Elos to 400
+ * and clearing stale cached Chess leaderboard entries so 400 applies cleanly everywhere.
+ */
+export function ensureEloReset400Migration(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (eloReset400Checked) return false;
+  eloReset400Checked = true;
+  try {
+    if (window.localStorage.getItem(ELO_RESET_400_KEY) === '1') {
+      return false;
+    }
+    const freshChess = createInitialChessElo();
+    window.localStorage.setItem(CHESS_ELO_KEY, JSON.stringify(freshChess));
+
+    const rawPuzzles = safeReadJson<Partial<StoredPuzzleState>>(PUZZLE_STATE_KEY, {});
+    if (rawPuzzles && Object.keys(rawPuzzles).length > 0) {
+      window.localStorage.setItem(
+        PUZZLE_STATE_KEY,
+        JSON.stringify({
+          ...rawPuzzles,
+          tacticalRating: DEFAULT_TACTICAL_ELO,
+        })
+      );
+    }
+
+    // Clear stale local Chess leaderboard caches/champion so old >400 ratings don't linger
+    const myLbRaw = safeReadJson<Record<string, unknown> | null>('squareeight_my_leaderboard_v1', null);
+    if (myLbRaw && typeof myLbRaw === 'object') {
+      safeWriteJson('squareeight_my_leaderboard_v1', {
+        ...myLbRaw,
+        chessRating: DEFAULT_CHESS_ELO,
+      });
+    }
+    const lbCache = safeReadJson<Record<string, unknown>>('squareeight_leaderboards_cache_v1', {});
+    if (lbCache && typeof lbCache === 'object' && 'chess' in lbCache) {
+      delete lbCache.chess;
+      safeWriteJson('squareeight_leaderboards_cache_v1', lbCache);
+    }
+    const champCache = safeReadJson<Record<string, unknown>>('squareeight_leaderboard_champions_v1', {});
+    if (champCache && typeof champCache === 'object' && 'chess' in champCache) {
+      delete champCache.chess;
+      safeWriteJson('squareeight_leaderboard_champions_v1', champCache);
+    }
+
+    window.localStorage.setItem(ELO_RESET_400_KEY, '1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function hasElo400CloudSyncedForUid(uid: string): boolean {
+  if (typeof window === 'undefined' || !uid) return true;
+  const map = safeReadJson<Record<string, number>>(ELO_400_CLOUD_UIDS_KEY, {});
+  return Boolean(map[uid]);
+}
+
+export function markElo400CloudSyncedForUid(uid: string): void {
+  if (typeof window === 'undefined' || !uid) return;
+  const map = safeReadJson<Record<string, number>>(ELO_400_CLOUD_UIDS_KEY, {});
+  map[uid] = Date.now();
+  safeWriteJson(ELO_400_CLOUD_UIDS_KEY, map);
+}
+
+export function hasAdminChessElo400GlobalResetDone(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    return window.localStorage.getItem(ADMIN_CHESS_ELO_400_GLOBAL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markAdminChessElo400GlobalResetDone(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(ADMIN_CHESS_ELO_400_GLOBAL_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resetMyElosTo400(): {
+  chessElo: StoredChessElo;
+  puzzleState: StoredPuzzleState;
+} {
+  eloReset400Checked = true;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(ELO_RESET_400_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+  const freshChess = createInitialChessElo();
+  safeWriteJson(CHESS_ELO_KEY, freshChess);
+  const currentPuzzles = loadPuzzleState();
+  const nextPuzzles: StoredPuzzleState = {
+    ...currentPuzzles,
+    tacticalRating: DEFAULT_TACTICAL_ELO,
+  };
+  savePuzzleState(nextPuzzles);
+  return {
+    chessElo: freshChess,
+    puzzleState: nextPuzzles,
+  };
+}
+
 export function loadPuzzleState(): StoredPuzzleState {
+  ensureEloReset400Migration();
   const raw = safeReadJson<Partial<StoredPuzzleState>>(PUZZLE_STATE_KEY, {});
   return {
     solvedIds: Array.isArray(raw.solvedIds) ? raw.solvedIds : [],
@@ -286,7 +403,7 @@ export function loadPuzzleState(): StoredPuzzleState {
     tacticalRating:
       typeof raw.tacticalRating === 'number' && Number.isFinite(raw.tacticalRating)
         ? raw.tacticalRating
-        : 1200,
+        : DEFAULT_TACTICAL_ELO,
     dailySolvedDateKey: raw.dailySolvedDateKey,
   };
 }
@@ -660,6 +777,7 @@ export function grantHeistXpReward(rewardId: string): StoredHeistProgress {
 const CHESS_ELO_KEY = 'squareeight_chess_elo_v1';
 
 export function loadChessElo(): StoredChessElo {
+  ensureEloReset400Migration();
   const base = createInitialChessElo();
   const raw = safeReadJson<Partial<StoredChessElo>>(CHESS_ELO_KEY, {});
   const rating = typeof raw.rating === 'number' && Number.isFinite(raw.rating) ? raw.rating : DEFAULT_CHESS_ELO;

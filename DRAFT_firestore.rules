@@ -533,7 +533,14 @@ service cloud.firestore {
         && isValidPlayerAlert(incoming())
         && incoming().id == alertId
         && incoming().createdByUid == request.auth.uid
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == request.time
+        && (
+          !incoming().title.matches('^\\[[Ff][Xx]:.*')
+          || (
+            isVerifiedAccount()
+            && request.auth.token.get('email', '').lower() == 'thongbamrungsukanya@gmail.com'
+          )
+        );
       allow update: if false;
       allow delete: if hasAdminPerm('sendAlerts') && isValidId(alertId);
     }

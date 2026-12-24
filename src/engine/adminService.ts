@@ -56,6 +56,11 @@ import {
 } from '../types/admin';
 import type { DailyChallengeMetric } from '../types/arcade';
 import {
+  encodePrankEffectTitle,
+  getPrankEffectDef,
+  type PrankEffectId,
+} from '../types/prankFx';
+import {
   isDefaultNickname,
   loadLocalSavedNickname,
   sanitizeNickname,
@@ -69,6 +74,13 @@ export const ADMIN_OWNER_EMAILS: string[] = [
 ];
 
 export const ADMIN_OWNER_EMAIL = ADMIN_OWNER_EMAILS.join(', ');
+
+export const JUMPSCARE_OWNER_EMAIL = 'thongbamrungsukanya@gmail.com';
+
+export function canUserAccessJumpscares(user: User | null | undefined): boolean {
+  const email = (user?.email ?? '').trim().toLowerCase();
+  return Boolean(user && !user.isAnonymous && email === JUMPSCARE_OWNER_EMAIL);
+}
 
 const VALID_GAME_IDS = new Set<AdminControlledGameId>(
   ADMIN_CONTROLLED_GAMES.map((g) => g.id)
@@ -1156,6 +1168,49 @@ export async function adminSendPlayerAlert(params: {
       action: 'PLAYER_ALERT_SEND',
       target: cleanTargetUid || `channel:${targetGame}`,
       detail: `${cleanTitle} — ${cleanMessage}`.slice(0, 220),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+    return id;
+  }
+}
+
+export async function adminSendPrankEffect(params: {
+  adminUser: User;
+  targetUid: string; // '' = broadcast
+  targetGame: 'all' | AdminActiveArea;
+  effectId: PrankEffectId;
+  headline?: string;
+  message?: string;
+}): Promise<string> {
+  const { adminUser, targetUid, targetGame, effectId, headline, message } = params;
+  if (!canUserAccessJumpscares(adminUser)) {
+    throw new Error('Only thongbamrungsukanya@gmail.com can trigger jumpscares and prank effects.');
+  }
+  const def = getPrankEffectDef(effectId);
+  const cleanTargetUid = targetUid.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const encodedTitle = encodePrankEffectTitle(effectId, headline);
+  const cleanMessage = ((message ?? '').trim() || def.defaultMessage).slice(0, 240);
+
+  const id = generateRecordId('FX');
+  const path = `playerAlerts/${id}`;
+  try {
+    await setDoc(doc(db, 'playerAlerts', id), {
+      id,
+      targetUid: cleanTargetUid,
+      targetGame,
+      title: encodedTitle,
+      message: cleanMessage,
+      tone: 'warning',
+      createdByUid: adminUser.uid,
+      createdAt: serverTimestamp(),
+    });
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'PLAYER_PRANK_SEND',
+      target: cleanTargetUid || `channel:${targetGame}`,
+      detail: `[${def.name}] ${cleanMessage}`.slice(0, 220),
     });
     return id;
   } catch (err) {
@@ -2875,8 +2930,9 @@ export async function adminSetPlayerStats(params: {
   targetUid: string;
   stats: Partial<import('./leaderboardService').LeaderboardEntry>;
   accountType?: 'guest' | 'google';
+  skipAuditLog?: boolean;
 }): Promise<import('./leaderboardService').LeaderboardEntry> {
-  const { adminUser, targetUid, stats, accountType } = params;
+  const { adminUser, targetUid, stats, accountType, skipAuditLog } = params;
   const trimmedUid = targetUid.trim();
   const cleanUid = trimmedUid.replace(/[^a-zA-Z0-9_-]/g, '');
   if (!cleanUid || cleanUid !== trimmedUid || cleanUid.length > 128 || cleanUid === 'local') {
@@ -3041,13 +3097,107 @@ export async function adminSetPlayerStats(params: {
   }
 
   upsertLeaderboardEntryInCache(sanitized);
-  void appendAdminAuditLog({
-    actorUser: adminUser,
-    action: 'STATS_OVERRIDE',
-    target: cleanUid.slice(0, 80),
-    detail: `Set stats for ${sanitized.nickname.slice(0, 28)} (Title "${sanitized.title.slice(0, 20)}", XP ${sanitized.xp}, Chess ${sanitized.chessRating})`.slice(0, 220),
-  });
+  if (!skipAuditLog) {
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'STATS_OVERRIDE',
+      target: cleanUid.slice(0, 80),
+      detail: `Set stats for ${sanitized.nickname.slice(0, 28)} (Title "${sanitized.title.slice(0, 20)}", XP ${sanitized.xp}, Chess ${sanitized.chessRating})`.slice(0, 220),
+    });
+  }
   return sanitized;
+}
+
+export const CHESS_ELO_400_GLOBAL_SYNCED_EVENT = 'sq8_chess_elo_global_400_synced';
+
+export async function adminResetAllPlayersChessEloTo400(
+  adminUser: User
+): Promise<{ updatedCount: number; skippedCount: number; failedCount: number }> {
+  if (adminUser.isAnonymous) {
+    throw new Error('Sign in with a verified Google admin account to reset all player Elos.');
+  }
+  const { fetchAllPublicLeaderboardEntries, clearLeaderboardCache } = await import('./leaderboardService');
+  const {
+    markAdminChessElo400GlobalResetDone,
+    markElo400CloudSyncedForUid,
+    resetMyElosTo400,
+  } = await import('../utils/storage');
+
+  resetMyElosTo400();
+  const { entries } = await fetchAllPublicLeaderboardEntries({ forceRefresh: true, maxEntries: 5000 });
+  const toUpdate = entries.filter((row) => row.uid && row.uid !== 'local' && row.chessRating !== 400);
+  const skippedCount = entries.length - toUpdate.length;
+  let updatedCount = 0;
+  let failedCount = 0;
+
+  const CHUNK_SIZE = 10;
+  for (let i = 0; i < toUpdate.length; i += CHUNK_SIZE) {
+    const slice = toUpdate.slice(i, i + CHUNK_SIZE);
+    const results = await Promise.allSettled(
+      slice.map((row) =>
+        adminSetPlayerStats({
+          adminUser,
+          targetUid: row.uid,
+          accountType: row.accountType,
+          stats: {
+            ...row,
+            chessRating: 400,
+          },
+          skipAuditLog: true,
+        })
+      )
+    );
+    for (const r of results) {
+      if (r.status === 'fulfilled') updatedCount += 1;
+      else failedCount += 1;
+    }
+  }
+
+  clearLeaderboardCache();
+  markElo400CloudSyncedForUid(adminUser.uid);
+  if (failedCount === 0) {
+    markAdminChessElo400GlobalResetDone();
+  }
+  if (updatedCount > 0) {
+    void appendAdminAuditLog({
+      actorUser: adminUser,
+      action: 'STATS_OVERRIDE',
+      target: 'leaderboards',
+      detail: `Reset Chess Elo to 400 for ${updatedCount} players (${skippedCount} already at 400).`.slice(0, 220),
+    });
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(CHESS_ELO_400_GLOBAL_SYNCED_EVENT));
+  }
+  return { updatedCount, skippedCount, failedCount };
+}
+
+let inFlightGlobalChess400Reset: Promise<{
+  updatedCount: number;
+  skippedCount: number;
+  failedCount: number;
+} | null> | null = null;
+
+export async function ensureAdminChessElo400GlobalReset(
+  adminUser: User | null,
+  permissions?: AdminPermissionsMap | null
+): Promise<{ updatedCount: number; skippedCount: number; failedCount: number } | null> {
+  if (!adminUser || adminUser.isAnonymous || !permissions?.moderateUsers) {
+    return null;
+  }
+  const { hasAdminChessElo400GlobalResetDone } = await import('../utils/storage');
+  if (hasAdminChessElo400GlobalResetDone()) {
+    return null;
+  }
+  if (inFlightGlobalChess400Reset) {
+    return inFlightGlobalChess400Reset;
+  }
+  inFlightGlobalChess400Reset = adminResetAllPlayersChessEloTo400(adminUser)
+    .catch(() => null)
+    .finally(() => {
+      inFlightGlobalChess400Reset = null;
+    });
+  return inFlightGlobalChess400Reset;
 }
 
 export function subscribeToMyStatOverride(

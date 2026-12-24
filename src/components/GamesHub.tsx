@@ -385,7 +385,7 @@ export const GamesHub: React.FC<GamesHubProps> = ({
       matchesCount: matches.length,
       puzzlesSolved: puzzles.solvedIds.length,
       puzzleBestStreak: puzzles.bestStreak,
-      puzzleTacticalRating: puzzles.tacticalRating ?? 1200,
+      puzzleTacticalRating: puzzles.tacticalRating ?? 400,
       endgamesDone: endgames.length,
       opponentsBeat: bots.length + levels.length,
       bestSkiScore,

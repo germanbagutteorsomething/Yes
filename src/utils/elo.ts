@@ -1,6 +1,6 @@
 import type { EloHistoryPoint, StoredChessElo } from '../types/chess';
 
-export const DEFAULT_CHESS_ELO = 1000;
+export const DEFAULT_CHESS_ELO = 400;
 export const MIN_CHESS_ELO = 100;
 
 export function getChessRankTitle(rating: number): string {
@@ -9,7 +9,7 @@ export function getChessRankTitle(rating: number): string {
   if (rating >= 1700) return 'Candidate';
   if (rating >= 1400) return 'Tournament';
   if (rating >= 1100) return 'Club';
-  if (rating >= 850) return 'Casual';
+  if (rating >= 750) return 'Casual';
   return 'Novice';
 }
 

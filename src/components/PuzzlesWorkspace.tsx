@@ -34,8 +34,14 @@ import {
   recordDailyProgress,
   recordPuzzleRushResult,
 } from '../utils/arcadeProgress';
+import { MIN_CHESS_ELO } from '../utils/elo';
 import { playChessSound, stopBrilliantEditMusic } from '../utils/sound';
-import { loadPuzzleState, savePuzzleState, type StoredPuzzleState } from '../utils/storage';
+import {
+  DEFAULT_TACTICAL_ELO,
+  loadPuzzleState,
+  savePuzzleState,
+  type StoredPuzzleState,
+} from '../utils/storage';
 import { ChessBoard } from './ChessBoard';
 
 interface PuzzlesWorkspaceProps {
@@ -406,9 +412,9 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
         }
 
         setHadMistake(true);
-        const currentRating = stored.tacticalRating ?? 1200;
+        const currentRating = stored.tacticalRating ?? DEFAULT_TACTICAL_ELO;
         const penalty = Math.max(5, Math.min(20, Math.round(12 - (puzzle.rating - currentRating) * 0.03)));
-        const nextRating = Math.max(600, currentRating - penalty);
+        const nextRating = Math.max(MIN_CHESS_ELO, currentRating - penalty);
         const nextState: StoredPuzzleState = {
           ...stored,
           streak: 0,
@@ -471,7 +477,7 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
         const nextStreak = hadMistake ? stored.streak : stored.streak + 1;
         const nextBest = Math.max(stored.bestStreak, nextStreak);
 
-        const currentRating = stored.tacticalRating ?? 1200;
+        const currentRating = stored.tacticalRating ?? DEFAULT_TACTICAL_ELO;
         const ratingGain = hadMistake
           ? 2
           : Math.max(6, Math.min(28, Math.round(16 + (puzzle.rating - currentRating) * 0.04)));
@@ -986,7 +992,7 @@ export const PuzzlesWorkspace: React.FC<PuzzlesWorkspaceProps> = ({
               <div className="rounded-lg border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-800/40 px-2 py-2">
                 <div className="text-[10px] text-stone-500 dark:text-stone-400">Tactical Elo</div>
                 <div className="font-mono text-base font-bold text-cyan-700 dark:text-cyan-400 tabular-nums">
-                  {stored.tacticalRating ?? 1200}
+                  {stored.tacticalRating ?? DEFAULT_TACTICAL_ELO}
                 </div>
               </div>
             </div>

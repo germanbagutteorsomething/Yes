@@ -831,6 +831,124 @@
   display: none;
 }
 
+@keyframes sq8-fx-shake {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  20% { transform: translate3d(-18px, 12px, 0) rotate(-3deg); }
+  40% { transform: translate3d(16px, -14px, 0) rotate(3deg); }
+  60% { transform: translate3d(-12px, -16px, 0) rotate(-2deg); }
+  80% { transform: translate3d(14px, 18px, 0) rotate(2deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+
+@keyframes sq8-fx-strobe-red {
+  0% { background-color: #000000; }
+  50% { background-color: #3b0000; }
+  100% { background-color: #6b0000; }
+}
+
+@keyframes sq8-fx-strobe-neon {
+  0% { background-color: #090314; }
+  33% { background-color: #3b0764; }
+  66% { background-color: #082f49; }
+  100% { background-color: #090314; }
+}
+
+@keyframes sq8-fx-strobe-disco {
+  0% { background-color: rgba(239, 68, 68, 0.82); }
+  25% { background-color: rgba(234, 179, 8, 0.82); }
+  50% { background-color: rgba(16, 185, 129, 0.82); }
+  75% { background-color: rgba(59, 130, 246, 0.82); }
+  100% { background-color: rgba(217, 70, 239, 0.82); }
+}
+
+@keyframes sq8-fx-lunge {
+  0% { transform: scale(0.35) rotate(-8deg); opacity: 0.2; }
+  18% { transform: scale(1.45) rotate(4deg); opacity: 1; }
+  35% { transform: scale(1.18) rotate(-4deg); }
+  55% { transform: scale(1.52) rotate(3deg); }
+  75% { transform: scale(1.25) rotate(-2deg); }
+  100% { transform: scale(1.42) rotate(0deg); opacity: 1; }
+}
+
+@keyframes sq8-fx-eyes-zoom {
+  0% { transform: scale(0.2); opacity: 0; }
+  20% { transform: scale(0.65); opacity: 1; }
+  45% { transform: scale(0.85); opacity: 0.95; }
+  60% { transform: scale(2.1); opacity: 1; }
+  80% { transform: scale(1.75) rotate(-2deg); }
+  100% { transform: scale(2.25) rotate(2deg); }
+}
+
+@keyframes sq8-fx-glitch-jitter {
+  0%, 100% { transform: translate3d(0, 0, 0) skewX(0deg); filter: hue-rotate(0deg); }
+  15% { transform: translate3d(-12px, 4px, 0) skewX(-6deg); filter: hue-rotate(60deg) contrast(1.5); }
+  30% { transform: translate3d(10px, -6px, 0) skewX(8deg); filter: invert(0.08) saturate(2); }
+  45% { transform: translate3d(-8px, -3px, 0) skewX(-4deg); filter: hue-rotate(-70deg); }
+  60% { transform: translate3d(14px, 6px, 0) skewX(5deg); filter: contrast(1.7); }
+  80% { transform: translate3d(-6px, 2px, 0) skewX(-2deg); filter: hue-rotate(110deg); }
+}
+
+@keyframes sq8-fx-spider-scurry {
+  0% { transform: translate3d(-15vw, 12vh, 0) rotate(20deg) scale(0.9); }
+  25% { transform: translate3d(12vw, -10vh, 0) rotate(-35deg) scale(1.1); }
+  50% { transform: translate3d(-8vw, -16vh, 0) rotate(18deg) scale(1.25); }
+  75% { transform: translate3d(16vw, 8vh, 0) rotate(-22deg) scale(1.05); }
+  100% { transform: translate3d(-15vw, 12vh, 0) rotate(20deg) scale(0.9); }
+}
+
+@keyframes sq8-fx-upsidedown {
+  0% { transform: rotate(0deg) scale(1); }
+  18% { transform: rotate(184deg) scale(1.06); }
+  38% { transform: rotate(176deg) scale(1.03); }
+  72% { transform: rotate(182deg) scale(1.04); }
+  100% { transform: rotate(180deg) scale(1); }
+}
+
+@keyframes sq8-fx-confetti-fall {
+  0% { transform: translate3d(0, -15vh, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate3d(0, 110vh, 0) rotate(540deg); opacity: 0.85; }
+}
+
+.animate-sq8-fx-shake {
+  animation: sq8-fx-shake 0.08s ease-in-out infinite;
+}
+
+.animate-sq8-fx-strobe-red {
+  animation: sq8-fx-shake 0.08s ease-in-out infinite, sq8-fx-strobe-red 0.1s steps(2, start) infinite;
+}
+
+.animate-sq8-fx-strobe-neon {
+  animation: sq8-fx-shake 0.1s ease-in-out infinite, sq8-fx-strobe-neon 0.14s steps(2, start) infinite;
+}
+
+.animate-sq8-fx-strobe-disco {
+  animation: sq8-fx-strobe-disco 0.36s linear infinite;
+}
+
+.animate-sq8-fx-lunge {
+  animation: sq8-fx-lunge 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-sq8-fx-eyes {
+  animation: sq8-fx-eyes-zoom 1.4s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-sq8-fx-glitch {
+  animation: sq8-fx-glitch-jitter 0.24s steps(2, start) infinite;
+}
+
+.animate-sq8-fx-spider {
+  animation: sq8-fx-spider-scurry 1.3s ease-in-out infinite;
+}
+
+.animate-sq8-fx-upsidedown {
+  animation: sq8-fx-upsidedown 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-sq8-fx-confetti {
+  animation: sq8-fx-confetti-fall 1.8s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

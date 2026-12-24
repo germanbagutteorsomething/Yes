@@ -21,6 +21,7 @@ export type PrefetchableGameKey =
   | 'learn'
   | 'endgames'
   | 'archive'
+  | 'bug-fixes'
   | 'admin'
   | 'report'
   | 'pm'
@@ -49,6 +50,7 @@ export const chunkLoaders = {
   learn: () => import('../components/LearnWorkspace'),
   endgames: () => import('../components/EndgamesWorkspace'),
   archive: () => import('../components/ArchiveWorkspace'),
+  'bug-fixes': () => import('../components/ChessBugFixesWorkspace'),
   admin: () => import('../components/AdminPanelModal'),
   report: () => import('../components/PlayerReportModal'),
   pm: () => import('../components/PlayerPmModal'),

@@ -61,6 +61,7 @@ import {
 import { ChessBoard } from './components/ChessBoard';
 import { ChessStartScreen, type SetupOpponentChoice } from './components/ChessStartScreen';
 import type { AdminControlledGameId } from './types/admin';
+import { parsePrankEffectFromAlert, type ActivePrankPayload } from './types/prankFx';
 import { CrazyhousePocketBar } from './components/CrazyhousePocketBar';
 import { EvalBar, formatEvalLabel } from './components/EvalBar';
 import { GamesHub } from './components/GamesHub';
@@ -170,9 +171,11 @@ import { useFullscreen } from './hooks/useFullscreen';
 import { useStaffBadges } from './hooks/useStaffBadges';
 import { auth, signInGuestAnonymously, signInWithGoogle, signOutFirebase } from './firebase';
 import {
+  canUserAccessJumpscares,
   checkIsUserAdmin,
   clearOnlinePresence,
   EMPTY_ADMIN_PERMISSIONS,
+  ensureAdminChessElo400GlobalReset,
   generateLiveSessionId,
   isBanActive,
   publishOnlinePresence,
@@ -336,7 +339,7 @@ import {
   replayCrazyhouseChess,
 } from './utils/crazyhouse';
 import { recordChessBugAbuseAttempt } from './utils/chessAbuseMonitor';
-import { getChessRankTitle } from './utils/elo';
+import { DEFAULT_CHESS_ELO, getChessRankTitle } from './utils/elo';
 import {
   buildCoachPositionPlanTip,
   buildCoachReplyComment,
@@ -349,6 +352,7 @@ import {
   clearSavedMatches,
   deleteSavedMatch,
   getSystemPrefersDark,
+  hasElo400CloudSyncedForUid,
   loadChessElo,
   loadDefeatedBots,
   loadDefeatedLevels,
@@ -356,6 +360,7 @@ import {
   loadSavedMatches,
   type ThemeMode,
   markBotDefeated,
+  markElo400CloudSyncedForUid,
   markLevelDefeated,
   recordChessEloResult,
   saveMatchToHistory,
@@ -579,7 +584,21 @@ export default function App() {
     permissions: { ...EMPTY_ADMIN_PERMISSIONS },
   });
   const [adminModalOpen, setAdminModalOpen] = useState<boolean>(false);
-  const [showJumpscare, setShowJumpscare] = useState<boolean>(false);
+  const [activePrank, setActivePrank] = useState<ActivePrankPayload | null>(null);
+  const consumedPrankIdsRef = useRef<Set<string>>(
+    (() => {
+      if (typeof window === 'undefined') return new Set<string>();
+      try {
+        const raw = window.localStorage.getItem('sq8_consumed_prank_fx_v1');
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed)
+          ? new Set<string>(parsed.map((x) => String(x)))
+          : new Set<string>();
+      } catch {
+        return new Set<string>();
+      }
+    })()
+  );
   const [reportModalOpen, setReportModalOpen] = useState<boolean>(false);
   const [bannerDismissedKey, setBannerDismissedKey] = useState<string | null>(null);
   const [updateRemainingSeconds, setUpdateRemainingSeconds] = useState<number | null>(null);
@@ -875,7 +894,17 @@ export default function App() {
         if (mounted) {
           setOnlineNickname(nick);
           setHasSavedNickname(hasSavedDeviceNickname());
-          void syncMyLeaderboardEntry({ user: u, nickname: nick });
+          const needElo400Sync = !hasElo400CloudSyncedForUid(u.uid);
+          void syncMyLeaderboardEntry({
+            user: u,
+            nickname: nick,
+            force: needElo400Sync,
+            allowDecrease: needElo400Sync,
+          }).then((res) => {
+            if (needElo400Sync && res.syncedToCloud) {
+              markElo400CloudSyncedForUid(u.uid);
+            }
+          });
         }
       } else {
         singleplayerSessionIdRef.current = null;
@@ -889,7 +918,17 @@ export default function App() {
             if (mounted) {
               setOnlineNickname(nick);
               setHasSavedNickname(hasSavedDeviceNickname());
-              void syncMyLeaderboardEntry({ user: guest, nickname: nick });
+              const needElo400Sync = !hasElo400CloudSyncedForUid(guest.uid);
+              void syncMyLeaderboardEntry({
+                user: guest,
+                nickname: nick,
+                force: needElo400Sync,
+                allowDecrease: needElo400Sync,
+              }).then((res) => {
+                if (needElo400Sync && res.syncedToCloud) {
+                  markElo400CloudSyncedForUid(guest.uid);
+                }
+              });
             }
           }
         } catch {
@@ -1014,6 +1053,11 @@ export default function App() {
       setAdminStatus(res);
       if (res.isAdmin && firebaseUser) {
         void syncMyStaffBadge(firebaseUser, res);
+        void ensureAdminChessElo400GlobalReset(firebaseUser, res.permissions).then((resetRes) => {
+          if (!cancelled && resetRes && resetRes.updatedCount > 0) {
+            setChessElo(loadChessElo());
+          }
+        });
       }
     });
     return () => {
@@ -1097,6 +1141,7 @@ export default function App() {
         if (cmd.overrideNonceMs > 0 && cmd.overrideNonceMs > getAppliedUserStatOverrideNonce()) {
           setAppliedUserStatOverrideNonce(cmd.overrideNonceMs);
           applyManualStatsToLocalStorage(cmd);
+          setChessElo(loadChessElo());
           setArcadeState(loadArcadeState());
           if (cmd.nickname && cmd.nickname !== onlineNicknameRef.current) {
             setOnlineNickname(cmd.nickname);
@@ -2799,7 +2844,7 @@ export default function App() {
     if ((gameMode === 'stockfish' && opponentKind !== 'coach') || gameMode === 'online') {
       const opponentRating =
         gameMode === 'online'
-          ? 1200
+          ? DEFAULT_CHESS_ELO
           : opponentKind === 'bot'
             ? currentBot.numericElo
             : currentLevelConfig.numericElo;
@@ -5732,7 +5777,7 @@ export default function App() {
       if (opponentKind === 'coach') return currentCoach.numericElo;
       return opponentKind === 'bot' ? currentBot.numericElo : currentLevelConfig.numericElo;
     }
-    return 1200;
+    return DEFAULT_CHESS_ELO;
   };
 
   const getPlayerEloDelta = (color: PlayerColor): number | null => {
@@ -5750,8 +5795,8 @@ export default function App() {
   }, []);
 
   useAndroidBackButton(() => {
-    if (showJumpscare) {
-      setShowJumpscare(false);
+    if (activePrank) {
+      setActivePrank(null);
       return true;
     }
     if (adminModalOpen) {
@@ -6253,8 +6298,36 @@ export default function App() {
     }
   }, [activeGameBlockedForPlayer]);
 
+  useEffect(() => {
+    if (!firebaseUser || playerAlerts.length === 0) return;
+    const nowMs = Date.now();
+    for (const alert of playerAlerts) {
+      if (consumedPrankIdsRef.current.has(alert.id)) continue;
+      const fx = parsePrankEffectFromAlert(alert);
+      if (!fx) continue;
+      const matchesTarget = alert.targetUid
+        ? alert.targetUid === firebaseUser.uid
+        : alert.targetGame === 'all' || alert.targetGame === activeGame;
+      if (!matchesTarget) continue;
+
+      consumedPrankIdsRef.current.add(alert.id);
+      try {
+        const nextList = Array.from(consumedPrankIdsRef.current).slice(-80);
+        window.localStorage.setItem('sq8_consumed_prank_fx_v1', JSON.stringify(nextList));
+      } catch {
+        // ignore storage quota errors
+      }
+
+      if (alert.createdAtMs === 0 || nowMs - alert.createdAtMs <= 120_000) {
+        setActivePrank(fx);
+        break;
+      }
+    }
+  }, [activeGame, firebaseUser, playerAlerts]);
+
   const visiblePlayerAlerts = useMemo(() => {
     return playerAlerts.filter((a) => {
+      if (parsePrankEffectFromAlert(a)) return false;
       if (dismissedAlertIds.includes(a.id)) return false;
       if (a.targetUid) {
         return firebaseUser ? a.targetUid === firebaseUser.uid : false;
@@ -6720,11 +6793,11 @@ export default function App() {
 
       {/* Secondary Chess Studio Sub-Navigation (when inside Chess) */}
       {activeGame === 'chess' && (
-        <div className="border-b border-stone-200/80 dark:border-stone-800/80 bg-stone-50/90 dark:bg-stone-900/70">
-          <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="border-b border-stone-200/80 dark:border-stone-800/80 bg-stone-50/95 dark:bg-stone-900/80">
+          <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-2 px-4 sm:px-6">
             <nav
               aria-label="Chess studio sections"
-              className="flex items-center gap-1 overflow-x-auto scroll-smooth sq8-no-scrollbar"
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
             >
               {chessNavItems.map((item) => {
                 const active = activeView === item.id;
@@ -6943,6 +7016,9 @@ export default function App() {
             <LeaderboardWorkspace
               firebaseUser={firebaseUser}
               playerNickname={onlineNickname}
+              chessElo={chessElo}
+              lichessAccount={lichessAuth?.account ?? null}
+              onElosUpdated={refreshArchiveData}
               adminStatus={adminStatus}
               disabledGames={globalArcadeConfig.disabledGames}
               canModerateLeaderboard={
@@ -8699,7 +8775,7 @@ export default function App() {
 
       <footer className="border-t border-stone-200/80 dark:border-stone-800/80 py-5 px-4 sm:px-6 text-xs text-stone-500 dark:text-stone-400">
         <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3">
-          <span>SquareEight Arcade · Made by Anas Messaoud</span>
+          <span>SquareEight Arcade · Made by Anas Messaoud, Prinzessin Leon und Felix</span>
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="button"
@@ -9083,15 +9159,25 @@ export default function App() {
               }
             }}
             onTriggerJumpscare={() => {
-              setShowJumpscare(true);
+              if (!canUserAccessJumpscares(firebaseUser)) return;
+              setActivePrank({ effectId: 'skull_666' });
               setAdminModalOpen(false);
+            }}
+            onTriggerPrank={(payload) => {
+              if (!canUserAccessJumpscares(firebaseUser)) return;
+              setActivePrank(payload);
             }}
           />
         </Suspense>
       )}
 
-      {showJumpscare && (
-        <JumpscareOverlay onDismiss={() => setShowJumpscare(false)} />
+      {activePrank && (
+        <JumpscareOverlay
+          effectId={activePrank.effectId}
+          headline={activePrank.headline}
+          message={activePrank.message}
+          onDismiss={() => setActivePrank(null)}
+        />
       )}
 
       {reportModalOpen && (
