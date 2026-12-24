@@ -269,7 +269,6 @@ export class PixelpfadEngine {
   private hudEmitTimer = 0;
 
   private viewW = 800;
-  private viewH = WORLD_H;
 
   // Game & level state
   private gameState: PixelpfadGameState = 'TITLE_MENU';
@@ -341,7 +340,6 @@ export class PixelpfadEngine {
   private miniTimer = 0;
   private canDoubleJump = false;
   private transformTimer = 0;
-  private transformMax = 0.5;
   private transformFromPower: PixelpfadPowerState = 'small';
   private transformToPower: PixelpfadPowerState = 'small';
   private transformFromScale = 2;
@@ -467,7 +465,6 @@ export class PixelpfadEngine {
     this.canvas.width = Math.round(cw * dpr);
     this.canvas.height = Math.round(ch * dpr);
     const scale = ch / WORLD_H;
-    this.viewH = WORLD_H;
     this.viewW = Math.max(360, cw / Math.max(0.25, scale));
     this.ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
     this.ctx.imageSmoothingEnabled = false;
@@ -892,7 +889,6 @@ export class PixelpfadEngine {
     duration = 0.48
   ): void {
     this.transformTimer = duration;
-    this.transformMax = duration;
     this.transformFromPower = fromPower;
     this.transformToPower = toPower;
     this.transformFromScale = fromScale;

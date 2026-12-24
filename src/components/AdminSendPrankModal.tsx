@@ -99,9 +99,7 @@ export const AdminSendPrankModal: React.FC<AdminSendPrankModalProps> = ({
   onPreview,
   onSent,
 }) => {
-  const [targetMode, setTargetMode] = useState<'person' | 'broadcast'>(
-    initialTargetUid ? 'person' : 'person'
-  );
+  const [targetMode, setTargetMode] = useState<'person' | 'broadcast'>('person');
   const [targetUid, setTargetUid] = useState(initialTargetUid);
   const [targetName, setTargetName] = useState(initialTargetNickname);
   const [targetGame, setTargetGame] = useState<'all' | AdminActiveArea>('all');
@@ -117,8 +115,9 @@ export const AdminSendPrankModal: React.FC<AdminSendPrankModalProps> = ({
     if (!open) return;
     setTargetUid(initialTargetUid);
     setTargetName(initialTargetNickname);
-    setTargetMode(initialTargetUid ? 'person' : 'person');
+    setTargetMode('person');
     setSelectedEffectId(initialEffectId);
+    setEffectFilter('all');
     setCustomHeadline('');
     setCustomMessage('');
     setPlayerQuery('');

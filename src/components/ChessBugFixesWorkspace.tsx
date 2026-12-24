@@ -267,12 +267,19 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
     myCloudEntry?.nickname ?? playerNickname
   );
 
+  const savedMyPrevCloud =
+    firebaseUser?.uid &&
+    previousPlayerElos[firebaseUser.uid]?.previousRating &&
+    previousPlayerElos[firebaseUser.uid].previousRating !== DEFAULT_CHESS_ELO
+      ? previousPlayerElos[firebaseUser.uid].previousRating
+      : null;
+
   const myPreviousChessElo =
     myNameOverride ??
     (previousLocalElos?.chessRating && previousLocalElos.chessRating !== DEFAULT_CHESS_ELO
       ? previousLocalElos.chessRating
       : null) ??
-    (firebaseUser?.uid ? previousPlayerElos[firebaseUser.uid]?.previousRating ?? null : null) ??
+    savedMyPrevCloud ??
     (myCloudEntry && myCloudEntry.chessRating !== DEFAULT_CHESS_ELO ? myCloudEntry.chessRating : null) ??
     chessElo.rating;
 
@@ -283,7 +290,7 @@ export const ChessBugFixesWorkspace: React.FC<ChessBugFixesWorkspaceProps> = ({
 
   const myPreviousCloudElo =
     myNameOverride ??
-    (firebaseUser?.uid ? previousPlayerElos[firebaseUser.uid]?.previousRating ?? null : null) ??
+    savedMyPrevCloud ??
     (myCloudEntry && myCloudEntry.chessRating !== DEFAULT_CHESS_ELO ? myCloudEntry.chessRating : null) ??
     (myCloudEntry ? myCloudEntry.chessRating : null);
 

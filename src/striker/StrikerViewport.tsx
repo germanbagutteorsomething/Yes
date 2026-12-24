@@ -1273,8 +1273,6 @@ export const StrikerViewport: React.FC<StrikerViewportProps> = ({
 
     // Physics step for ball + collisions (fixed substeps)
     const stepBallSubstep = (dtSub: number) => {
-      const prevX = sim.bx;
-      const prevY = sim.by;
       const prevZ = sim.bz;
 
       const velVec = _scratchV1.set(sim.vx, sim.vy, sim.vz);

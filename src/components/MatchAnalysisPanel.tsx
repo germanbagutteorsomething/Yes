@@ -553,7 +553,6 @@ export const MatchAnalysisPanel: React.FC<MatchAnalysisPanelProps> = ({
                           const x = (idx + 0.5) * step;
                           const y = evalToGraphY(m.evalAfter.cp, m.evalAfter.mate, 56);
                           const isSelected = activeMoveIdx === idx;
-                          const meta = CLASSIFICATION_META[m.classification];
                           const dotFill =
                             m.classification === 'blunder'
                               ? '#EF4444'

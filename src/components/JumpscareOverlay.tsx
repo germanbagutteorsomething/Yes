@@ -60,6 +60,8 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
   const [bsodPercent, setBsodPercent] = useState(0);
   const [countdown, setCountdown] = useState(3);
   const [batteryPhase, setBatteryPhase] = useState<'dead' | 'reveal'>('dead');
+  const onDismissRef = React.useRef(onDismiss);
+  onDismissRef.current = onDismiss;
 
   useEffect(() => {
     const stopAudio = playPrankEffectAudio(effectId);
@@ -67,13 +69,13 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onDismiss();
+        onDismissRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
 
     const timer = window.setTimeout(() => {
-      onDismiss();
+      onDismissRef.current();
     }, def.durationMs);
 
     return () => {
@@ -81,7 +83,7 @@ export const JumpscareOverlay: React.FC<JumpscareOverlayProps> = ({
       window.removeEventListener('keydown', onKeyDown);
       window.clearTimeout(timer);
     };
-  }, [def.durationMs, effectId, onDismiss]);
+  }, [def.durationMs, effectId]);
 
   useEffect(() => {
     if (effectId !== 'fake_bsod') return;

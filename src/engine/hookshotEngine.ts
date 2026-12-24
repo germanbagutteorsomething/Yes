@@ -139,7 +139,6 @@ export class HookshotEngine {
   private maxCombo = 0;
   private hookFlashTimer = 0;
   private boostGlowTimer = 0;
-  private jumpConsumedHook = false; // prevents instant hook on initial ground jump press
 
   // Run state
   private runStarted = false;
@@ -293,7 +292,6 @@ export class HookshotEngine {
     this.input.jumpHeld = false;
     this.input.hookHeld = false;
     this.input.pointerActive = false;
-    this.jumpConsumedHook = false;
   }
 
   public start(): void {
@@ -353,7 +351,6 @@ export class HookshotEngine {
     this.ropeLen = 0;
     this.hookFlashTimer = 0;
     this.boostGlowTimer = 0;
-    this.jumpConsumedHook = false;
 
     this.runStarted = false;
     this.finished = false;

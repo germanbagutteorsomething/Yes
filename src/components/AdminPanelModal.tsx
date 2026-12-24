@@ -141,7 +141,6 @@ import {
   type AdminFeaturedGame,
   type AdminForceTheme,
   type AdminMemberRecord,
-  type AdminPermissionKey,
   type AdminPermissionsMap,
   type AdminRoleColor,
   type AdminRoleRecord,

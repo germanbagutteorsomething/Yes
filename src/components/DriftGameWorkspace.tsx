@@ -96,7 +96,6 @@ import {
   cancelDriftRoom,
   createDriftRoom,
   fetchDriftRoomById,
-  finishDriftRace,
   joinDriftRoom,
   subscribeDriftRoom,
   subscribePublicDriftRooms,

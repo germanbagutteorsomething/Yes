@@ -627,7 +627,7 @@ export const LeaderboardWorkspace: React.FC<LeaderboardWorkspaceProps> = ({
             }
 
             return (
-              <div key={cat.id} className="flex flex-col items-start gap-1.5 shrink-0">
+              <div key={cat.id} role="presentation" className="flex flex-col items-start gap-1.5 shrink-0">
                 {tabButton}
                 <button
                   type="button"

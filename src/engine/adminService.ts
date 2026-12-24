@@ -1209,7 +1209,7 @@ export async function adminSendPrankEffect(params: {
     void appendAdminAuditLog({
       actorUser: adminUser,
       action: 'PLAYER_PRANK_SEND',
-      target: cleanTargetUid || `channel:${targetGame}`,
+      target: (cleanTargetUid || `channel:${targetGame}`).slice(0, 80),
       detail: `[${def.name}] ${cleanMessage}`.slice(0, 220),
     });
     return id;

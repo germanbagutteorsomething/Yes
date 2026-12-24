@@ -200,7 +200,6 @@ const WHEEL_VERTEX_MAT = new THREE.MeshStandardMaterial({
 });
 const CHROME_MAT = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.15, metalness: 0.92 });
 const DARK_TRIM_MAT = new THREE.MeshStandardMaterial({ color: 0x15181e, roughness: 0.58, metalness: 0.22 });
-const ALLOY_MAT = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.24, metalness: 0.88 });
 
 // One single vertex-colored spinning WHEEL geometry = 1 draw call per wheel (down from 6!)
 const WHEEL_GEO = (() => {

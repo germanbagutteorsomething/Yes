@@ -15,7 +15,6 @@ import {
   ChevronRight,
   CircleDot,
   ClipboardCheck,
-  Compass,
   Crosshair,
   Crown,
   Eraser,
@@ -6336,6 +6335,10 @@ export default function App() {
     });
   }, [activeGame, dismissedAlertIds, firebaseUser, playerAlerts]);
 
+  const handleDismissPrank = useCallback(() => {
+    setActivePrank(null);
+  }, []);
+
   const dismissPlayerAlert = useCallback((alertId: string) => {
     setDismissedAlertIds((prev) => {
       if (prev.includes(alertId)) return prev;
@@ -9176,7 +9179,7 @@ export default function App() {
           effectId={activePrank.effectId}
           headline={activePrank.headline}
           message={activePrank.message}
-          onDismiss={() => setActivePrank(null)}
+          onDismiss={handleDismissPrank}
         />
       )}
 
